@@ -73,4 +73,18 @@ public class PakaiBrgController : ControllerBase
         var response = await _mediator.Send(query);
         return Ok(new JSendOk(response));
     }
+
+    [HttpGet("stok-cek/{layananId}")]
+    public async Task<IActionResult> CekStokLokasi(string layananId, [FromQuery] string[]? brgIds = null)
+    {
+        var normalizedBrgIds = (brgIds ?? [])
+            .SelectMany(x => (x ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            .Where(x => !string.IsNullOrWhiteSpace(x))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        var query = new PakaiBrgCekStokLokasiQuery(layananId, normalizedBrgIds);
+        var response = await _mediator.Send(query);
+        return Ok(new JSendOk(response));
+    }
 }
