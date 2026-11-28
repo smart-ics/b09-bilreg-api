@@ -45,7 +45,6 @@ public static class ApplicationService
             .AddScoped<IJourneyCandidateFinder, JourneyCandidateFinder>()
             .AddScoped<IBrgPricingService, BrgPricingService>()
             .AddScoped<IPakaiBrgInternalService, PakaiBrgInternalService>()
-            .AddScoped<ISettlePendingTindakanStockService, SettlePendingTindakanStockHandler>()
             .AddScoped<ITindakanBomProcessor, TindakanBomProcessor>()
             .AddScoped<IIgdBillingPostingOrchestrator, IgdBillingPostingOrchestrator>()
             .AddScoped<IIgdStockService, IgdStockService>();

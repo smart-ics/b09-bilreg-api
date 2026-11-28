@@ -225,8 +225,6 @@ public static class InfrastructureService
             .AddScoped<ITarifBarangRepo, TarifBarangRepo>()
             .AddScoped<ITindakanBarangDal, TindakanBarangDal>()
             .AddScoped<ITindakanBarangRepo, TindakanBarangRepo>()
-            .AddScoped<ITindakanStokPendingDal, TindakanStokPendingDal>()
-            .AddScoped<ITindakanStokPendingRepo, TindakanStokPendingRepo>()
             .AddScoped<INilaiTarifProjectionWriter, NilaiTarifProjectionWriter>()
             .AddScoped<INilaiTarifRepo, NilaiTarifRepo>()
             .AddScoped<INilaiTarifDal, NilaiTarifDal>()

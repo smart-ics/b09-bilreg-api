@@ -424,7 +424,6 @@
     <Build Include="ChargeContext\TarifFeature\BILRG_NilaiTarif_Phase0_UX_Variant_Index.sql" />
     <Build Include="ChargeContext\TarifFeature\BILRG_TarifOperationalState.sql" />
     <Build Include="ChargeContext\TindakanFeature\BILRG_TindakanBarang.sql" />
-    <Build Include="InventoryContext\PakaiBrgFeature\BILRG_TindakanStokPending.sql" />
     <Build Include="PaymentContext\DepositFeature\ta_trs_deposit.sql" />
     <Build Include="RadContext\RadOrderFeature\BILRG_RadOrder.sql" />
     <Build Include="RadContext\RadOrderFeature\BILRG_RadOrderItem.sql" />
