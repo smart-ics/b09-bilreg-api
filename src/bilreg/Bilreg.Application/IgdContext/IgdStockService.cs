@@ -7,9 +7,8 @@ using Bilreg.Application.InventoryContext.StockLedgerFeature.Ports;
 using Bilreg.Domain.BrgContext.BrgFeature;
 using Bilreg.Domain.ChargeContext.TarifFeature;
 using Bilreg.Domain.IgdContext.TindakanIgdFeature;
-using Bilreg.Domain.InventoryContext.PakaiBrgFeature;
+using Bilreg.Domain.Shared;
 using MediatR;
-using Nuna.Lib.AutoNumberHelper;
 
 namespace Bilreg.Application.IgdContext;
 
@@ -20,22 +19,19 @@ public class IgdStockService : IIgdStockService
     private readonly ITarifBarangRepo _tarifBarangRepo;
     private readonly IBrgRepo _brgRepo;
     private readonly ILegacyStockReadPort _legacyStockReadPort;
-    private readonly ITindakanStokPendingRepo _tindakanStokPendingRepo;
 
     public IgdStockService(
         IMediator mediator,
         ITarifRepo tarifRepo,
         ITarifBarangRepo tarifBarangRepo,
         IBrgRepo brgRepo,
-        ILegacyStockReadPort legacyStockReadPort,
-        ITindakanStokPendingRepo tindakanStokPendingRepo)
+        ILegacyStockReadPort legacyStockReadPort)
     {
         _mediator = mediator;
         _tarifRepo = tarifRepo;
         _tarifBarangRepo = tarifBarangRepo;
         _brgRepo = brgRepo;
         _legacyStockReadPort = legacyStockReadPort;
-        _tindakanStokPendingRepo = tindakanStokPendingRepo;
     }
 
     public async Task<string> DeductBhpAsync(
@@ -108,6 +104,10 @@ public class IgdStockService : IIgdStockService
 
             var satuanBomId = (bom.SatuanId ?? string.Empty).Trim();
             var satuanKecilId = (brg.SatuanKecil?.SatuanId ?? string.Empty).Trim();
+            var satuanKecilName = !string.IsNullOrWhiteSpace(brg.SatuanKecil?.SatuanName)
+                ? brg.SatuanKecil!.SatuanName.Trim()
+                : satuanKecilId;
+            var brgName = !string.IsNullOrWhiteSpace(brg.BrgName) ? brg.BrgName.Trim() : bom.BrgName.Trim();
             var konversi = ResolveKonversi(bom, brg, satuanBomId, satuanKecilId);
 
             var qtyBomTotal = bom.QtyBarang * effectiveQty;
@@ -115,32 +115,54 @@ public class IgdStockService : IIgdStockService
 
             resolvedItems.Add(new ResolvedBomItem(
                 bom,
+                brgName,
                 satuanKecilId,
+                satuanKecilName,
                 qtyBomTotal,
                 qtyKecilRequested));
         }
 
-        // 3. Check available stock per BrgId at IGD Layanan (failures route to pending stock)
-        var availableStockByBrg = LoadAvailableStockByBrg(resolvedItems, trimmedLayananId);
+        // 3. Aggregate QtyKecilRequested per BrgId (case-insensitive) & hard-block validate against IGD stock
+        var aggregatedByBrg = resolvedItems
+            .GroupBy(x => x.Bom.BrgId.Trim(), StringComparer.OrdinalIgnoreCase)
+            .Select(g =>
+            {
+                var first = g.First();
+                return new
+                {
+                    BrgId = first.Bom.BrgId.Trim(),
+                    first.BrgName,
+                    first.SatuanKecilName,
+                    TotalRequested = g.Sum(x => x.QtyKecilRequested)
+                };
+            })
+            .ToList();
 
-        var calculatedItems = new List<CalculatedItem>();
-        foreach (var item in resolvedItems)
+        var shortages = new List<(string BrgId, string BrgName, decimal Available, decimal TotalRequested, string SatuanKecilName)>();
+        foreach (var group in aggregatedByBrg)
         {
-            var currentAvailable = availableStockByBrg[item.Bom.BrgId];
-            var availableWhole = Math.Floor(currentAvailable);
-            var requestedWhole = Math.Floor(item.QtyKecilRequested);
-            var qtyImmediateCut = Math.Min(requestedWhole, availableWhole);
-            var qtyPending = item.QtyKecilRequested - qtyImmediateCut;
+            var available = _legacyStockReadPort.ListBalancesAtLocation(group.BrgId, trimmedLayananId)
+                .Where(c => c.QtySisa > 0m)
+                .Sum(c => c.QtySisa);
 
-            availableStockByBrg[item.Bom.BrgId] = Math.Max(0m, currentAvailable - qtyImmediateCut);
-
-            calculatedItems.Add(new CalculatedItem(item, qtyImmediateCut, qtyPending));
+            if (available < group.TotalRequested)
+            {
+                shortages.Add((group.BrgId, group.BrgName, available, group.TotalRequested, group.SatuanKecilName));
+            }
         }
 
-        // 4. Deduct immediately available quantities via PakaiBrgCreateCommand (failures route to pending stock)
-        var immediateCutItems = calculatedItems
-            .Where(x => x.QtyImmediateCut >= 1m)
-            .Select(x => new PakaiBrgCreateItemRequest(x.Resolved.Bom.BrgId, x.QtyImmediateCut))
+        if (shortages.Count > 0)
+        {
+            var detailText = string.Join("; ", shortages.Select(s =>
+                $"{s.BrgName} ({s.BrgId}): sisa stok {s.Available:0.##} {s.SatuanKecilName}, kebutuhan {s.TotalRequested:0.##} {s.SatuanKecilName}"));
+            throw new BusinessValidationException(
+                $"Stok barang BOM tidak mencukupi di lokasi '{trimmedLayananId}': {detailText}.");
+        }
+
+        // 4. Deduct full QtyKecilRequested via PakaiBrgCreateCommand (no pending fallback)
+        var immediateCutItems = aggregatedByBrg
+            .Where(x => x.TotalRequested > 0m)
+            .Select(x => new PakaiBrgCreateItemRequest(x.BrgId, x.TotalRequested))
             .ToList();
 
         var pakaiBrgId = string.Empty;
@@ -152,67 +174,30 @@ public class IgdStockService : IIgdStockService
                 Keterangan: $"TDK-IGD:{tindakanIgdId} {trimmedTarifId}",
                 ListItem: immediateCutItems);
 
-            try
-            {
-                var pakaiResult = await _mediator.Send(pakaiCmd, cancellationToken);
-                pakaiBrgId = pakaiResult.PakaiBrgId;
-            }
-            catch
-            {
-                // Stock deduction failure must not block clinical IGD procedure saving;
-                // route all requested quantities to BILRG_TindakanStokPending.
-                pakaiBrgId = string.Empty;
-                calculatedItems = calculatedItems
-                    .Select(x => new CalculatedItem(x.Resolved, 0m, x.Resolved.QtyKecilRequested))
-                    .ToList();
-            }
+            var pakaiResult = await _mediator.Send(pakaiCmd, cancellationToken);
+            pakaiBrgId = pakaiResult.PakaiBrgId;
         }
 
-        // 5. Build TindakanIgdBarangType snapshot & persist pending stock records
+        // 5. Build TindakanIgdBarangType snapshot (full deduction, QtyKecilPending = 0)
         var listBarang = new List<TindakanIgdBarangType>();
-        var listPending = new List<TindakanStokPendingType>();
-
-        foreach (var calc in calculatedItems)
+        foreach (var item in resolvedItems)
         {
-            var itemPakaiBrgId = calc.QtyImmediateCut >= 1m ? pakaiBrgId : string.Empty;
-            var trsBillingId = isChargeBarang ? $"{tindakanIgdId}-B{calc.Resolved.Bom.NoUrut:D2}" : string.Empty;
+            var itemPakaiBrgId = item.QtyKecilRequested > 0m ? pakaiBrgId : string.Empty;
+            var trsBillingId = isChargeBarang ? $"{tindakanIgdId}-B{item.Bom.NoUrut:D2}" : string.Empty;
 
             listBarang.Add(new TindakanIgdBarangType(
-                NoUrut: calc.Resolved.Bom.NoUrut,
-                BrgId: calc.Resolved.Bom.BrgId,
-                SatuanBomId: calc.Resolved.Bom.SatuanId,
-                QtyBom: calc.Resolved.QtyBomTotal,
-                SatuanKecilId: calc.Resolved.SatuanKecilId,
-                QtyKecilRequested: calc.Resolved.QtyKecilRequested,
-                QtyKecilDeducted: calc.QtyImmediateCut,
-                QtyKecilPending: calc.QtyPending,
+                NoUrut: item.Bom.NoUrut,
+                BrgId: item.Bom.BrgId,
+                SatuanBomId: item.Bom.SatuanId,
+                QtyBom: item.QtyBomTotal,
+                SatuanKecilId: item.SatuanKecilId,
+                QtyKecilRequested: item.QtyKecilRequested,
+                QtyKecilDeducted: item.QtyKecilRequested,
+                QtyKecilPending: 0m,
                 IsChargeBarang: isChargeBarang,
                 PakaiBrgId: itemPakaiBrgId,
                 TrsBillingId: trsBillingId,
                 IsVoid: false));
-
-            if (calc.QtyPending > 0m)
-            {
-                listPending.Add(new TindakanStokPendingType(
-                    PendingId: NunaId.New("PND"),
-                    TindakanId: tindakanIgdId,
-                    TindakanBarangId: string.Empty,
-                    NoUrut: calc.Resolved.Bom.NoUrut,
-                    RegId: trimmedRegId,
-                    LayananId: trimmedLayananId,
-                    BrgId: calc.Resolved.Bom.BrgId,
-                    SatuanKecilId: calc.Resolved.SatuanKecilId,
-                    QtyPending: calc.QtyPending,
-                    QtySettled: 0m,
-                    StatusPotStok: false,
-                    PakaiBrgId: string.Empty,
-                    IsVoid: false));
-            }
-        }
-
-        if (listPending.Count > 0)
-        {
-            _tindakanStokPendingRepo.Insert(listPending, userId.Trim());
         }
 
         return new IgdBomProcessResult(pakaiBrgId, isChargeBarang, listBarang);
@@ -245,21 +230,12 @@ public class IgdStockService : IIgdStockService
             }
         }
 
-        var pendingRows = _tindakanStokPendingRepo.ListByTindakanId(tindakanIgdId) ?? [];
-        foreach (var pending in pendingRows)
-        {
-            if (!pending.IsVoid && !string.IsNullOrWhiteSpace(pending.PakaiBrgId))
-                pakaiBrgIdsToVoid.Add(pending.PakaiBrgId.Trim());
-        }
-
         foreach (var pakaiBrgId in pakaiBrgIdsToVoid)
         {
             await _mediator.Send(
                 new PakaiBrgVoidCommand(pakaiBrgId, userId.Trim(), voidReason.Trim()),
                 cancellationToken);
         }
-
-        _tindakanStokPendingRepo.MarkVoidByTindakanId(tindakanIgdId, voidDate, userId.Trim());
     }
 
     private static decimal ResolveKonversi(
@@ -284,43 +260,11 @@ public class IgdStockService : IIgdStockService
             $"Konfigurasi satuan tidak sah: Satuan BOM '{bom.SatuanId}' pada barang '{brg.BrgName}' ({bom.BrgId}) tidak terdaftar pada satuan kecil ('{satuanKecilId}') maupun daftar konversi barang.");
     }
 
-    private Dictionary<string, decimal> LoadAvailableStockByBrg(
-        IEnumerable<ResolvedBomItem> resolvedItems,
-        string layananId)
-    {
-        var availableStockByBrg = new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase);
-
-        foreach (var item in resolvedItems)
-        {
-            if (availableStockByBrg.ContainsKey(item.Bom.BrgId))
-                continue;
-
-            decimal total;
-            try
-            {
-                total = _legacyStockReadPort.ListBalancesAtLocation(item.Bom.BrgId, layananId)
-                    .Where(c => c.QtySisa > 0m)
-                    .Sum(c => c.QtySisa);
-            }
-            catch
-            {
-                total = 0m;
-            }
-
-            availableStockByBrg[item.Bom.BrgId] = total;
-        }
-
-        return availableStockByBrg;
-    }
-
     private record ResolvedBomItem(
         TarifBarangType Bom,
+        string BrgName,
         string SatuanKecilId,
+        string SatuanKecilName,
         decimal QtyBomTotal,
         decimal QtyKecilRequested);
-
-    private record CalculatedItem(
-        ResolvedBomItem Resolved,
-        decimal QtyImmediateCut,
-        decimal QtyPending);
 }
