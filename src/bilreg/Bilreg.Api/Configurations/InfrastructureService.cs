@@ -215,6 +215,11 @@ public static class InfrastructureService
             .AddScoped<IAdmissionQueueRolloutDal, AdmissionQueueRolloutDal>()
             .AddScoped<IAdmissionQueueRolloutRepo, AdmissionQueueRolloutRepo>()
             .AddScoped<LabOwareQueueProcessor>()
+            .AddScoped<ILabEmrLabelOutboundQueueDal, LabEmrLabelOutboundQueueDal>()
+            .AddScoped<ILabEmrLabelOutboundQueueRepo, LabEmrLabelOutboundQueueRepo>()
+            .AddScoped<ILabEmrLabelPayloadBuilder, LabEmrLabelPayloadBuilder>()
+            .AddScoped<ILabEmrLabelGateway, LabEmrLabelGateway>()
+            .AddScoped<LabEmrLabelQueueProcessor>()
             .AddScoped<ILabResultPdfRenderer, LabResultPdfRenderer>()
             .AddScoped<ILabResultScaffoldService, LabResultScaffoldService>()
             .AddScoped<ITarifPublishLogRepo, TarifPublishLogRepo>()
@@ -292,6 +297,7 @@ public static class InfrastructureService
         });
 
         services.AddHostedService<LabOwareOutboundWorker>();
+        services.AddHostedService<LabEmrLabelOutboundWorker>();
 
         services
             .Configure<DatabaseOptions>(configuration.GetSection(DatabaseOptions.SECTION_NAME))
@@ -317,6 +323,7 @@ public static class InfrastructureService
             .Configure<SmassOptions>(configuration.GetSection(SmassOptions.SECTION_NAME))
             .Configure<IgdVisitOptions>(configuration.GetSection(IgdVisitOptions.SECTION_NAME))
             .Configure<OwareOptions>(configuration.GetSection(OwareOptions.SECTION_NAME))
+            .Configure<LabEmrLabelOutboundOptions>(configuration.GetSection(LabEmrLabelOutboundOptions.SECTION_NAME))
             .Configure<LabOptions>(configuration.GetSection(LabOptions.SECTION_NAME))
             .Configure<StockLedgerCoexistenceOptions>(
                 configuration.GetSection(StockLedgerCoexistenceOptions.SectionName));
