@@ -254,7 +254,6 @@ public class TindakanVoidCmdTest
         var tataRekening = TataRekeningTestDataBuilder.Hydrate(regId, TataRekeningStatusEnum.Opened, bill);
 
         var tdkBarangRepoMock = new Mock<ITindakanBarangRepo>();
-        var tdkStokPendingRepoMock = new Mock<ITindakanStokPendingRepo>();
         var pakaiBrgInternalServiceMock = new Mock<IPakaiBrgInternalService>();
 
         var bomItem = new TindakanBarangType(
@@ -291,7 +290,6 @@ public class TindakanVoidCmdTest
             _jurnalRepoMock.Object,
             _billingLockValidatorMock.Object,
             tdkBarangRepoMock.Object,
-            tdkStokPendingRepoMock.Object,
             pakaiBrgInternalServiceMock.Object);
 
         var cmd = new TindakanVoidCmd(tdkId, "SUPERVISOR", "Salah input tindakan dengan BOM", "127.0.0.1", "Mozilla/5.0");
@@ -302,7 +300,6 @@ public class TindakanVoidCmdTest
         // Assert
         tdk.AuditTrail.IsVoided.Should().BeTrue();
         tdkBarangRepoMock.Verify(x => x.MarkVoid(tdkId, "SUPERVISOR"), Times.Once);
-        tdkStokPendingRepoMock.Verify(x => x.MarkVoidByTindakanId(tdkId, _testNow, "SUPERVISOR"), Times.Once);
         pakaiBrgInternalServiceMock.Verify(x => x.VoidFromTindakan(
             It.Is<PakaiBrgVoidFromTindakanCommand>(c => c.PakaiBrgId == "PKB-01" && c.UserId == "SUPERVISOR"),
             It.IsAny<CancellationToken>()), Times.Once);
