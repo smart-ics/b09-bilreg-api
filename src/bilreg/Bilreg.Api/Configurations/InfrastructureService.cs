@@ -1,5 +1,8 @@
 using Bilreg.Application.AdmisiContext.AntrianFeature;
 using Bilreg.Application.AdmisiContext.AktivasiBerkasFeature.Integration;
+using Bilreg.Application.BrmContext.BrmMasterFeature;
+using Bilreg.Application.BrmContext.Diagnosis9CmFeature;
+using Bilreg.Application.BrmContext.MorbiditasFeature;
 using Bilreg.Application.AdmisiContext.JadwalPraktekFeature;
 using Bilreg.Application.AdmisiRanapContext;
 using Bilreg.Application.AdmisiRanapContext.AdmissionFeature;
@@ -79,6 +82,9 @@ using Bilreg.Application.BedUsageContext.BedOperationalFeature;
 using Bilreg.Infrastructure.BedUsageContext.BedOperationalFeature;
 using Bilreg.Infrastructure.BrgContext.BrgFeature;
 using Bilreg.Infrastructure.BrgContext.PricingPolicyFeature;
+using Bilreg.Infrastructure.BrmContext.BrmMasterFeature;
+using Bilreg.Infrastructure.BrmContext.Diagnosis9CmFeature;
+using Bilreg.Infrastructure.BrmContext.MorbiditasFeature;
 using Bilreg.Application.PurchaseContext.DeliveryFeature;
 using Bilreg.Application.SalesContext.ResepFeature;
 using Bilreg.Application.SalesContext.ResepFeature.UseCases;
@@ -212,6 +218,9 @@ public static class InfrastructureService
             .AddScoped<IEmrLabelGateway, EmrLabelGateway>()
             .AddScoped<IEmr20AntrianRanapGateway, Emr20AntrianRanapGateway>()
             .AddScoped<IAktivasiBerkasEmrGateway, AktivasiBerkasEmrGateway>()
+            .AddScoped<IBrmMasterEmrGateway, BrmMasterEmrGateway>()
+            .AddScoped<IDiagnosis9CmEmrGateway, Diagnosis9CmEmrGateway>()
+            .AddScoped<IMorbiditasEmrGateway, MorbiditasEmrGateway>()
             .AddScoped<IPasienSasetDal, PasienSasetDal>()
             .AddScoped<Bilreg.Application.ChargeContext.RoomChargeFeature.IRoomChargeRepo, Bilreg.Infrastructure.ChargeContext.RoomChargeFeature.RoomChargeRepo>()
             .AddScoped<Bilreg.Infrastructure.ChargeContext.RoomChargeFeature.IRoomChargeDal, Bilreg.Infrastructure.ChargeContext.RoomChargeFeature.RoomChargeDal>()
