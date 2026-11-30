@@ -299,4 +299,25 @@ public class OrderMutasiControllerTest
         var jsend4 = okResult4.Value.Should().BeOfType<JSendOk>().Subject;
         jsend4.data.Should().Be(listResponse);
     }
+
+    [Fact]
+    public async Task ListApproved_WithLayananTujuanIdAndLayananIdAlias_ResolvesFilterCorrectly()
+    {
+        // Arrange
+        var listResponse = new List<OrderMutasiApprovedListResponse>();
+        _mediatorMock.Setup(x => x.Send(It.IsAny<OrderMutasiApprovedListQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(listResponse);
+
+        // Act 1: explicit layananTujuanId takes precedence over layananId
+        await _sut.ListApproved("2026-10-01", "2026-10-31", layananTujuanId: "L02", layananId: "L99");
+        _mediatorMock.Verify(x => x.Send(
+            It.Is<OrderMutasiApprovedListQuery>(q => q.LayananTujuanId == "L02"),
+            It.IsAny<CancellationToken>()), Times.Once);
+
+        // Act 2: fallback to layananId alias when layananTujuanId is null
+        await _sut.ListApproved("2026-10-01", "2026-10-31", layananTujuanId: null, layananId: "L05");
+        _mediatorMock.Verify(x => x.Send(
+            It.Is<OrderMutasiApprovedListQuery>(q => q.LayananTujuanId == "L05"),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
 }

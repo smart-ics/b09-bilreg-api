@@ -1,6 +1,7 @@
 using System.Text.Json.Serialization;
 using Ardalis.GuardClauses;
 using Bilreg.Application.Shared.AuditLogFeature;
+using Bilreg.Domain.BrgContext.BrgFeature;
 using Bilreg.Domain.InventoryContext.MutasiFeature;
 using Bilreg.Domain.Shared.AuditLogFeature;
 using MediatR;
@@ -95,34 +96,48 @@ public class MutasiBrgCancelHandler : IRequestHandler<MutasiBrgCancelCommand>
             mutasi.Cancel(request.Reason, request.UserId, now);
             _movementService.RestoreStock(mutasi, conn, trans);
 
-            if (!string.IsNullOrWhiteSpace(mutasi.OrderMutasiId) && _orderMutasiRepo is not null)
+            if (!string.IsNullOrWhiteSpace(mutasi.OrderMutasiId) && mutasi.OrderMutasiId != "-" && _orderMutasiRepo is not null)
             {
                 var orderKey = OrderMutasiModel.Key(mutasi.OrderMutasiId);
                 var orderMaybe = _orderMutasiRepo.LoadEntity(orderKey);
                 if (orderMaybe.HasValue)
                 {
                     var orderMutasi = orderMaybe.Value;
-                    if (orderMutasi.State == OrderMutasiStateEnum.Completed)
+                    if (orderMutasi.State is OrderMutasiStateEnum.Completed or OrderMutasiStateEnum.PartiallyFulfilled)
                     {
-                        orderMutasi.Reopen();
-                        _orderMutasiRepo.SaveChanges(orderMutasi);
+                        if (orderMutasi.ListItem.Any(x => x.QtyTerpenuhi > 0m))
+                        {
+                            var groupedByBrg = mutasi.ListItem
+                                .GroupBy(x => x.Brg.BrgId, StringComparer.OrdinalIgnoreCase);
+                            foreach (var group in groupedByBrg)
+                            {
+                                var totalQtyKirim = group.Sum(x => x.QtyKirim);
+                                orderMutasi.RevertFulfillment(new BrgKey(group.Key), totalQtyKirim, request.UserId, now);
+                            }
+                        }
+                        else if (orderMutasi.State == OrderMutasiStateEnum.Completed)
+                        {
+                            orderMutasi.Reopen();
+                        }
+
+                        _orderMutasiRepo.SaveChanges(orderMutasi, conn, trans);
                     }
                 }
             }
 
             _mutasiBrgRepo.SaveChanges(mutasi);
-
-            var auditLog = AuditLog.Create(
-                request.UserId,
-                now,
-                actionType: "VOID",
-                entityName: nameof(MutasiBrgModel),
-                entityId: mutasi.MutasiBrgId,
-                reason: request.Reason.Trim(),
-                originalDataJson: snapshotJson,
-                correlationId: mutasi.OrderMutasiId);
-            _auditRepo?.SaveChanges(auditLog);
         });
+
+        var auditLog = AuditLog.Create(
+            request.UserId,
+            now,
+            actionType: "VOID",
+            entityName: nameof(MutasiBrgModel),
+            entityId: mutasi.MutasiBrgId,
+            reason: request.Reason.Trim(),
+            originalDataJson: snapshotJson,
+            correlationId: mutasi.OrderMutasiId);
+        _auditRepo?.SaveChanges(auditLog);
 
         return Task.CompletedTask;
     }

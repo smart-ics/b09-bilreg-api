@@ -481,5 +481,124 @@ public class LogistikMedisBatchCommandsTest
         savedMutasi.AuditTrail.Modified.Timestamp.Should().Be(businessNow);
     }
 
+    [Fact]
+    public async Task DispatchBatch_WithOrderMutasi_FefoMultiBatch_AggregatesQtyAndCompletesOrder()
+    {
+        SetupBrg("BRG01", "Paracetamol", true, "OBT");
+        _bffDalMock
+            .Setup(x => x.ListStokBatch("GD01"))
+            .Returns(
+            [
+                new LogistikMedisStokBatchRowDto("BRG01", "Paracetamol", "TAB", "Tablet", "OBT", "FEFO-01", "2026-10-15", 100m, 3m),
+                new LogistikMedisStokBatchRowDto("BRG01", "Paracetamol", "TAB", "Tablet", "OBT", "FEFO-02", "2027-01-20", 100m, 4m),
+            ]);
+
+        var orderItem = new OrderMutasiItemModel(1, new BrgReff("BRG01", "Paracetamol"), 5m, new SatuanType("TAB", "Tablet"));
+        var orderMutasi = OrderMutasiModel.Create(
+            LayananType.Default with { LayananId = "LY01", LayananName = "Poli Umum" },
+            LayananType.Default with { LayananId = "GD01", LayananName = "Gudang Farmasi" },
+            "Order FEFO",
+            "USER_REQ",
+            [orderItem]);
+        orderMutasi.Submit(new LayananReff("GD01", "Gudang Farmasi"), "USER_REQ");
+        orderMutasi.Approve("USER_APP");
+
+        _orderMutasiRepoMock
+            .Setup(x => x.LoadEntity(It.Is<IOrderMutasiKey>(k => k.OrderMutasiId == orderMutasi.OrderMutasiId)))
+            .Returns(MayBe.From(orderMutasi));
+
+        var sut = CreateDispatchBatchHandler();
+        var cmd = new LogistikMedisMutasiKeluarDispatchBatchCommand(
+            LayananAsalId: "GD01",
+            LayananTujuanId: "LY01",
+            UserId: "USER01",
+            DispatchNote: "Kirim FEFO",
+            OrderMutasiId: orderMutasi.OrderMutasiId,
+            ListItem: [new LogistikMedisMutasiKeluarDispatchItemRequest("BRG01", "", "", 5m, "TAB")]);
+
+        await sut.Handle(cmd, CancellationToken.None);
+
+        orderMutasi.State.Should().Be(OrderMutasiStateEnum.Completed);
+        orderMutasi.ListItem.First().QtyTerpenuhi.Should().Be(5m);
+        orderMutasi.ListItem.First().SisaBackorder.Should().Be(0m);
+        _orderMutasiRepoMock.Verify(
+            x => x.SaveChanges(orderMutasi, It.IsAny<IDbConnection>(), It.IsAny<IDbTransaction>()),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task DispatchBatch_WithOrderMutasi_TwoStagePartialFulfillment_TransitionsApprovedToPartiallyFulfilledToCompleted()
+    {
+        SetupBrg("BRG01", "Paracetamol", true, "OBT");
+
+        var orderItem = new OrderMutasiItemModel(1, new BrgReff("BRG01", "Paracetamol"), 10m, new SatuanType("TAB", "Tablet"));
+        var orderMutasi = OrderMutasiModel.Create(
+            LayananType.Default with { LayananId = "LY01", LayananName = "Poli Umum" },
+            LayananType.Default with { LayananId = "GD01", LayananName = "Gudang Farmasi" },
+            "Order 2 tahap",
+            "USER_REQ",
+            [orderItem]);
+        orderMutasi.Submit(new LayananReff("GD01", "Gudang Farmasi"), "USER_REQ");
+        orderMutasi.Approve("USER_APP");
+
+        _orderMutasiRepoMock
+            .Setup(x => x.LoadEntity(It.Is<IOrderMutasiKey>(k => k.OrderMutasiId == orderMutasi.OrderMutasiId)))
+            .Returns(MayBe.From(orderMutasi));
+
+        var sut = CreateDispatchBatchHandler();
+
+        await sut.Handle(new LogistikMedisMutasiKeluarDispatchBatchCommand(
+            "GD01", "LY01", "USER01", "Tahap 1", orderMutasi.OrderMutasiId,
+            [new LogistikMedisMutasiKeluarDispatchItemRequest("BRG01", "B1", "2026-12-31", 4m, "TAB")]), CancellationToken.None);
+
+        orderMutasi.State.Should().Be(OrderMutasiStateEnum.PartiallyFulfilled);
+        orderMutasi.ListItem.First().QtyTerpenuhi.Should().Be(4m);
+        orderMutasi.ListItem.First().SisaBackorder.Should().Be(6m);
+
+        await sut.Handle(new LogistikMedisMutasiKeluarDispatchBatchCommand(
+            "GD01", "LY01", "USER01", "Tahap 2", orderMutasi.OrderMutasiId,
+            [new LogistikMedisMutasiKeluarDispatchItemRequest("BRG01", "B2", "2026-12-31", 6m, "TAB")]), CancellationToken.None);
+
+        orderMutasi.State.Should().Be(OrderMutasiStateEnum.Completed);
+        orderMutasi.ListItem.First().QtyTerpenuhi.Should().Be(10m);
+        orderMutasi.ListItem.First().SisaBackorder.Should().Be(0m);
+        _orderMutasiRepoMock.Verify(
+            x => x.SaveChanges(orderMutasi, It.IsAny<IDbConnection>(), It.IsAny<IDbTransaction>()),
+            Times.Exactly(2));
+    }
+
+    [Fact]
+    public async Task DispatchBatch_WithOrderMutasi_OverFulfillment_ThrowsArgumentException()
+    {
+        SetupBrg("BRG01", "Paracetamol", true, "OBT");
+
+        var orderItem = new OrderMutasiItemModel(1, new BrgReff("BRG01", "Paracetamol"), 5m, new SatuanType("TAB", "Tablet"));
+        var orderMutasi = OrderMutasiModel.Create(
+            LayananType.Default with { LayananId = "LY01", LayananName = "Poli Umum" },
+            LayananType.Default with { LayananId = "GD01", LayananName = "Gudang Farmasi" },
+            "Order over",
+            "USER_REQ",
+            [orderItem]);
+        orderMutasi.Submit(new LayananReff("GD01", "Gudang Farmasi"), "USER_REQ");
+        orderMutasi.Approve("USER_APP");
+
+        _orderMutasiRepoMock
+            .Setup(x => x.LoadEntity(It.Is<IOrderMutasiKey>(k => k.OrderMutasiId == orderMutasi.OrderMutasiId)))
+            .Returns(MayBe.From(orderMutasi));
+
+        var sut = CreateDispatchBatchHandler();
+        var cmd = new LogistikMedisMutasiKeluarDispatchBatchCommand(
+            "GD01", "LY01", "USER01", "Kirim berlebih", orderMutasi.OrderMutasiId,
+            [new LogistikMedisMutasiKeluarDispatchItemRequest("BRG01", "B1", "2026-12-31", 8m, "TAB")]);
+
+        var act = () => sut.Handle(cmd, CancellationToken.None);
+
+        await act.Should().ThrowAsync<ArgumentException>()
+            .WithMessage("*melebihi sisa permintaan*");
+        _orderMutasiRepoMock.Verify(
+            x => x.SaveChanges(It.IsAny<OrderMutasiModel>(), It.IsAny<IDbConnection>(), It.IsAny<IDbTransaction>()),
+            Times.Never);
+    }
+
     #endregion
 }

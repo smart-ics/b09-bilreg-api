@@ -1,3 +1,4 @@
+using System.Data;
 using System.Data.SqlClient;
 using Bilreg.Application.InventoryContext.MutasiFeature;
 using Bilreg.Application.InventoryContext.MutasiFeature.UseCases;
@@ -6,6 +7,7 @@ using Bilreg.Domain.AdmisiContext.LayananFeature;
 using Bilreg.Domain.BrgContext.BrgFeature;
 using Bilreg.Domain.InventoryContext.MutasiFeature;
 using Bilreg.Domain.Shared.AuditLogFeature;
+using Bilreg.Domain.Shared.Helpers.CommonValueObjects;
 using FluentAssertions;
 using Moq;
 using Nuna.Lib.PatternHelper;
@@ -130,8 +132,86 @@ public class MutasiBrgCancelCommandTest
         mutasi.State.Should().Be(MutasiBrgStateEnum.Cancelled);
         mutasi.CancelReason.Should().Be("Batalkan kiriman");
         orderMutasi.State.Should().Be(OrderMutasiStateEnum.Approved);
-        _orderMutasiRepoMock.Verify(x => x.SaveChanges(orderMutasi), Times.Once);
+        _orderMutasiRepoMock.Verify(x => x.SaveChanges(orderMutasi, It.IsAny<IDbConnection>(), It.IsAny<IDbTransaction>()), Times.Once);
         _mutasiBrgRepoMock.Verify(x => x.SaveChanges(mutasi), Times.Once);
+    }
+
+    [Fact]
+    public async Task Handle_Success_WithOrderMutasi_PartialCancelFromCompleted_ShouldRevertFulfillmentToPartiallyFulfilled()
+    {
+        // Arrange: order 10, dispatched 6 + 4 = Completed; cancel the 4-qty mutasi -> PartiallyFulfilled (6 terpenuhi)
+        const string omId = "OM02";
+        var mutasi = MutasiBrgModel.Create(
+            "MT2600002A",
+            DateTime.Now,
+            new LayananReff("L01", "Apotek Asal"),
+            new LayananReff("L02", "Poli Tujuan"),
+            orderMutasiId: omId,
+            userId: "USER01");
+        mutasi.AddItem(MutasiBrgItemModel.Create(
+            1, new BrgReff("B001", "Paracetamol 500mg"), "BATCH-02", "2026-12-31", 4m, new SatuanType("STR", "Strip")));
+        mutasi.Dispatch("USER_DISPATCH");
+
+        var orderItem = new OrderMutasiItemModel(1, new BrgReff("B001", "Paracetamol 500mg"), 10m, new SatuanType("STR", "Strip"), qtyTerpenuhi: 10m);
+        var orderMutasi = new OrderMutasiModel(
+            omId, DateTime.Now, OrderMutasiStateEnum.Completed,
+            new LayananReff("L02", "Poli Tujuan"), new LayananReff("L01", "Apotek Asal"),
+            new ApprovalType("APP", DateTime.Now), ApprovalType.Default, "Note", AuditTrailType.Default, [orderItem]);
+
+        _mutasiBrgRepoMock.Setup(x => x.LoadEntity(It.Is<IMutasiBrgKey>(k => k.MutasiBrgId == "MT2600002A")))
+            .Returns(MayBe.From(mutasi));
+        _orderMutasiRepoMock.Setup(x => x.LoadEntity(It.Is<IOrderMutasiKey>(k => k.OrderMutasiId == omId)))
+            .Returns(MayBe.From(orderMutasi));
+
+        var sut = CreateSut();
+
+        // Act
+        await sut.Handle(new MutasiBrgCancelCommand("MT2600002A", "USER_CANCEL", "Batal parsial"), CancellationToken.None);
+
+        // Assert
+        orderMutasi.State.Should().Be(OrderMutasiStateEnum.PartiallyFulfilled);
+        orderMutasi.ListItem.First().QtyTerpenuhi.Should().Be(6m);
+        orderMutasi.ListItem.First().SisaBackorder.Should().Be(4m);
+        _orderMutasiRepoMock.Verify(x => x.SaveChanges(orderMutasi, It.IsAny<IDbConnection>(), It.IsAny<IDbTransaction>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task Handle_Success_WithOrderMutasi_FullRevertFromPartiallyFulfilled_ShouldRevertToApproved()
+    {
+        // Arrange: order 10, dispatched 4 = PartiallyFulfilled; cancel the 4-qty mutasi -> Approved (0 terpenuhi)
+        const string omId = "OM03";
+        var mutasi = MutasiBrgModel.Create(
+            "MT2600003A",
+            DateTime.Now,
+            new LayananReff("L01", "Apotek Asal"),
+            new LayananReff("L02", "Poli Tujuan"),
+            orderMutasiId: omId,
+            userId: "USER01");
+        mutasi.AddItem(MutasiBrgItemModel.Create(
+            1, new BrgReff("B001", "Paracetamol 500mg"), "BATCH-01", "2026-12-31", 4m, new SatuanType("STR", "Strip")));
+        mutasi.Dispatch("USER_DISPATCH");
+
+        var orderItem = new OrderMutasiItemModel(1, new BrgReff("B001", "Paracetamol 500mg"), 10m, new SatuanType("STR", "Strip"), qtyTerpenuhi: 4m);
+        var orderMutasi = new OrderMutasiModel(
+            omId, DateTime.Now, OrderMutasiStateEnum.PartiallyFulfilled,
+            new LayananReff("L02", "Poli Tujuan"), new LayananReff("L01", "Apotek Asal"),
+            new ApprovalType("APP", DateTime.Now), ApprovalType.Default, "Note", AuditTrailType.Default, [orderItem]);
+
+        _mutasiBrgRepoMock.Setup(x => x.LoadEntity(It.Is<IMutasiBrgKey>(k => k.MutasiBrgId == "MT2600003A")))
+            .Returns(MayBe.From(mutasi));
+        _orderMutasiRepoMock.Setup(x => x.LoadEntity(It.Is<IOrderMutasiKey>(k => k.OrderMutasiId == omId)))
+            .Returns(MayBe.From(orderMutasi));
+
+        var sut = CreateSut();
+
+        // Act
+        await sut.Handle(new MutasiBrgCancelCommand("MT2600003A", "USER_CANCEL", "Batal penuh"), CancellationToken.None);
+
+        // Assert
+        orderMutasi.State.Should().Be(OrderMutasiStateEnum.Approved);
+        orderMutasi.ListItem.First().QtyTerpenuhi.Should().Be(0m);
+        orderMutasi.ListItem.First().SisaBackorder.Should().Be(10m);
+        _orderMutasiRepoMock.Verify(x => x.SaveChanges(orderMutasi, It.IsAny<IDbConnection>(), It.IsAny<IDbTransaction>()), Times.Once);
     }
 
     [Fact]

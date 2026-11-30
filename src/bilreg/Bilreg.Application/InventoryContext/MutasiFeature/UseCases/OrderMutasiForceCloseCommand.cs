@@ -8,7 +8,8 @@ namespace Bilreg.Application.InventoryContext.MutasiFeature.UseCases;
 public record OrderMutasiForceCloseCommand(
     string OrderMutasiId,
     string Reason,
-    string UserId) : IRequest, IOrderMutasiKey;
+    string UserId,
+    string? ActingLayananId = null) : IRequest, IOrderMutasiKey;
 
 public class OrderMutasiForceCloseHandler : IRequestHandler<OrderMutasiForceCloseCommand>
 {
@@ -32,6 +33,16 @@ public class OrderMutasiForceCloseHandler : IRequestHandler<OrderMutasiForceClos
 
         // BUILD
         var order = GetOrderMutasi(request);
+        if (!string.IsNullOrWhiteSpace(request.ActingLayananId))
+        {
+            var actingId = request.ActingLayananId.Trim();
+            if (!string.Equals(order.LayananTujuan.LayananId, actingId, StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(order.LayananOrder.LayananId, actingId, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException(
+                    $"Unit layanan '{actingId}' tidak berwenang menutup paksa OrderMutasi '{order.OrderMutasiId}'.");
+            }
+        }
         var now = _tglJamProvider?.Now ?? DateTime.Now;
         order.ForceClose(request.Reason, request.UserId, now);
 

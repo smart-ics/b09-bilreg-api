@@ -1,3 +1,4 @@
+using System.Data;
 using System.Data.SqlClient;
 using Bilreg.Application.InventoryContext.MutasiFeature;
 using Bilreg.Application.InventoryContext.MutasiFeature.UseCases;
@@ -120,16 +121,19 @@ public class MutasiBrgDispatchCommandTest
         // Assert
         mutasi.State.Should().Be(MutasiBrgStateEnum.Dispatched);
         orderMutasi.State.Should().Be(OrderMutasiStateEnum.Completed);
-        _orderMutasiRepoMock.Verify(x => x.SaveChanges(orderMutasi), Times.Once);
+        orderMutasi.ListItem.First().QtyTerpenuhi.Should().Be(10m);
+        orderMutasi.ListItem.First().SisaBackorder.Should().Be(0m);
+        _orderMutasiRepoMock.Verify(x => x.SaveChanges(orderMutasi, It.IsAny<IDbConnection>(), It.IsAny<IDbTransaction>()), Times.Once);
         _mutasiBrgRepoMock.Verify(x => x.SaveChanges(mutasi), Times.Once);
     }
 
     [Fact]
-    public async Task Handle_Success_WithOrderMutasi_WhenItemsPartiallyFulfilled_ShouldKeepOrderMutasiApproved()
+    public async Task Handle_Success_WithOrderMutasi_WhenItemsPartiallyFulfilled_ShouldTransitionToPartiallyFulfilled_AndCompleteOnSecondDispatch()
     {
         // Arrange
         const string omId = "OM01";
-        var mutasi = CreateDraftMutasi("MT2600001A", orderMutasiId: omId, qty: 5m); // only 5 sent
+        var mutasi1 = CreateDraftMutasi("MT2600001A", orderMutasiId: omId, qty: 4m); // stage 1: 4 of 10
+        var mutasi2 = CreateDraftMutasi("MT2600002A", orderMutasiId: omId, qty: 6m); // stage 2: 6 of 10
 
         var orderItem = new OrderMutasiItemModel(1, new BrgReff("B001", "Paracetamol 500mg"), 10m, new SatuanType("STR", "Strip")); // 10 requested
         var orderMutasi = OrderMutasiModel.Create(
@@ -144,23 +148,73 @@ public class MutasiBrgDispatchCommandTest
 
         _mutasiBrgRepoMock
             .Setup(x => x.LoadEntity(It.Is<IMutasiBrgKey>(k => k.MutasiBrgId == "MT2600001A")))
-            .Returns(MayBe.From(mutasi));
+            .Returns(MayBe.From(mutasi1));
+        _mutasiBrgRepoMock
+            .Setup(x => x.LoadEntity(It.Is<IMutasiBrgKey>(k => k.MutasiBrgId == "MT2600002A")))
+            .Returns(MayBe.From(mutasi2));
 
         _orderMutasiRepoMock
             .Setup(x => x.LoadEntity(It.Is<IOrderMutasiKey>(k => k.OrderMutasiId == omId)))
             .Returns(MayBe.From(orderMutasi));
 
         var sut = CreateSut();
-        var command = new MutasiBrgDispatchCommand("MT2600001A", "USER_DISPATCH");
+
+        // Act Stage 1
+        await sut.Handle(new MutasiBrgDispatchCommand("MT2600001A", "USER_DISPATCH"), CancellationToken.None);
+
+        // Assert Stage 1
+        mutasi1.State.Should().Be(MutasiBrgStateEnum.Dispatched);
+        orderMutasi.State.Should().Be(OrderMutasiStateEnum.PartiallyFulfilled);
+        orderMutasi.ListItem.First().QtyTerpenuhi.Should().Be(4m);
+        orderMutasi.ListItem.First().SisaBackorder.Should().Be(6m);
+
+        // Act Stage 2
+        await sut.Handle(new MutasiBrgDispatchCommand("MT2600002A", "USER_DISPATCH"), CancellationToken.None);
+
+        // Assert Stage 2
+        mutasi2.State.Should().Be(MutasiBrgStateEnum.Dispatched);
+        orderMutasi.State.Should().Be(OrderMutasiStateEnum.Completed);
+        orderMutasi.ListItem.First().QtyTerpenuhi.Should().Be(10m);
+        orderMutasi.ListItem.First().SisaBackorder.Should().Be(0m);
+        _orderMutasiRepoMock.Verify(x => x.SaveChanges(orderMutasi, It.IsAny<IDbConnection>(), It.IsAny<IDbTransaction>()), Times.Exactly(2));
+        _mutasiBrgRepoMock.Verify(x => x.SaveChanges(mutasi1), Times.Once);
+        _mutasiBrgRepoMock.Verify(x => x.SaveChanges(mutasi2), Times.Once);
+    }
+
+    [Fact]
+    public async Task Handle_WithOrderMutasi_WhenOverFulfillment_ShouldThrowArgumentException()
+    {
+        // Arrange
+        const string omId = "OM02";
+        var mutasi = CreateDraftMutasi("MT2600003A", orderMutasiId: omId, qty: 12m); // 12 > 10
+
+        var orderItem = new OrderMutasiItemModel(1, new BrgReff("B001", "Paracetamol 500mg"), 10m, new SatuanType("STR", "Strip"));
+        var orderMutasi = OrderMutasiModel.Create(
+            LayananType.Default with { LayananId = "L02", LayananName = "Poli Tujuan" },
+            LayananType.Default with { LayananId = "L01", LayananName = "Apotek Asal" },
+            "Order note",
+            "USER_REQ",
+            [orderItem]);
+        orderMutasi.Submit(new LayananReff("L01", "Apotek Asal"), "USER_REQ");
+        orderMutasi.Approve("USER_APPROVER");
+
+        _mutasiBrgRepoMock
+            .Setup(x => x.LoadEntity(It.Is<IMutasiBrgKey>(k => k.MutasiBrgId == "MT2600003A")))
+            .Returns(MayBe.From(mutasi));
+        _orderMutasiRepoMock
+            .Setup(x => x.LoadEntity(It.Is<IOrderMutasiKey>(k => k.OrderMutasiId == omId)))
+            .Returns(MayBe.From(orderMutasi));
+
+        var sut = CreateSut();
 
         // Act
-        await sut.Handle(command, CancellationToken.None);
+        var act = () => sut.Handle(new MutasiBrgDispatchCommand("MT2600003A", "USER_DISPATCH"), CancellationToken.None);
 
         // Assert
-        mutasi.State.Should().Be(MutasiBrgStateEnum.Dispatched);
-        orderMutasi.State.Should().Be(OrderMutasiStateEnum.Approved);
-        _orderMutasiRepoMock.Verify(x => x.SaveChanges(orderMutasi), Times.Never);
-        _mutasiBrgRepoMock.Verify(x => x.SaveChanges(mutasi), Times.Once);
+        await act.Should().ThrowAsync<ArgumentException>()
+            .WithMessage("*melebihi sisa permintaan*");
+        _orderMutasiRepoMock.Verify(x => x.SaveChanges(It.IsAny<OrderMutasiModel>(), It.IsAny<IDbConnection>(), It.IsAny<IDbTransaction>()), Times.Never);
+        _mutasiBrgRepoMock.Verify(x => x.SaveChanges(It.IsAny<MutasiBrgModel>()), Times.Never);
     }
 
     [Fact]

@@ -13,7 +13,19 @@ public interface ILogistikMedisBffDal
         string layananOrderId,
         DateTime tgl1,
         DateTime tgl2);
+    IEnumerable<LogistikMedisOrderMutasiHeaderRowDto> ListIncomingOrderMutasiActive(string layananTujuanId);
+    IEnumerable<LogistikMedisOrderMutasiHeaderRowDto> ListIncomingOrderMutasiHistory(
+        string layananTujuanId,
+        DateTime tgl1,
+        DateTime tgl2);
+    IEnumerable<LogistikMedisOrderMutasiHeaderRowDto> ListApprovalQueuePending(IEnumerable<string> layananOrderIds);
+    IEnumerable<LogistikMedisOrderMutasiHeaderRowDto> ListApprovalQueueHistory(
+        IEnumerable<string> layananOrderIds,
+        DateTime tgl1,
+        DateTime tgl2);
     IEnumerable<LogistikMedisOrderMutasiItemRowDto> ListOrderMutasiItems(IEnumerable<string> orderMutasiIds);
+    IEnumerable<LogistikMedisBarangLayananBatchRowDto> ListBarangLayananBatch(IEnumerable<string> layananIds);
+    IEnumerable<LogistikMedisStokSaldoBatchRowDto> ListStokSaldoBatch(IEnumerable<string> layananIds);
 
     IEnumerable<LogistikMedisMutasiBrgHeaderRowDto> ListMutasiBrgInTransit(string layananTujuanId);
     IEnumerable<LogistikMedisMutasiBrgHeaderRowDto> ListMutasiBrgKeluar(
@@ -71,7 +83,26 @@ public record LogistikMedisOrderMutasiHeaderRowDto(
     string LayananOrderName,
     string LayananTujuanId,
     string LayananTujuanName,
-    string OrderNote
+    string OrderNote,
+    string CrtUser = "",
+    string DecisionReason = "",
+    string ApprovalUserId = "",
+    DateTime? ApprovalDate = null,
+    string RejectionUserId = "",
+    DateTime? RejectionDate = null
+);
+
+public record LogistikMedisBarangLayananBatchRowDto(
+    string LayananId,
+    string BrgId,
+    decimal MinStok,
+    decimal MaxStok
+);
+
+public record LogistikMedisStokSaldoBatchRowDto(
+    string LayananId,
+    string BrgId,
+    decimal QtySisa
 );
 
 public record LogistikMedisOrderMutasiItemRowDto(
