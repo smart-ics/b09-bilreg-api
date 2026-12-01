@@ -81,6 +81,14 @@ public class LogistikMedisApprovalQueueHandler
         var tgl1 = request.TglYmd1.ToDate("yyyy-MM-dd").Date;
         var tgl2 = request.TglYmd2.ToDate("yyyy-MM-dd").Date.AddDays(1).AddSeconds(-1);
         var layananFilter = ParseLayananIds(request.LayananOrderIds);
+
+        // The application contract is fail-closed: only the two defined scope
+        // values may reach the DAL. This protects direct MediatR callers from
+        // undefined enum values that cannot be normalized by the controller.
+        if (request.Scope is not LogistikMedisApprovalQueueScope.Scoped
+            and not LogistikMedisApprovalQueueScope.AllServices)
+            return Task.FromResult(new LogistikMedisApprovalQueueResponse([], []));
+
         var allServices = request.Scope == LogistikMedisApprovalQueueScope.AllServices
             && request.AllServicesAuthorized;
 

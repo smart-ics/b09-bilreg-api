@@ -197,6 +197,134 @@ public class LogistikMedisBffEndpointsTest
     }
 
     [Fact]
+    public async Task ApprovalQueue_ScopedSingleService_PassesOnlyThatServiceToDal()
+    {
+        _bffDalMock.Setup(x => x.ListApprovalQueuePending(
+            It.Is<IEnumerable<string>>(ids => ids.SequenceEqual(new[] { "LY01" })), false)).Returns([]);
+        _bffDalMock.Setup(x => x.ListApprovalQueueHistory(
+            It.Is<IEnumerable<string>>(ids => ids.SequenceEqual(new[] { "LY01" })),
+            It.IsAny<DateTime>(), It.IsAny<DateTime>(), false)).Returns([]);
+
+        var sut = new LogistikMedisApprovalQueueHandler(_bffDalMock.Object);
+
+        var result = await sut.Handle(
+            new LogistikMedisApprovalQueueQuery("2026-11-01", "2026-11-27", "LY01"),
+            CancellationToken.None);
+
+        result.PendingList.Should().BeEmpty();
+        result.CompletedList.Should().BeEmpty();
+        _bffDalMock.Verify(x => x.ListApprovalQueuePending(
+            It.Is<IEnumerable<string>>(ids => ids.SequenceEqual(new[] { "LY01" })), false), Times.Once);
+        _bffDalMock.Verify(x => x.ListApprovalQueueHistory(
+            It.Is<IEnumerable<string>>(ids => ids.SequenceEqual(new[] { "LY01" })),
+            It.IsAny<DateTime>(), It.IsAny<DateTime>(), false), Times.Once);
+    }
+
+    [Fact]
+    public async Task ApprovalQueue_ScopedMultipleServices_PassesAllDistinctServicesToDal()
+    {
+        _bffDalMock.Setup(x => x.ListApprovalQueuePending(
+            It.Is<IEnumerable<string>>(ids => ids.SequenceEqual(new[] { "LY01", "LY02" })), false)).Returns([]);
+        _bffDalMock.Setup(x => x.ListApprovalQueueHistory(
+            It.Is<IEnumerable<string>>(ids => ids.SequenceEqual(new[] { "LY01", "LY02" })),
+            It.IsAny<DateTime>(), It.IsAny<DateTime>(), false)).Returns([]);
+
+        var sut = new LogistikMedisApprovalQueueHandler(_bffDalMock.Object);
+
+        var result = await sut.Handle(
+            new LogistikMedisApprovalQueueQuery("2026-11-01", "2026-11-27", "LY01, LY02, LY01"),
+            CancellationToken.None);
+
+        result.PendingList.Should().BeEmpty();
+        result.CompletedList.Should().BeEmpty();
+        _bffDalMock.Verify(x => x.ListApprovalQueuePending(
+            It.Is<IEnumerable<string>>(ids => ids.SequenceEqual(new[] { "LY01", "LY02" })), false), Times.Once);
+        _bffDalMock.Verify(x => x.ListApprovalQueueHistory(
+            It.Is<IEnumerable<string>>(ids => ids.SequenceEqual(new[] { "LY01", "LY02" })),
+            It.IsAny<DateTime>(), It.IsAny<DateTime>(), false), Times.Once);
+    }
+
+    [Fact]
+    public async Task ApprovalQueue_EmptyScopedServices_ReturnsEmptyWithoutDalCall()
+    {
+        var sut = new LogistikMedisApprovalQueueHandler(_bffDalMock.Object);
+
+        var result = await sut.Handle(
+            new LogistikMedisApprovalQueueQuery("2026-11-01", "2026-11-27", "   "),
+            CancellationToken.None);
+
+        result.PendingList.Should().BeEmpty();
+        result.CompletedList.Should().BeEmpty();
+        _bffDalMock.Verify(x => x.ListApprovalQueuePending(
+            It.IsAny<IEnumerable<string>>(), It.IsAny<bool>()), Times.Never);
+        _bffDalMock.Verify(x => x.ListApprovalQueueHistory(
+            It.IsAny<IEnumerable<string>>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<bool>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task ApprovalQueue_InvalidScope_ReturnsEmptyWithoutDalCall()
+    {
+        var sut = new LogistikMedisApprovalQueueHandler(_bffDalMock.Object);
+
+        var result = await sut.Handle(
+            new LogistikMedisApprovalQueueQuery(
+                "2026-11-01", "2026-11-27", "LY01", (LogistikMedisApprovalQueueScope)999),
+            CancellationToken.None);
+
+        result.PendingList.Should().BeEmpty();
+        result.CompletedList.Should().BeEmpty();
+        _bffDalMock.Verify(x => x.ListApprovalQueuePending(
+            It.IsAny<IEnumerable<string>>(), It.IsAny<bool>()), Times.Never);
+        _bffDalMock.Verify(x => x.ListApprovalQueueHistory(
+            It.IsAny<IEnumerable<string>>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<bool>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task ApprovalQueue_AuthorizedAllServices_PassesUnfilteredFlagToDal()
+    {
+        _bffDalMock.Setup(x => x.ListApprovalQueuePending(
+            It.Is<IEnumerable<string>>(ids => !ids.Any()), true)).Returns([]);
+        _bffDalMock.Setup(x => x.ListApprovalQueueHistory(
+            It.Is<IEnumerable<string>>(ids => !ids.Any()),
+            It.IsAny<DateTime>(), It.IsAny<DateTime>(), true)).Returns([]);
+
+        var sut = new LogistikMedisApprovalQueueHandler(_bffDalMock.Object);
+
+        var result = await sut.Handle(
+            new LogistikMedisApprovalQueueQuery(
+                "2026-11-01", "2026-11-27", null,
+                LogistikMedisApprovalQueueScope.AllServices, true),
+            CancellationToken.None);
+
+        result.PendingList.Should().BeEmpty();
+        result.CompletedList.Should().BeEmpty();
+        _bffDalMock.Verify(x => x.ListApprovalQueuePending(
+            It.Is<IEnumerable<string>>(ids => !ids.Any()), true), Times.Once);
+        _bffDalMock.Verify(x => x.ListApprovalQueueHistory(
+            It.Is<IEnumerable<string>>(ids => !ids.Any()),
+            It.IsAny<DateTime>(), It.IsAny<DateTime>(), true), Times.Once);
+    }
+
+    [Fact]
+    public async Task ApprovalQueue_UnauthorizedAllServices_ReturnsEmptyWithoutDalCall()
+    {
+        var sut = new LogistikMedisApprovalQueueHandler(_bffDalMock.Object);
+
+        var result = await sut.Handle(
+            new LogistikMedisApprovalQueueQuery(
+                "2026-11-01", "2026-11-27", null,
+                LogistikMedisApprovalQueueScope.AllServices, false),
+            CancellationToken.None);
+
+        result.PendingList.Should().BeEmpty();
+        result.CompletedList.Should().BeEmpty();
+        _bffDalMock.Verify(x => x.ListApprovalQueuePending(
+            It.IsAny<IEnumerable<string>>(), It.IsAny<bool>()), Times.Never);
+        _bffDalMock.Verify(x => x.ListApprovalQueueHistory(
+            It.IsAny<IEnumerable<string>>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<bool>()), Times.Never);
+    }
+
+    [Fact]
     public async Task ApproveCommand_WithAdjustments_RemovesOmittedUpdatesQtyApprovesAndSavesAtomically()
     {
         // ARRANGE
