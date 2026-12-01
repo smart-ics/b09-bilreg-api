@@ -24,21 +24,35 @@ public class LabResultVerifyHandler : IRequestHandler<LabResultVerifyCmd>
     private readonly ILabOrderRepo _labOrderRepo;
     private readonly ILabResultDocumentRepo _labResultDocumentRepo;
     private readonly ICurrentUserContext _currentUser;
+    private readonly ILabEmrLabelOutboundQueueRepo? _emrLabelQueueRepo;
+    private readonly ILabEmrLabelPayloadBuilder? _emrLabelPayloadBuilder;
+
+    public LabResultVerifyHandler(
+        ILabOrderRepo labOrderRepo,
+        ILabResultDocumentRepo labResultDocumentRepo,
+        ICurrentUserContext currentUser,
+        ILabEmrLabelOutboundQueueRepo? emrLabelQueueRepo,
+        ILabEmrLabelPayloadBuilder? emrLabelPayloadBuilder)
+    {
+        _labOrderRepo = labOrderRepo;
+        _labResultDocumentRepo = labResultDocumentRepo;
+        _currentUser = currentUser;
+        _emrLabelQueueRepo = emrLabelQueueRepo;
+        _emrLabelPayloadBuilder = emrLabelPayloadBuilder;
+    }
 
     public LabResultVerifyHandler(
         ILabOrderRepo labOrderRepo,
         ILabResultDocumentRepo labResultDocumentRepo,
         ICurrentUserContext currentUser)
+        : this(labOrderRepo, labResultDocumentRepo, currentUser, null, null)
     {
-        _labOrderRepo = labOrderRepo;
-        _labResultDocumentRepo = labResultDocumentRepo;
-        _currentUser = currentUser;
     }
 
     public LabResultVerifyHandler(
         ILabOrderRepo labOrderRepo,
         ILabResultDocumentRepo labResultDocumentRepo)
-        : this(labOrderRepo, labResultDocumentRepo, null!)
+        : this(labOrderRepo, labResultDocumentRepo, null!, null, null)
     {
     }
 
@@ -72,10 +86,37 @@ public class LabResultVerifyHandler : IRequestHandler<LabResultVerifyCmd>
         using var trans = TransHelper.NewScope();
         _labOrderRepo.SaveChanges(order);
         _labResultDocumentRepo.SaveChanges(result);
+        EnqueueEmrLabelIfEligible(order, result);
         trans.Complete();
 
         return Task.CompletedTask;
     }
+
+    private void EnqueueEmrLabelIfEligible(LabOrderModel order, LabResultDocumentModel result)
+    {
+        if (_emrLabelQueueRepo is null || _emrLabelPayloadBuilder is null)
+            return;
+
+        if (!IsEligibleForEmrLabel(order, result))
+            return;
+
+        var payload = _emrLabelPayloadBuilder.Build(order, result);
+        var payloadJson = _emrLabelPayloadBuilder.Serialize(payload);
+        var queueItem = LabEmrLabelOutboundQueueModel.Create(
+            order.OrderId,
+            result.ResultDocumentId,
+            result.VersionNo,
+            order.BillingTindakanId,
+            payload.Discipline,
+            payloadJson);
+
+        _emrLabelQueueRepo.SaveChanges(queueItem);
+    }
+
+    private static bool IsEligibleForEmrLabel(LabOrderModel order, LabResultDocumentModel result)
+        => result.ResultSource != LabResultSourceEnum.ExternalLis
+           && order.OrderSource != LabOrderSourceEnum.ExternalPatient
+           && !string.IsNullOrWhiteSpace(order.BillingTindakanId);
 
     private void EnsureVerifierAuthorization()
     {
