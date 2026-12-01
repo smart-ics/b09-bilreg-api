@@ -26,6 +26,7 @@ public class LabOrderCancelHandler : IRequestHandler<LabOrderCancelCmd>
     private readonly IBillingLockValidationService _billingLockValidator;
     private readonly IAuditRepo _auditRepo;
     private readonly ILabOwareIntegration? _owareIntegration;
+    private readonly ILabOrderBomProcessor? _labOrderBomProcessor;
 
     public LabOrderCancelHandler(
         ILabOrderRepo labOrderRepo,
@@ -34,7 +35,8 @@ public class LabOrderCancelHandler : IRequestHandler<LabOrderCancelCmd>
         ILabOwareOutboundQueueRepo queueRepo,
         IBillingLockValidationService billingLockValidator,
         IAuditRepo auditRepo,
-        ILabOwareIntegration? owareIntegration = null)
+        ILabOwareIntegration? owareIntegration = null,
+        ILabOrderBomProcessor? labOrderBomProcessor = null)
     {
         _labOrderRepo = labOrderRepo;
         _labBillingIntegration = labBillingIntegration;
@@ -43,6 +45,7 @@ public class LabOrderCancelHandler : IRequestHandler<LabOrderCancelCmd>
         _billingLockValidator = billingLockValidator;
         _auditRepo = auditRepo;
         _owareIntegration = owareIntegration;
+        _labOrderBomProcessor = labOrderBomProcessor;
     }
 
     private class NullAuditRepo : IAuditRepo
@@ -101,6 +104,10 @@ public class LabOrderCancelHandler : IRequestHandler<LabOrderCancelCmd>
         if (order.LabOrderStatus == LabOrderStatusEnum.Charged)
         {
             _labBillingIntegration.CancelCharge(order.OrderId, effectiveRegId, request.UserId, request.Reason, occurredAt);
+            if (_labOrderBomProcessor != null)
+            {
+                await _labOrderBomProcessor.ReverseOnCancel(order, request.UserId, request.Reason, occurredAt, cancellationToken);
+            }
         }
 
         var wasOwareSent = order.OwareStatus == OwareStatusEnum.Sent;
