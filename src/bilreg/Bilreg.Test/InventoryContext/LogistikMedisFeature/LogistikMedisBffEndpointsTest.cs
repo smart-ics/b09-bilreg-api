@@ -119,8 +119,8 @@ public class LogistikMedisBffEndpointsTest
         // ARRANGE
         IEnumerable<string>? capturedFilter = null;
         _bffDalMock
-            .Setup(x => x.ListApprovalQueuePending(It.IsAny<IEnumerable<string>>()))
-            .Callback<IEnumerable<string>>(ids => capturedFilter = ids.ToList())
+            .Setup(x => x.ListApprovalQueuePending(It.IsAny<IEnumerable<string>>(), false))
+            .Callback<IEnumerable<string>, bool>((ids, _) => capturedFilter = ids.ToList())
             .Returns(
             [
                 new LogistikMedisOrderMutasiHeaderRowDto(
@@ -134,7 +134,7 @@ public class LogistikMedisBffEndpointsTest
             ]);
 
         _bffDalMock
-            .Setup(x => x.ListApprovalQueueHistory(It.IsAny<IEnumerable<string>>(), It.IsAny<DateTime>(), It.IsAny<DateTime>()))
+            .Setup(x => x.ListApprovalQueueHistory(It.IsAny<IEnumerable<string>>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), false))
             .Returns(
             [
                 new LogistikMedisOrderMutasiHeaderRowDto(
