@@ -265,10 +265,14 @@ public class LogistikMedisBffDal : ILogistikMedisBffDal
         return conn.Read<LogistikMedisOrderMutasiHeaderRowDto>(sql, dp) ?? [];
     }
 
-    public IEnumerable<LogistikMedisOrderMutasiHeaderRowDto> ListApprovalQueuePending(IEnumerable<string> layananOrderIds)
+    public IEnumerable<LogistikMedisOrderMutasiHeaderRowDto> ListApprovalQueuePending(
+        IEnumerable<string> layananOrderIds,
+        bool allServices = false)
     {
         var ids = NormalizeIds(layananOrderIds);
         var hasFilter = ids.Count > 0;
+        if (!hasFilter && !allServices)
+            return [];
 
         var sql = hasFilter
             ? """
@@ -326,10 +330,13 @@ public class LogistikMedisBffDal : ILogistikMedisBffDal
     public IEnumerable<LogistikMedisOrderMutasiHeaderRowDto> ListApprovalQueueHistory(
         IEnumerable<string> layananOrderIds,
         DateTime tgl1,
-        DateTime tgl2)
+        DateTime tgl2,
+        bool allServices = false)
     {
         var ids = NormalizeIds(layananOrderIds);
         var hasFilter = ids.Count > 0;
+        if (!hasFilter && !allServices)
+            return [];
 
         var sql = hasFilter
             ? """

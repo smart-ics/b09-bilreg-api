@@ -35,9 +35,26 @@ public class LogistikMedisController : ControllerBase
     }
 
     [HttpGet("order-mutasi/approval/{tglYmd1}/{tglYmd2}")]
-    public async Task<IActionResult> ListApprovalQueue(string tglYmd1, string tglYmd2, [FromQuery] string? layananOrderIds = null)
+    public async Task<IActionResult> ListApprovalQueue(
+        string tglYmd1,
+        string tglYmd2,
+        [FromQuery] string? layananOrderIds = null,
+        [FromQuery] string? scope = null)
     {
-        var query = new LogistikMedisApprovalQueueQuery(tglYmd1, tglYmd2, layananOrderIds);
+        var allServicesRequested = string.Equals(scope, "AllServices", StringComparison.OrdinalIgnoreCase);
+        var allServicesAuthorized = allServicesRequested && (User.IsInRole("CELESTIAL")
+            || User.IsInRole("Celestial")
+            || User.IsInRole("Administrator"));
+        var queueScope = allServicesRequested
+            ? LogistikMedisApprovalQueueScope.AllServices
+            : LogistikMedisApprovalQueueScope.Scoped;
+
+        var query = new LogistikMedisApprovalQueueQuery(
+            tglYmd1,
+            tglYmd2,
+            layananOrderIds,
+            queueScope,
+            allServicesAuthorized);
         var response = await _mediator.Send(query);
         return Ok(new JSendOk(response));
     }

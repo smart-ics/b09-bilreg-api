@@ -6,10 +6,18 @@ using Nuna.Lib.ValidationHelper;
 
 namespace Bilreg.Application.InventoryContext.LogistikMedisFeature.UseCases;
 
+public enum LogistikMedisApprovalQueueScope
+{
+    Scoped,
+    AllServices
+}
+
 public record LogistikMedisApprovalQueueQuery(
     string TglYmd1,
     string TglYmd2,
-    string? LayananOrderIds = null
+    string? LayananOrderIds = null,
+    LogistikMedisApprovalQueueScope Scope = LogistikMedisApprovalQueueScope.Scoped,
+    bool AllServicesAuthorized = false
 ) : IRequest<LogistikMedisApprovalQueueResponse>;
 
 public record LogistikMedisApprovalQueueResponse(
@@ -73,14 +81,24 @@ public class LogistikMedisApprovalQueueHandler
         var tgl1 = request.TglYmd1.ToDate("yyyy-MM-dd").Date;
         var tgl2 = request.TglYmd2.ToDate("yyyy-MM-dd").Date.AddDays(1).AddSeconds(-1);
         var layananFilter = ParseLayananIds(request.LayananOrderIds);
+        var allServices = request.Scope == LogistikMedisApprovalQueueScope.AllServices
+            && request.AllServicesAuthorized;
 
-        var pendingHeaders = (_bffDal.ListApprovalQueuePending(layananFilter) ?? [])
+        // Scoped is fail-closed. Only an explicit, authorized AllServices request
+        // may pass an empty service list to the DAL.
+        if (request.Scope == LogistikMedisApprovalQueueScope.Scoped && layananFilter.Count == 0)
+            return Task.FromResult(new LogistikMedisApprovalQueueResponse([], []));
+
+        if (request.Scope == LogistikMedisApprovalQueueScope.AllServices && !request.AllServicesAuthorized)
+            return Task.FromResult(new LogistikMedisApprovalQueueResponse([], []));
+
+        var pendingHeaders = (_bffDal.ListApprovalQueuePending(layananFilter, allServices) ?? [])
             .Where(x => x.State == OrderMutasiStateEnum.Submitted)
             .OrderByDescending(x => x.Priority == OrderMutasiPriorityEnum.Cito)
             .ThenBy(x => x.OrderMutasiDate)
             .ToList();
 
-        var completedHeaders = (_bffDal.ListApprovalQueueHistory(layananFilter, tgl1, tgl2) ?? [])
+        var completedHeaders = (_bffDal.ListApprovalQueueHistory(layananFilter, tgl1, tgl2, allServices) ?? [])
             .Where(x => x.State is OrderMutasiStateEnum.Approved or OrderMutasiStateEnum.Rejected)
             .OrderByDescending(x => x.OrderMutasiDate)
             .ToList();

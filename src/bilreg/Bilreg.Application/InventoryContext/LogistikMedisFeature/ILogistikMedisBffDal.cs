@@ -18,11 +18,14 @@ public interface ILogistikMedisBffDal
         string layananTujuanId,
         DateTime tgl1,
         DateTime tgl2);
-    IEnumerable<LogistikMedisOrderMutasiHeaderRowDto> ListApprovalQueuePending(IEnumerable<string> layananOrderIds);
+    IEnumerable<LogistikMedisOrderMutasiHeaderRowDto> ListApprovalQueuePending(
+        IEnumerable<string> layananOrderIds,
+        bool allServices);
     IEnumerable<LogistikMedisOrderMutasiHeaderRowDto> ListApprovalQueueHistory(
         IEnumerable<string> layananOrderIds,
         DateTime tgl1,
-        DateTime tgl2);
+        DateTime tgl2,
+        bool allServices);
     IEnumerable<LogistikMedisOrderMutasiItemRowDto> ListOrderMutasiItems(IEnumerable<string> orderMutasiIds);
     IEnumerable<LogistikMedisBarangLayananBatchRowDto> ListBarangLayananBatch(IEnumerable<string> layananIds);
     IEnumerable<LogistikMedisStokSaldoBatchRowDto> ListStokSaldoBatch(IEnumerable<string> layananIds);
