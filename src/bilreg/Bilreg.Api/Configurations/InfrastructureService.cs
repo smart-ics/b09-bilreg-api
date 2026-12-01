@@ -2,7 +2,9 @@ using Bilreg.Application.AdmisiContext.AntrianFeature;
 using Bilreg.Application.AdmisiContext.AktivasiBerkasFeature.Integration;
 using Bilreg.Application.BrmContext.BrmMasterFeature;
 using Bilreg.Application.BrmContext.Diagnosis9CmFeature;
+using Bilreg.Application.BrmContext.DiagnosisSnomedFeature;
 using Bilreg.Application.BrmContext.MorbiditasFeature;
+using Bilreg.Application.BrmContext.RencanaKontrolFeature;
 using Bilreg.Application.AdmisiContext.JadwalPraktekFeature;
 using Bilreg.Application.AdmisiRanapContext;
 using Bilreg.Application.AdmisiRanapContext.AdmissionFeature;
@@ -84,7 +86,9 @@ using Bilreg.Infrastructure.BrgContext.BrgFeature;
 using Bilreg.Infrastructure.BrgContext.PricingPolicyFeature;
 using Bilreg.Infrastructure.BrmContext.BrmMasterFeature;
 using Bilreg.Infrastructure.BrmContext.Diagnosis9CmFeature;
+using Bilreg.Infrastructure.BrmContext.DiagnosisSnomedFeature;
 using Bilreg.Infrastructure.BrmContext.MorbiditasFeature;
+using Bilreg.Infrastructure.BrmContext.RencanaKontrolFeature;
 using Bilreg.Application.PurchaseContext.DeliveryFeature;
 using Bilreg.Application.SalesContext.ResepFeature;
 using Bilreg.Application.SalesContext.ResepFeature.UseCases;
@@ -220,7 +224,9 @@ public static class InfrastructureService
             .AddScoped<IAktivasiBerkasEmrGateway, AktivasiBerkasEmrGateway>()
             .AddScoped<IBrmMasterEmrGateway, BrmMasterEmrGateway>()
             .AddScoped<IDiagnosis9CmEmrGateway, Diagnosis9CmEmrGateway>()
+            .AddScoped<IDiagnosisSnomedEmrGateway, DiagnosisSnomedEmrGateway>()
             .AddScoped<IMorbiditasEmrGateway, MorbiditasEmrGateway>()
+            .AddScoped<IRencanaKontrolEmrGateway, RencanaKontrolEmrGateway>()
             .AddScoped<IPasienSasetDal, PasienSasetDal>()
             .AddScoped<Bilreg.Application.ChargeContext.RoomChargeFeature.IRoomChargeRepo, Bilreg.Infrastructure.ChargeContext.RoomChargeFeature.RoomChargeRepo>()
             .AddScoped<Bilreg.Infrastructure.ChargeContext.RoomChargeFeature.IRoomChargeDal, Bilreg.Infrastructure.ChargeContext.RoomChargeFeature.RoomChargeDal>()

@@ -113,6 +113,27 @@ public class BrmMasterEmrGateway : IBrmMasterEmrGateway
     public Task<BrmGatewayResult<IEnumerable<BrmIcdDetailNeoplasmaDto>>> ListIcdDetailNeoplasma(CancellationToken ct = default)
         => ExecuteGetAsync<IEnumerable<BrmIcdDetailNeoplasmaDto>>("/api/Morbiditas/IcdDetailNeoplasma", ct);
 
+    public Task<BrmGatewayResult<IEnumerable<BrmJenisLayananNonInapDto>>> ListJenisLayananNonInap(CancellationToken ct = default)
+        => ExecuteGetAsync<IEnumerable<BrmJenisLayananNonInapDto>>("/api/JenisLayananNonInap/List", ct);
+
+    public Task<BrmGatewayResult<IEnumerable<BrmLayananDkRanapDto>>> ListLayananDkRanap(CancellationToken ct = default)
+        => ExecuteGetAsync<IEnumerable<BrmLayananDkRanapDto>>("/api/LayananDk/ListRanap", ct);
+
+    public Task<BrmGatewayResult<IEnumerable<BrmSnomedBodySiteDto>>> SearchSnomedBodySite(string keyword, CancellationToken ct = default)
+        => ExecutePostAsync<BrmSearchKeywordRequest, IEnumerable<BrmSnomedBodySiteDto>>(
+            "/api/SnomedCt/BodySite/search",
+            new BrmSearchKeywordRequest(keyword ?? string.Empty),
+            ct);
+
+    public Task<BrmGatewayResult<IEnumerable<BrmSnomedProcedureCategoryDto>>> SearchSnomedProcedureCategory(string keyword, CancellationToken ct = default)
+        => ExecutePostAsync<BrmSearchKeywordRequest, IEnumerable<BrmSnomedProcedureCategoryDto>>(
+            "/api/SnomedCt/ProcedureCategory/search",
+            new BrmSearchKeywordRequest(keyword ?? string.Empty),
+            ct);
+
+    public Task<BrmGatewayResult<IEnumerable<BrmEocTypeDto>>> ListEocType(CancellationToken ct = default)
+        => ExecuteGetAsync<IEnumerable<BrmEocTypeDto>>("/api/CareEpisode/EocType", ct);
+
     private Task<BrmGatewayResult<T>> ExecuteGetAsync<T>(string route, CancellationToken ct)
     {
         var request = new RestRequest(route, Method.Get)

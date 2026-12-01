@@ -301,6 +301,148 @@ public class BrmMasterEmrGatewayTest : IDisposable
         jsend.code.Should().Be(statusCode.ToString());
     }
 
+    [Fact]
+    public async Task ListAdditionalMasterEndpoints_WhenSuccessful_CallExactUpstreamRoutes()
+    {
+        StubGet("/api/JenisLayananNonInap/List", """[{"id":"JLN1","name":"IGD Umum"}]""");
+        StubGet("/api/LayananDk/ListRanap", """[{"id":"LDR1","name":"Penyakit Dalam"}]""");
+        StubGet("/api/CareEpisode/EocType", """[{"eocTypeId":"EOC1","eocTypeName":"Rawat Jalan"}]""");
+
+        var nonInap = await _sut.ListJenisLayananNonInap();
+        var ranap = await _sut.ListLayananDkRanap();
+        var eocType = await _sut.ListEocType();
+
+        nonInap.Success.Should().BeTrue();
+        nonInap.Data!.Single().Id.Should().Be("JLN1");
+        nonInap.Data!.Single().Name.Should().Be("IGD Umum");
+
+        ranap.Success.Should().BeTrue();
+        ranap.Data!.Single().Id.Should().Be("LDR1");
+        ranap.Data!.Single().Name.Should().Be("Penyakit Dalam");
+
+        eocType.Success.Should().BeTrue();
+        eocType.Data!.Single().EocTypeId.Should().Be("EOC1");
+        eocType.Data!.Single().EocTypeName.Should().Be("Rawat Jalan");
+    }
+
+    [Fact]
+    public async Task SearchSnomedBodySite_WhenSuccessful_PostsKeywordAndUnwrapsJSendOk()
+    {
+        var body = """
+        {
+            "status": "success",
+            "code": "200",
+            "data": [
+                {
+                    "snomedCtId": "39607008",
+                    "snomedCtName": "Lung structure",
+                    "snomedCtProcCatId": "103693007"
+                }
+            ]
+        }
+        """;
+
+        _server
+            .Given(Request.Create()
+                .WithPath("/api/SnomedCt/BodySite/search")
+                .UsingPost()
+                .WithBody(b => b != null && b.Contains("\"keyword\":\"lung\"", StringComparison.Ordinal)))
+            .RespondWith(Response.Create()
+                .WithStatusCode(200)
+                .WithHeader("Content-Type", "application/json")
+                .WithBody(body));
+
+        var result = await _sut.SearchSnomedBodySite("lung");
+
+        result.Success.Should().BeTrue();
+        var item = result.Data!.Single();
+        item.SnomedCtId.Should().Be("39607008");
+        item.SnomedCtName.Should().Be("Lung structure");
+        item.SnomedCtProcCatId.Should().Be("103693007");
+    }
+
+    [Fact]
+    public async Task SearchSnomedProcedureCategory_WhenSuccessful_PostsKeywordAndUnwrapsJSendOk()
+    {
+        var body = """
+        {
+            "status": "success",
+            "code": "200",
+            "data": [
+                {
+                    "snomedCtProcCatId": "103693007",
+                    "snomedCtProcCatName": "Diagnostic procedure"
+                }
+            ]
+        }
+        """;
+
+        _server
+            .Given(Request.Create()
+                .WithPath("/api/SnomedCt/ProcedureCategory/search")
+                .UsingPost()
+                .WithBody(b => b != null && b.Contains("\"keyword\":\"diag\"", StringComparison.Ordinal)))
+            .RespondWith(Response.Create()
+                .WithStatusCode(200)
+                .WithHeader("Content-Type", "application/json")
+                .WithBody(body));
+
+        var result = await _sut.SearchSnomedProcedureCategory("diag");
+
+        result.Success.Should().BeTrue();
+        var item = result.Data!.Single();
+        item.SnomedCtProcCatId.Should().Be("103693007");
+        item.SnomedCtProcCatName.Should().Be("Diagnostic procedure");
+    }
+
+    [Fact]
+    public async Task BrmMasterQueryHandlers_ForNewMasterQueries_DelegateToGateway()
+    {
+        var gatewayMock = new Mock<IBrmMasterEmrGateway>();
+        gatewayMock.Setup(g => g.ListJenisLayananNonInap(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(BrmGatewayResult<IEnumerable<BrmJenisLayananNonInapDto>>.Ok([new BrmJenisLayananNonInapDto { Id = "1", Name = "UGD" }]));
+        gatewayMock.Setup(g => g.ListLayananDkRanap(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(BrmGatewayResult<IEnumerable<BrmLayananDkRanapDto>>.Ok([new BrmLayananDkRanapDto { Id = "2", Name = "Anak" }]));
+        gatewayMock.Setup(g => g.SearchSnomedBodySite("arm", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(BrmGatewayResult<IEnumerable<BrmSnomedBodySiteDto>>.Ok([new BrmSnomedBodySiteDto { SnomedCtId = "S1", SnomedCtName = "Arm" }]));
+        gatewayMock.Setup(g => g.SearchSnomedProcedureCategory("proc", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(BrmGatewayResult<IEnumerable<BrmSnomedProcedureCategoryDto>>.Ok([new BrmSnomedProcedureCategoryDto { SnomedCtProcCatId = "C1", SnomedCtProcCatName = "Proc" }]));
+        gatewayMock.Setup(g => g.ListEocType(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(BrmGatewayResult<IEnumerable<BrmEocTypeDto>>.Ok([new BrmEocTypeDto { EocTypeId = "E1", EocTypeName = "Rajal" }]));
+
+        var handler = new BrmMasterQueryHandlers(gatewayMock.Object);
+
+        (await handler.Handle(new BrmListJenisLayananNonInapQuery(), CancellationToken.None)).Data!.Single().Id.Should().Be("1");
+        (await handler.Handle(new BrmListLayananDkRanapQuery(), CancellationToken.None)).Data!.Single().Id.Should().Be("2");
+        (await handler.Handle(new BrmSearchSnomedBodySiteQuery("arm"), CancellationToken.None)).Data!.Single().SnomedCtId.Should().Be("S1");
+        (await handler.Handle(new BrmSearchSnomedProcedureCategoryQuery("proc"), CancellationToken.None)).Data!.Single().SnomedCtProcCatId.Should().Be("C1");
+        (await handler.Handle(new BrmListEocTypeQuery(), CancellationToken.None)).Data!.Single().EocTypeId.Should().Be("E1");
+    }
+
+    [Fact]
+    public async Task BrmMasterController_NewMasterEndpoints_SendQueriesAndReturnJSendOk()
+    {
+        var mediatorMock = new Mock<IMediator>();
+        mediatorMock.Setup(m => m.Send(It.IsAny<BrmListJenisLayananNonInapQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(BrmGatewayResult<IEnumerable<BrmJenisLayananNonInapDto>>.Ok([new BrmJenisLayananNonInapDto { Id = "1", Name = "UGD" }]));
+        mediatorMock.Setup(m => m.Send(It.IsAny<BrmListLayananDkRanapQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(BrmGatewayResult<IEnumerable<BrmLayananDkRanapDto>>.Ok([new BrmLayananDkRanapDto { Id = "2", Name = "Anak" }]));
+        mediatorMock.Setup(m => m.Send(It.Is<BrmSearchSnomedBodySiteQuery>(q => q.Keyword == "arm"), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(BrmGatewayResult<IEnumerable<BrmSnomedBodySiteDto>>.Ok([new BrmSnomedBodySiteDto { SnomedCtId = "S1", SnomedCtName = "Arm" }]));
+        mediatorMock.Setup(m => m.Send(It.Is<BrmSearchSnomedProcedureCategoryQuery>(q => q.Keyword == "proc"), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(BrmGatewayResult<IEnumerable<BrmSnomedProcedureCategoryDto>>.Ok([new BrmSnomedProcedureCategoryDto { SnomedCtProcCatId = "C1", SnomedCtProcCatName = "Proc" }]));
+        mediatorMock.Setup(m => m.Send(It.IsAny<BrmListEocTypeQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(BrmGatewayResult<IEnumerable<BrmEocTypeDto>>.Ok([new BrmEocTypeDto { EocTypeId = "E1", EocTypeName = "Rajal" }]));
+
+        var controller = new BrmMasterController(mediatorMock.Object);
+
+        (await controller.ListJenisLayananNonInap()).Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<JSendOk>();
+        (await controller.ListLayananDkRanap()).Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<JSendOk>();
+        (await controller.SearchSnomedBodySite(new BrmSearchKeywordRequest("arm"))).Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<JSendOk>();
+        (await controller.SearchSnomedProcedureCategory(new BrmSearchKeywordRequest("proc"))).Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<JSendOk>();
+        (await controller.ListEocType()).Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<JSendOk>();
+    }
+
     private void StubGet(string path, string dataJson)
     {
         _server

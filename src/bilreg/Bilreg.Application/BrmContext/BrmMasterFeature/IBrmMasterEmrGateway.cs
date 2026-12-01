@@ -23,4 +23,9 @@ public interface IBrmMasterEmrGateway
     Task<BrmGatewayResult<IEnumerable<BrmInfectiousDto>>> ListInfectious(CancellationToken ct = default);
     Task<BrmGatewayResult<IEnumerable<BrmIcdDetailSiteDto>>> ListIcdDetailSite(string icdId, CancellationToken ct = default);
     Task<BrmGatewayResult<IEnumerable<BrmIcdDetailNeoplasmaDto>>> ListIcdDetailNeoplasma(CancellationToken ct = default);
+    Task<BrmGatewayResult<IEnumerable<BrmJenisLayananNonInapDto>>> ListJenisLayananNonInap(CancellationToken ct = default);
+    Task<BrmGatewayResult<IEnumerable<BrmLayananDkRanapDto>>> ListLayananDkRanap(CancellationToken ct = default);
+    Task<BrmGatewayResult<IEnumerable<BrmSnomedBodySiteDto>>> SearchSnomedBodySite(string keyword, CancellationToken ct = default);
+    Task<BrmGatewayResult<IEnumerable<BrmSnomedProcedureCategoryDto>>> SearchSnomedProcedureCategory(string keyword, CancellationToken ct = default);
+    Task<BrmGatewayResult<IEnumerable<BrmEocTypeDto>>> ListEocType(CancellationToken ct = default);
 }

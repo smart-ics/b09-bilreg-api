@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Bilreg.Application.BrmContext.BrmMasterFeature;
 
 namespace Bilreg.Application.BrmContext.MorbiditasFeature;
@@ -31,4 +32,7 @@ public interface IMorbiditasEmrGateway
 
     Task<BrmGatewayResult<string>> Verify(BrmMorbiditasVerifyRequest request, CancellationToken ct = default);
     Task<BrmGatewayResult<string>> Unlock(BrmMorbiditasUnlockRequest request, CancellationToken ct = default);
+
+    Task<BrmGatewayResult<JsonElement?>> GetDoctorDiagnosis(string regId, CancellationToken ct = default);
+    Task<BrmGatewayResult<JsonElement?>> GetChart(string chartId, CancellationToken ct = default);
 }

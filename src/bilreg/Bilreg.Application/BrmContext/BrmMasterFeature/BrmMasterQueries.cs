@@ -20,6 +20,11 @@ public record BrmListPeriodeBayiMatiDkQuery : IRequest<BrmGatewayResult<IEnumera
 public record BrmListInfectiousQuery : IRequest<BrmGatewayResult<IEnumerable<BrmInfectiousDto>>>;
 public record BrmListIcdDetailSiteQuery(string IcdId) : IRequest<BrmGatewayResult<IEnumerable<BrmIcdDetailSiteDto>>>;
 public record BrmListIcdDetailNeoplasmaQuery : IRequest<BrmGatewayResult<IEnumerable<BrmIcdDetailNeoplasmaDto>>>;
+public record BrmListJenisLayananNonInapQuery : IRequest<BrmGatewayResult<IEnumerable<BrmJenisLayananNonInapDto>>>;
+public record BrmListLayananDkRanapQuery : IRequest<BrmGatewayResult<IEnumerable<BrmLayananDkRanapDto>>>;
+public record BrmSearchSnomedBodySiteQuery(string Keyword) : IRequest<BrmGatewayResult<IEnumerable<BrmSnomedBodySiteDto>>>;
+public record BrmSearchSnomedProcedureCategoryQuery(string Keyword) : IRequest<BrmGatewayResult<IEnumerable<BrmSnomedProcedureCategoryDto>>>;
+public record BrmListEocTypeQuery : IRequest<BrmGatewayResult<IEnumerable<BrmEocTypeDto>>>;
 
 public class BrmMasterQueryHandlers(IBrmMasterEmrGateway gateway)
     : IRequestHandler<BrmSearchIcd10Query, BrmGatewayResult<IEnumerable<BrmIcd10Dto>>>,
@@ -39,7 +44,12 @@ public class BrmMasterQueryHandlers(IBrmMasterEmrGateway gateway)
       IRequestHandler<BrmListPeriodeBayiMatiDkQuery, BrmGatewayResult<IEnumerable<BrmPeriodeBayiMatiDkDto>>>,
       IRequestHandler<BrmListInfectiousQuery, BrmGatewayResult<IEnumerable<BrmInfectiousDto>>>,
       IRequestHandler<BrmListIcdDetailSiteQuery, BrmGatewayResult<IEnumerable<BrmIcdDetailSiteDto>>>,
-      IRequestHandler<BrmListIcdDetailNeoplasmaQuery, BrmGatewayResult<IEnumerable<BrmIcdDetailNeoplasmaDto>>>
+      IRequestHandler<BrmListIcdDetailNeoplasmaQuery, BrmGatewayResult<IEnumerable<BrmIcdDetailNeoplasmaDto>>>,
+      IRequestHandler<BrmListJenisLayananNonInapQuery, BrmGatewayResult<IEnumerable<BrmJenisLayananNonInapDto>>>,
+      IRequestHandler<BrmListLayananDkRanapQuery, BrmGatewayResult<IEnumerable<BrmLayananDkRanapDto>>>,
+      IRequestHandler<BrmSearchSnomedBodySiteQuery, BrmGatewayResult<IEnumerable<BrmSnomedBodySiteDto>>>,
+      IRequestHandler<BrmSearchSnomedProcedureCategoryQuery, BrmGatewayResult<IEnumerable<BrmSnomedProcedureCategoryDto>>>,
+      IRequestHandler<BrmListEocTypeQuery, BrmGatewayResult<IEnumerable<BrmEocTypeDto>>>
 {
     public Task<BrmGatewayResult<IEnumerable<BrmIcd10Dto>>> Handle(BrmSearchIcd10Query request, CancellationToken ct)
         => gateway.SearchIcd10(request.Keyword, ct);
@@ -94,4 +104,19 @@ public class BrmMasterQueryHandlers(IBrmMasterEmrGateway gateway)
 
     public Task<BrmGatewayResult<IEnumerable<BrmIcdDetailNeoplasmaDto>>> Handle(BrmListIcdDetailNeoplasmaQuery request, CancellationToken ct)
         => gateway.ListIcdDetailNeoplasma(ct);
+
+    public Task<BrmGatewayResult<IEnumerable<BrmJenisLayananNonInapDto>>> Handle(BrmListJenisLayananNonInapQuery request, CancellationToken ct)
+        => gateway.ListJenisLayananNonInap(ct);
+
+    public Task<BrmGatewayResult<IEnumerable<BrmLayananDkRanapDto>>> Handle(BrmListLayananDkRanapQuery request, CancellationToken ct)
+        => gateway.ListLayananDkRanap(ct);
+
+    public Task<BrmGatewayResult<IEnumerable<BrmSnomedBodySiteDto>>> Handle(BrmSearchSnomedBodySiteQuery request, CancellationToken ct)
+        => gateway.SearchSnomedBodySite(request.Keyword, ct);
+
+    public Task<BrmGatewayResult<IEnumerable<BrmSnomedProcedureCategoryDto>>> Handle(BrmSearchSnomedProcedureCategoryQuery request, CancellationToken ct)
+        => gateway.SearchSnomedProcedureCategory(request.Keyword, ct);
+
+    public Task<BrmGatewayResult<IEnumerable<BrmEocTypeDto>>> Handle(BrmListEocTypeQuery request, CancellationToken ct)
+        => gateway.ListEocType(ct);
 }

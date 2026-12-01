@@ -91,6 +91,26 @@ public class BrmMasterController : ControllerBase
     public async Task<IActionResult> ListIcdDetailNeoplasma(CancellationToken ct = default)
         => ToActionResult(await _mediator.Send(new BrmListIcdDetailNeoplasmaQuery(), ct));
 
+    [HttpGet("jenis-layanan-non-inap")]
+    public async Task<IActionResult> ListJenisLayananNonInap(CancellationToken ct = default)
+        => ToActionResult(await _mediator.Send(new BrmListJenisLayananNonInapQuery(), ct));
+
+    [HttpGet("layanan-dk-ranap")]
+    public async Task<IActionResult> ListLayananDkRanap(CancellationToken ct = default)
+        => ToActionResult(await _mediator.Send(new BrmListLayananDkRanapQuery(), ct));
+
+    [HttpPost("snomed-ct/body-site/search")]
+    public async Task<IActionResult> SearchSnomedBodySite([FromBody] BrmSearchKeywordRequest request, CancellationToken ct = default)
+        => ToActionResult(await _mediator.Send(new BrmSearchSnomedBodySiteQuery(request?.Keyword ?? string.Empty), ct));
+
+    [HttpPost("snomed-ct/procedure-category/search")]
+    public async Task<IActionResult> SearchSnomedProcedureCategory([FromBody] BrmSearchKeywordRequest request, CancellationToken ct = default)
+        => ToActionResult(await _mediator.Send(new BrmSearchSnomedProcedureCategoryQuery(request?.Keyword ?? string.Empty), ct));
+
+    [HttpGet("eoc-type")]
+    public async Task<IActionResult> ListEocType(CancellationToken ct = default)
+        => ToActionResult(await _mediator.Send(new BrmListEocTypeQuery(), ct));
+
     private IActionResult ToActionResult<T>(BrmGatewayResult<T> result)
     {
         if (result.Success)

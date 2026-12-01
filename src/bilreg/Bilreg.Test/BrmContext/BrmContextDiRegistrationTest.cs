@@ -1,10 +1,15 @@
+using System.Text.Json;
 using Bilreg.Api.Configurations;
 using Bilreg.Application.BrmContext.BrmMasterFeature;
 using Bilreg.Application.BrmContext.Diagnosis9CmFeature;
+using Bilreg.Application.BrmContext.DiagnosisSnomedFeature;
 using Bilreg.Application.BrmContext.MorbiditasFeature;
+using Bilreg.Application.BrmContext.RencanaKontrolFeature;
 using Bilreg.Infrastructure.BrmContext.BrmMasterFeature;
 using Bilreg.Infrastructure.BrmContext.Diagnosis9CmFeature;
+using Bilreg.Infrastructure.BrmContext.DiagnosisSnomedFeature;
 using Bilreg.Infrastructure.BrmContext.MorbiditasFeature;
+using Bilreg.Infrastructure.BrmContext.RencanaKontrolFeature;
 using Bilreg.Infrastructure.Shared.Helpers;
 using FluentAssertions;
 using MediatR;
@@ -32,7 +37,9 @@ public class BrmContextDiRegistrationTest
 
         AssertScopedRegistration<IBrmMasterEmrGateway, BrmMasterEmrGateway>(services);
         AssertScopedRegistration<IDiagnosis9CmEmrGateway, Diagnosis9CmEmrGateway>(services);
+        AssertScopedRegistration<IDiagnosisSnomedEmrGateway, DiagnosisSnomedEmrGateway>(services);
         AssertScopedRegistration<IMorbiditasEmrGateway, MorbiditasEmrGateway>(services);
+        AssertScopedRegistration<IRencanaKontrolEmrGateway, RencanaKontrolEmrGateway>(services);
 
         using var provider = services.BuildServiceProvider();
         using var scope = provider.CreateScope();
@@ -43,7 +50,9 @@ public class BrmContextDiRegistrationTest
         scope.ServiceProvider.GetRequiredService<IRestClientFactory>().Should().BeOfType<RestClientFactory>();
         scope.ServiceProvider.GetRequiredService<IBrmMasterEmrGateway>().Should().BeOfType<BrmMasterEmrGateway>();
         scope.ServiceProvider.GetRequiredService<IDiagnosis9CmEmrGateway>().Should().BeOfType<Diagnosis9CmEmrGateway>();
+        scope.ServiceProvider.GetRequiredService<IDiagnosisSnomedEmrGateway>().Should().BeOfType<DiagnosisSnomedEmrGateway>();
         scope.ServiceProvider.GetRequiredService<IMorbiditasEmrGateway>().Should().BeOfType<MorbiditasEmrGateway>();
+        scope.ServiceProvider.GetRequiredService<IRencanaKontrolEmrGateway>().Should().BeOfType<RencanaKontrolEmrGateway>();
     }
 
     [Fact]
@@ -94,6 +103,16 @@ public class BrmContextDiRegistrationTest
         sp.GetRequiredService<IRequestHandler<Diagnosis9CmSetUrutCommand, BrmGatewayResult<string>>>()
             .Should().BeOfType<Diagnosis9CmCommandHandlers>();
 
+        // DiagnosisSnomedFeature handlers
+        sp.GetRequiredService<IRequestHandler<ListSnomedProcedureQuery, BrmGatewayResult<IEnumerable<BrmSnomedProcedureItemDto>>>>()
+            .Should().BeOfType<ListSnomedProcedureQueryHandler>();
+        sp.GetRequiredService<IRequestHandler<AddSnomedProcedureCommand, BrmGatewayResult<JsonElement?>>>()
+            .Should().BeOfType<DiagnosisSnomedCommandHandlers>();
+        sp.GetRequiredService<IRequestHandler<RemoveSnomedProcedureCommand, BrmGatewayResult<string>>>()
+            .Should().BeOfType<DiagnosisSnomedCommandHandlers>();
+        sp.GetRequiredService<IRequestHandler<SnomedProcedureSetUrutCommand, BrmGatewayResult<string>>>()
+            .Should().BeOfType<DiagnosisSnomedCommandHandlers>();
+
         // MorbiditasFeature handlers
         sp.GetRequiredService<IRequestHandler<GetMorbiditasByRegIdQuery, BrmGatewayResult<BrmMorbiditasGetDto>>>()
             .Should().BeOfType<MorbiditasQueryHandlers>();
@@ -113,6 +132,12 @@ public class BrmContextDiRegistrationTest
             .Should().BeOfType<MorbiditasCommandHandlers>();
         sp.GetRequiredService<IRequestHandler<UnlockMorbiditasCommand, BrmGatewayResult<string>>>()
             .Should().BeOfType<MorbiditasCommandHandlers>();
+
+        // RencanaKontrolFeature handlers
+        sp.GetRequiredService<IRequestHandler<ListRencanaKontrolQuery, BrmGatewayResult<IEnumerable<BrmRencanaKontrolItemDto>>>>()
+            .Should().BeOfType<ListRencanaKontrolQueryHandler>();
+        sp.GetRequiredService<IRequestHandler<PatchRencanaKontrolEocCommand, BrmGatewayResult<string>>>()
+            .Should().BeOfType<RencanaKontrolCommandHandlers>();
     }
 
     private static void AssertScopedRegistration<TInterface, TImpl>(IServiceCollection services)

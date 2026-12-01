@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json;
 using Bilreg.Api.Configurations;
 using Bilreg.Api.Controllers.BrmContext.MorbiditasFeature;
 using Bilreg.Application.BrmContext.BrmMasterFeature;
@@ -159,6 +160,68 @@ public class MorbiditasEmrGatewayTest : IDisposable
         diags[4].AsterixIcdCode.Should().Be("M90.0");
         diags[5].IcdTypeName.Should().Be("KETUNAAN");
         diags[6].DaggerOptionalIcdCode.Should().Be("J17.2");
+    }
+
+    [Fact]
+    public async Task GetByRegId_WhenUpstreamOmitsNoUrutAndIsUtama_NormalizesFromArrayOrder()
+    {
+        var body = """
+        {
+            "status": "success",
+            "code": "200",
+            "data": {
+                "regId": "RG01377083",
+                "diagList": [
+                    { "icdCode": "A010", "icdName": "Typhoid fever", "icdTypeId": 0, "icdTypeName": "REGULER" },
+                    { "icdCode": "S924", "icdName": "Fracture of great toe", "icdTypeId": 1, "icdTypeName": "KECELAKAAN" }
+                ]
+            }
+        }
+        """;
+
+        _server.Given(Request.Create().WithPath("/api/Morbiditas/RG01377083").UsingGet())
+            .RespondWith(Response.Create().WithStatusCode(200).WithHeader("Content-Type", "application/json").WithBody(body));
+
+        var result = await _sut.GetByRegId("RG01377083");
+
+        result.Success.Should().BeTrue();
+        var diags = result.Data!.DiagList.ToList();
+        diags.Should().HaveCount(2);
+        diags[0].NoUrut.Should().Be(1);
+        diags[0].IsUtama.Should().BeTrue();
+        diags[1].NoUrut.Should().Be(2);
+        diags[1].IsUtama.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task GetByRegId_WhenUpstreamProvidesNoUrutAndIsUtama_PreservesUpstreamValues()
+    {
+        var body = """
+        {
+            "status": "success",
+            "code": "200",
+            "data": {
+                "regId": "RG01377084",
+                "diagList": [
+                    { "icdCode": "S924", "icdName": "Fracture of great toe", "icdTypeId": 0, "icdTypeName": "REGULER", "noUrut": 2, "isUtama": false },
+                    { "icdCode": "A010", "icdName": "Typhoid fever", "icdTypeId": 0, "icdTypeName": "REGULER", "noUrut": 1, "isUtama": true }
+                ]
+            }
+        }
+        """;
+
+        _server.Given(Request.Create().WithPath("/api/Morbiditas/RG01377084").UsingGet())
+            .RespondWith(Response.Create().WithStatusCode(200).WithHeader("Content-Type", "application/json").WithBody(body));
+
+        var result = await _sut.GetByRegId("RG01377084");
+
+        result.Success.Should().BeTrue();
+        var diags = result.Data!.DiagList.ToList();
+        diags.Should().HaveCount(2);
+        diags[0].NoUrut.Should().Be(2);
+        diags[0].IsUtama.Should().BeFalse();
+        diags[1].NoUrut.Should().Be(1);
+        diags[1].IsUtama.Should().BeTrue();
     }
 
     [Fact]
@@ -379,5 +442,115 @@ public class MorbiditasEmrGatewayTest : IDisposable
         var errResponse = await controller.GetByRegId("RG999");
         var errResult = errResponse.Should().BeOfType<ObjectResult>().Subject;
         errResult.StatusCode.Should().Be(404);
+    }
+
+    [Fact]
+    public async Task GetDoctorDiagnosis_ForwardsToDiagnosis10EndpointAndPreservesPayload()
+    {
+        var invalidResult = await _sut.GetDoctorDiagnosis("  ");
+        invalidResult.Success.Should().BeFalse();
+        invalidResult.StatusCode.Should().Be(400);
+
+        var body = """
+        {
+            "status": "success",
+            "code": "200",
+            "data": {
+                "regId": "RG001",
+                "listDiagnosa": [
+                    {
+                        "jenisDiagnosis": "Utama",
+                        "icd10Id": "A09",
+                        "diagnosis": "Diarrhoea",
+                        "isAdmin": false
+                    }
+                ]
+            }
+        }
+        """;
+
+        _server
+            .Given(Request.Create().WithPath("/api/Diagnosis10/RG001").UsingGet())
+            .RespondWith(Response.Create()
+                .WithStatusCode(200)
+                .WithHeader("Content-Type", "application/json")
+                .WithBody(body));
+
+        var result = await _sut.GetDoctorDiagnosis("RG001");
+        result.Success.Should().BeTrue();
+        result.Data.Should().NotBeNull();
+        result.Data!.Value.GetProperty("regId").GetString().Should().Be("RG001");
+        result.Data!.Value.GetProperty("listDiagnosa").GetArrayLength().Should().Be(1);
+        result.Data!.Value.GetProperty("listDiagnosa")[0].GetProperty("icd10Id").GetString().Should().Be("A09");
+    }
+
+    [Fact]
+    public async Task GetChart_ForwardsToChartEndpointAndPreservesPayload()
+    {
+        var invalidResult = await _sut.GetChart("");
+        invalidResult.Success.Should().BeFalse();
+        invalidResult.StatusCode.Should().Be(400);
+
+        var body = """
+        {
+            "status": "success",
+            "code": "200",
+            "data": {
+                "chartId": "CH001",
+                "regId": "RG001",
+                "assessment1A": "Suspek demam berdarah"
+            }
+        }
+        """;
+
+        _server
+            .Given(Request.Create().WithPath("/api/Chart/CH001").UsingGet())
+            .RespondWith(Response.Create()
+                .WithStatusCode(200)
+                .WithHeader("Content-Type", "application/json")
+                .WithBody(body));
+
+        var result = await _sut.GetChart("CH001");
+        result.Success.Should().BeTrue();
+        result.Data.Should().NotBeNull();
+        result.Data!.Value.GetProperty("chartId").GetString().Should().Be("CH001");
+        result.Data!.Value.GetProperty("assessment1A").GetString().Should().Be("Suspek demam berdarah");
+    }
+
+    [Fact]
+    public async Task MorbiditasQueryHandlers_AndController_HandleDoctorDiagnosisAndChart()
+    {
+        using var docDiagDoc = JsonDocument.Parse("""{"regId":"RG001","listDiagnosa":[]}""");
+        using var chartDoc = JsonDocument.Parse("""{"chartId":"CH001","assessment1A":"Note"}""");
+        var docDiagElem = docDiagDoc.RootElement.Clone();
+        var chartElem = chartDoc.RootElement.Clone();
+
+        var gateway = new Mock<IMorbiditasEmrGateway>();
+        gateway.Setup(g => g.GetDoctorDiagnosis("RG001", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(BrmGatewayResult<JsonElement?>.Ok(docDiagElem));
+        gateway.Setup(g => g.GetChart("CH001", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(BrmGatewayResult<JsonElement?>.Ok(chartElem));
+
+        var handlers = new MorbiditasQueryHandlers(gateway.Object);
+        var diagQueryResult = await handlers.Handle(new GetDoctorDiagnosisQuery("RG001"), CancellationToken.None);
+        diagQueryResult.Success.Should().BeTrue();
+        diagQueryResult.Data!.Value.GetProperty("regId").GetString().Should().Be("RG001");
+
+        var chartQueryResult = await handlers.Handle(new GetChartQuery("CH001"), CancellationToken.None);
+        chartQueryResult.Success.Should().BeTrue();
+        chartQueryResult.Data!.Value.GetProperty("chartId").GetString().Should().Be("CH001");
+
+        var mediator = new Mock<IMediator>();
+        mediator.Setup(m => m.Send(new GetDoctorDiagnosisQuery("RG001"), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(BrmGatewayResult<JsonElement?>.Ok(docDiagElem));
+        mediator.Setup(m => m.Send(new GetChartQuery("CH999"), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(BrmGatewayResult<JsonElement?>.Fail(404, "Chart not found"));
+
+        var controller = new MorbiditasController(mediator.Object);
+        var diagResponse = await controller.GetDoctorDiagnosis("RG001");
+        diagResponse.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<JSendOk>();
+
+        var chartErrResponse = await controller.GetChart("CH999");
+        chartErrResponse.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(404);
     }
 }

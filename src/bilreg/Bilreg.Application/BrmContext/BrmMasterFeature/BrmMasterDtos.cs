@@ -132,3 +132,34 @@ public record BrmIcdDetailNeoplasmaDto
     public string NeoplasmaName { get; init; } = string.Empty;
     public string NeoplasmaGroup { get; init; } = string.Empty;
 }
+
+public record BrmJenisLayananNonInapDto
+{
+    public string Id { get; init; } = string.Empty;
+    public string Name { get; init; } = string.Empty;
+}
+
+public record BrmLayananDkRanapDto
+{
+    public string Id { get; init; } = string.Empty;
+    public string Name { get; init; } = string.Empty;
+}
+
+public record BrmSnomedBodySiteDto
+{
+    public string SnomedCtId { get; init; } = string.Empty;
+    public string SnomedCtName { get; init; } = string.Empty;
+    public string SnomedCtProcCatId { get; init; } = string.Empty;
+}
+
+public record BrmSnomedProcedureCategoryDto
+{
+    public string SnomedCtProcCatId { get; init; } = string.Empty;
+    public string SnomedCtProcCatName { get; init; } = string.Empty;
+}
+
+public record BrmEocTypeDto
+{
+    public string EocTypeId { get; init; } = string.Empty;
+    public string EocTypeName { get; init; } = string.Empty;
+}

@@ -45,6 +45,14 @@ public class MorbiditasController : ControllerBase
     public async Task<IActionResult> GetByRegId(string regId, CancellationToken ct = default)
         => ToActionResult(await _mediator.Send(new GetMorbiditasByRegIdQuery(regId), ct));
 
+    [HttpGet("{regId}/doctor-diagnosis")]
+    public async Task<IActionResult> GetDoctorDiagnosis(string regId, CancellationToken ct = default)
+        => ToActionResult(await _mediator.Send(new GetDoctorDiagnosisQuery(regId), ct));
+
+    [HttpGet("chart/{chartId}")]
+    public async Task<IActionResult> GetChart(string chartId, CancellationToken ct = default)
+        => ToActionResult(await _mediator.Send(new GetChartQuery(chartId), ct));
+
     [HttpPatch("discharge")]
     public async Task<IActionResult> AddDischarge(
         [FromBody] AddMorbiditasDischargeCommand command,

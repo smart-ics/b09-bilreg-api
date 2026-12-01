@@ -42,16 +42,37 @@ public class MorbiditasEmrGateway : IMorbiditasEmrGateway
     public Task<BrmGatewayResult<string>> Create(BrmMorbiditasCreateRequest request, CancellationToken ct = default)
         => ExecuteJsonAsync<BrmMorbiditasCreateRequest, string>("/api/Morbiditas", Method.Post, request, allowEmptySuccess: true, ct);
 
-    public Task<BrmGatewayResult<BrmMorbiditasGetDto>> GetByRegId(string regId, CancellationToken ct = default)
+    public async Task<BrmGatewayResult<BrmMorbiditasGetDto>> GetByRegId(string regId, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(regId))
-            return Task.FromResult(BrmGatewayResult<BrmMorbiditasGetDto>.Fail(400, "Parameter regId wajib diisi."));
+            return BrmGatewayResult<BrmMorbiditasGetDto>.Fail(400, "Parameter regId wajib diisi.");
 
         var request = new RestRequest($"/api/Morbiditas/{Uri.EscapeDataString(regId)}", Method.Get)
         {
             Timeout = TimeSpan.FromSeconds(DefaultTimeoutSeconds)
         };
-        return ExecuteAsync<BrmMorbiditasGetDto>(request, allowEmptySuccess: false, ct);
+        var result = await ExecuteAsync<BrmMorbiditasGetDto>(request, allowEmptySuccess: false, ct);
+        if (!result.Success || result.Data is null)
+            return result;
+
+        var normalizedDiagList = NormalizeDiagList(result.Data.DiagList);
+        return BrmGatewayResult<BrmMorbiditasGetDto>.Ok(result.Data with { DiagList = normalizedDiagList });
+    }
+
+    private static IEnumerable<BrmMorbiditasDiagItemDto> NormalizeDiagList(IEnumerable<BrmMorbiditasDiagItemDto>? diagList)
+    {
+        if (diagList is null)
+            return [];
+
+        var items = diagList.ToList();
+        var hasExplicitPrimary = items.Any(x => x.IsUtama);
+
+        return items.Select((item, index) =>
+        {
+            var noUrut = item.NoUrut > 0 ? item.NoUrut : index + 1;
+            var isUtama = hasExplicitPrimary ? item.IsUtama : noUrut == 1;
+            return item with { NoUrut = noUrut, IsUtama = isUtama };
+        }).ToList();
     }
 
     public Task<BrmGatewayResult<IEnumerable<BrmMorbiditasPasienListItemDto>>> ListPasien(
@@ -141,6 +162,30 @@ public class MorbiditasEmrGateway : IMorbiditasEmrGateway
 
     public Task<BrmGatewayResult<string>> Unlock(BrmMorbiditasUnlockRequest request, CancellationToken ct = default)
         => ExecuteJsonAsync<BrmMorbiditasUnlockRequest, string>("/api/Morbiditas/unlock", Method.Put, request, allowEmptySuccess: true, ct);
+
+    public Task<BrmGatewayResult<JsonElement?>> GetDoctorDiagnosis(string regId, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(regId))
+            return Task.FromResult(BrmGatewayResult<JsonElement?>.Fail(400, "Parameter regId wajib diisi."));
+
+        var request = new RestRequest($"/api/Diagnosis10/{Uri.EscapeDataString(regId)}", Method.Get)
+        {
+            Timeout = TimeSpan.FromSeconds(DefaultTimeoutSeconds)
+        };
+        return ExecuteAsync<JsonElement?>(request, allowEmptySuccess: false, ct);
+    }
+
+    public Task<BrmGatewayResult<JsonElement?>> GetChart(string chartId, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(chartId))
+            return Task.FromResult(BrmGatewayResult<JsonElement?>.Fail(400, "Parameter chartId wajib diisi."));
+
+        var request = new RestRequest($"/api/Chart/{Uri.EscapeDataString(chartId)}", Method.Get)
+        {
+            Timeout = TimeSpan.FromSeconds(DefaultTimeoutSeconds)
+        };
+        return ExecuteAsync<JsonElement?>(request, allowEmptySuccess: false, ct);
+    }
 
     private Task<BrmGatewayResult<TResponse>> ExecuteJsonAsync<TRequest, TResponse>(
         string route,
