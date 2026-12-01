@@ -186,7 +186,7 @@ public class MutasiBrgModel : IMutasiBrgKey
         AuditTrail.Modif(issuerUserId, MutasiBrgDate);
     }
 
-    public void Cancel(string reason, string userId)
+    public void Cancel(string reason, string userId, DateTime? cancelDate = null)
     {
         if (State != MutasiBrgStateEnum.Dispatched)
             throw new InvalidOperationException($"Pembatalan hanya diizinkan jika status Dispatched. Status saat ini: {State}");
@@ -199,13 +199,22 @@ public class MutasiBrgModel : IMutasiBrgKey
 
         CancelReason = reason.Trim();
         State = MutasiBrgStateEnum.Cancelled;
-        AuditTrail.Batal(userId.Trim(), DateTime.Now);
+        AuditTrail.Batal(userId.Trim(), cancelDate ?? DateTime.Now);
     }
 
     [Obsolete("Use Cancel(reason, userId) instead.")]
     public void Cancel(string userId)
     {
         Cancel("Dibatalkan oleh pengguna", userId);
+    }
+
+    public void MarkReceived(string receiverUserId, DateTime? receiveDate = null)
+    {
+        GuardDispatched();
+        Guard.Against.NullOrWhiteSpace(receiverUserId, nameof(receiverUserId));
+
+        State = MutasiBrgStateEnum.Received;
+        AuditTrail.Modif(receiverUserId.Trim(), receiveDate ?? DateTime.Now);
     }
 
     public void UpdateDispatchNote(string note)
@@ -233,6 +242,12 @@ public class MutasiBrgModel : IMutasiBrgKey
     {
         if (State != MutasiBrgStateEnum.Draft)
             throw new InvalidOperationException($"Operasi hanya diizinkan pada status Draft. Status saat ini: {State}");
+    }
+
+    private void GuardDispatched()
+    {
+        if (State != MutasiBrgStateEnum.Dispatched)
+            throw new InvalidOperationException($"Operasi hanya diizinkan pada status Dispatched. Status saat ini: {State}");
     }
     #endregion
 }

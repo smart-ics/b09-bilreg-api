@@ -234,7 +234,6 @@ public class TindakanVoidHandlerTest
         var tindakan = CreateTindakan(tindakanId, regId);
 
         var tdkBarangRepoMock = new Mock<ITindakanBarangRepo>();
-        var tdkPendingRepoMock = new Mock<ITindakanStokPendingRepo>();
         var pakaiBrgServiceMock = new Mock<IPakaiBrgInternalService>();
 
         var sut = new TindakanVoidHandler(
@@ -246,7 +245,6 @@ public class TindakanVoidHandlerTest
             _jurnalRepoMock.Object,
             new NullBillingLockValidationService(),
             tdkBarangRepoMock.Object,
-            tdkPendingRepoMock.Object,
             pakaiBrgServiceMock.Object);
 
         _tdkRepoMock.Setup(x => x.LoadEntity(cmd))
@@ -257,7 +255,7 @@ public class TindakanVoidHandlerTest
         var bomItems = new List<TindakanBarangType>
         {
             new("TBG-01", tindakanId, 1, "BRG-01", "PCS", 1m, "PCS", 1m, 1m, 0m, true, 50000m, "PK-01", $"{tindakanId}-B01", false, "Barang A"),
-            new("TBG-02", tindakanId, 2, "BRG-02", "PCS", 2m, "PCS", 2m, 0m, 2m, true, 20000m, "", $"{tindakanId}-B02", false, "Barang B")
+            new("TBG-02", tindakanId, 2, "BRG-02", "PCS", 2m, "PCS", 2m, 0m, 0m, true, 20000m, "", $"{tindakanId}-B02", false, "Barang B")
         };
         tdkBarangRepoMock.Setup(x => x.ListByTindakanId(tindakanId))
             .Returns(bomItems);
@@ -266,10 +264,7 @@ public class TindakanVoidHandlerTest
         await sut.Handle(cmd, CancellationToken.None);
 
         // Assert
-        // 1. Pending marked void
-        tdkPendingRepoMock.Verify(x => x.MarkVoidByTindakanId(tindakanId, It.IsAny<DateTime>(), "USER-01"), Times.Once);
-
-        // 2. PakaiBrg voided (only for non-empty unique PakaiBrgId)
+        // 1. PakaiBrg voided (only for non-empty unique PakaiBrgId)
         pakaiBrgServiceMock.Verify(x => x.VoidFromTindakan(It.Is<PakaiBrgVoidFromTindakanCommand>(c => c.PakaiBrgId == "PK-01"), It.IsAny<CancellationToken>()), Times.Once);
 
         // 3. Barang bills and journals deleted
@@ -296,7 +291,6 @@ public class TindakanVoidHandlerTest
         var tindakan = CreateTindakan(tindakanId, regId);
 
         var tdkBarangRepoMock = new Mock<ITindakanBarangRepo>();
-        var tdkPendingRepoMock = new Mock<ITindakanStokPendingRepo>();
         var pakaiBrgServiceMock = new Mock<IPakaiBrgInternalService>();
 
         var sut = new TindakanVoidHandler(
@@ -308,7 +302,6 @@ public class TindakanVoidHandlerTest
             _jurnalRepoMock.Object,
             new NullBillingLockValidationService(),
             tdkBarangRepoMock.Object,
-            tdkPendingRepoMock.Object,
             pakaiBrgServiceMock.Object);
 
         _tdkRepoMock.Setup(x => x.LoadEntity(cmd))
@@ -328,8 +321,6 @@ public class TindakanVoidHandlerTest
         await sut.Handle(cmd, CancellationToken.None);
 
         // Assert
-        tdkPendingRepoMock.Verify(x => x.MarkVoidByTindakanId(tindakanId, It.IsAny<DateTime>(), "USER-01"), Times.Once);
-
         pakaiBrgServiceMock.Verify(
             x => x.VoidFromTindakan(It.Is<PakaiBrgVoidFromTindakanCommand>(c => c.PakaiBrgId == "PK-NEW"), It.IsAny<CancellationToken>()),
             Times.Once);
@@ -359,7 +350,6 @@ public class TindakanVoidHandlerTest
         var tataRekening = TataRekeningTestDataBuilder.Hydrate(regId, TataRekeningStatusEnum.Opened, bill);
 
         var tdkBarangRepoMock = new Mock<ITindakanBarangRepo>();
-        var tdkPendingRepoMock = new Mock<ITindakanStokPendingRepo>();
         var pakaiBrgServiceMock = new Mock<IPakaiBrgInternalService>();
 
         var sut = new TindakanVoidHandler(
@@ -371,7 +361,6 @@ public class TindakanVoidHandlerTest
             _jurnalRepoMock.Object,
             new NullBillingLockValidationService(),
             tdkBarangRepoMock.Object,
-            tdkPendingRepoMock.Object,
             pakaiBrgServiceMock.Object);
 
         _tdkRepoMock.Setup(x => x.LoadEntity(cmd))
@@ -390,7 +379,6 @@ public class TindakanVoidHandlerTest
         await sut.Handle(cmd, CancellationToken.None);
 
         // Assert
-        tdkPendingRepoMock.Verify(x => x.MarkVoidByTindakanId(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<string>()), Times.Never);
         pakaiBrgServiceMock.Verify(x => x.VoidFromTindakan(It.IsAny<PakaiBrgVoidFromTindakanCommand>(), It.IsAny<CancellationToken>()), Times.Never);
         tdkBarangRepoMock.Verify(x => x.MarkVoid(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
 

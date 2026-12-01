@@ -122,6 +122,7 @@
     <Folder Include="BrgContext\StandardFeature\" />
     <Folder Include="BrgContext\StandardFeature\Kfa\" />
     <Folder Include="InventoryContext\MutasiFeature\" />
+    <Folder Include="InventoryContext\OpnameFeature\" />
     <Folder Include="InventoryContext\StokFeature\" />
     <Folder Include="PaymentContext\DepositFeature" />
     <Folder Include="PaymentContext\KasirFeature\" />
@@ -305,6 +306,7 @@
     <None Include="ChargeContext\AmbulanceFeature\Migration_ta_transport_AmbulanceFeature.sql" />
     <None Include="Helpers\DatabaseUser.sql" />
     <None Include="BedUsageContext\KamarOperasiFeature\BILRG_DischargeOp.sql" />
+     <None Include="BedUsageContext\KamarOperasiFeature\20261124_01_AddClearanceIdToStartOp.sql" />
     <None Include="AccountingContext\JurnalFeature\t_jurnal_hdr.sql" />
     <None Include="AccountingContext\JurnalFeature\t_jurnal_dtl.sql" />
     <None Include="AccountingContext\UnitFeature\t_jk.sql" />
@@ -335,6 +337,8 @@
     <Build Include="BedUsageContext\KamarOperasiFeature\BILRG_ScheduleOpHist.sql" />
     <Build Include="BedUsageContext\KamarOperasiFeature\BILRG_OrderOpResource.sql" />
     <Build Include="BedUsageContext\KamarOperasiFeature\BILRG_SchedulOpPpa.sql" />
+    <Build Include="BedUsageContext\KamarOperasiFeature\BILRG_PreOpClearance.sql" />
+    <Build Include="BedUsageContext\KamarOperasiFeature\BILRG_PreOpClearanceChecklist.sql" />
     <Build Include="BedUsageContext\BedOperationalFeature\BILRG_RnaBedOperational.sql" />
     <Build Include="BedUsageContext\BedOperationalFeature\BILRG_RnaBedReadinessTransaction.sql" />
     <Build Include="BedUsageContext\BedOperationalFeature\BILRG_RnaBedReadinessCorrection.sql" />
@@ -374,13 +378,8 @@
     <None Include="LabContext\LabResultFeature\BILRG_LabResultItem_M10_Alter.sql" />
     <Build Include="LabContext\LabTestDefinitionFeature\BILRG_LabTestComponent.sql" />
     <Build Include="LabContext\LabTestDefinitionFeature\BILRG_LabTestDefinition.sql" />
-    <Build Include="LabContext\LabTestDefinitionFeature\BILRG_LabTestDefinition_Classification_Alter.sql" />
     <Build Include="LabContext\LabMasterFeature\BILRG_LabDiscipline.sql" />
     <Build Include="LabContext\LabMasterFeature\BILRG_LabTestGroup.sql" />
-    <Build Include="LabContext\LabMasterFeature\Data\BILRG_LabDiscipline_Seed.sql" />
-    <Build Include="LabContext\LabOrderFeature\BILRG_LabOrder_M12_ExternalSupport_Alter.sql" />
-    <Build Include="LabContext\LabOrderFeature\BILRG_LabOrder_ServiceType_Alter.sql" />
-    <Build Include="LabContext\LabOrderFeature\BILRG_LabOrderItem_ClassificationSnapshot_Alter.sql" />
     <Build Include="PaymentContext\RekapCatakFeature\ta_trs_billing2.sql" />
     <Build Include="PaymentContext\RekeningFeature\t_rek.sql" />
     <None Include="PaymentContext\TataRekeningFeature\BILRG_TataRekening.sql" />
@@ -402,6 +401,9 @@
     <Build Include="IgdContext\IgdVisitSmassTaskFeature\BILRG_IgdVisitSmassTask.sql" />
     <Build Include="IgdContext\RedirectRajalFeature\BILRG_RedirectRajal.sql" />
     <Build Include="IgdContext\TindakanIgdFeature\BILRG_TindakanIgd.sql" />
+    <Build Include="IgdContext\TindakanIgdFeature\BILRG_TindakanIgdPpa.sql" />
+    <Build Include="IgdContext\TindakanIgdFeature\BILRG_TindakanIgdBarang.sql" />
+    <None Include="IgdContext\BILRG_Igd_TindakanBhp_Alignment_Migration.sql" />
     <Build Include="SalesContext\ta_trs_kartu_periksa.sql" />
     <Build Include="SalesContext\ta_trs_kartu_periksa_resep.sql" />
     <Build Include="SalesContext\ta_trs_kartu_periksa3.sql" />
@@ -421,7 +423,6 @@
     <Build Include="ChargeContext\TarifFeature\BILRG_NilaiTarif_Phase0_UX_Variant_Index.sql" />
     <Build Include="ChargeContext\TarifFeature\BILRG_TarifOperationalState.sql" />
     <Build Include="ChargeContext\TindakanFeature\BILRG_TindakanBarang.sql" />
-    <Build Include="InventoryContext\PakaiBrgFeature\BILRG_TindakanStokPending.sql" />
     <Build Include="PaymentContext\DepositFeature\ta_trs_deposit.sql" />
     <Build Include="RadContext\RadOrderFeature\BILRG_RadOrder.sql" />
     <Build Include="RadContext\RadOrderFeature\BILRG_RadOrderItem.sql" />
@@ -432,10 +433,17 @@
     <Build Include="PaymentContext\KasirFeature\BILRG_TrsKasirItem.sql" />
     <Build Include="PaymentContext\KasirFeature\BILRG_TrsKasirPayment.sql" />
     <None Include="PaymentContext\KasirFeature\BILRG_TrsKasirPayment_Alter.sql" />
+    <None Include="PaymentContext\KasirFeature\BILRG_LoketKasir.dataseed.sql" />
+    <None Include="LabContext\LabTestDefinitionFeature\BILRG_LabTestDefinition_Classification_Alter.sql" />
+    <None Include="LabContext\LabMasterFeature\Data\BILRG_LabDiscipline_Seed.sql" />
+    <None Include="LabContext\LabOrderFeature\BILRG_LabOrder_M12_ExternalSupport_Alter.sql" />
+    <None Include="LabContext\LabOrderFeature\BILRG_LabOrder_ServiceType_Alter.sql" />
+    <None Include="LabContext\LabOrderItem_ClassificationSnapshot_Alter.sql" />
   </ItemGroup>
   <ItemGroup>
     <Build Include="BrgContext\BrgFeature\tb_barang_satuan.sql" />
     <Build Include="BrgContext\BrgFeature\tb_barang.sql" />
+    <Build Include="BrgContext\BrgFeature\tb_barang_layanan.sql" />
     <None Include="BrgContext\BrgFeature\tb_grup_rek_dk.dataseed.sql" />
     <Build Include="BrgContext\BrgFeature\tb_grup_rek_dk.sql" />
     <Build Include="BrgContext\BrgFeature\tb_grup_rek.sql" />
@@ -469,6 +477,8 @@
     <Build Include="InventoryContext\MutasiFeature\FARIN_OrderMutasiItem.sql" />
     <Build Include="InventoryContext\MutasiFeature\BILRG_MutasiBrg.sql" />
     <Build Include="InventoryContext\MutasiFeature\BILRG_MutasiBrgItem.sql" />
+    <Build Include="InventoryContext\MutasiFeature\BILRG_TerimaMutasi.sql" />
+    <Build Include="InventoryContext\MutasiFeature\BILRG_TerimaMutasiItem.sql" />
     <None Include="InventoryContext\MutasiFeature\ta_layanan_Seed_TRANS.sql" />
     <None Include="InventoryContext\StokFeature\FARIN_JenisLokasi.dataseed.sql" />
     <None Include="InventoryContext\StokFeature\FARIN_JenisLokasi.sql" />
@@ -478,6 +488,7 @@
     <None Include="InventoryContext\StokFeature\ta_layanan_AddJenisLokasi.sql" />
     <None Include="InventoryContext\StokFeature\tb_buku.sql" />
     <None Include="InventoryContext\StokFeature\tb_stok.sql" />
+    <Build Include="InventoryContext\OpnameFeature\BILRG_StockOpnameAdjustment.sql" />
     <Build Include="PurchaseContext\DeliveryFeature\BILRG_DoInspeksi.sql" />
   </ItemGroup>
 </Project>

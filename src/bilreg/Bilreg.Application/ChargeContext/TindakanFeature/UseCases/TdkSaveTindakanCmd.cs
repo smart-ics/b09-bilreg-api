@@ -67,7 +67,6 @@ public class TdkSaveTindakanHandler : IRequestHandler<TdkSaveTindakanCmd, TdkSav
     private readonly ITrsBillingRepo? _trsBillingRepo;
     private readonly ITindakanBomProcessor? _tindakanBomProcessor;
     private readonly ITindakanBarangRepo? _tindakanBarangRepo;
-    private readonly ITindakanStokPendingRepo? _tindakanStokPendingRepo;
     private readonly IPakaiBrgInternalService? _pakaiBrgInternalService;
     private readonly IBrgRepo? _brgRepo;
     private readonly IGroupRekRepo? _groupRekRepo;
@@ -84,7 +83,6 @@ public class TdkSaveTindakanHandler : IRequestHandler<TdkSaveTindakanCmd, TdkSav
         ITrsBillingRepo? trsBillingRepo = null,
         ITindakanBomProcessor? tindakanBomProcessor = null,
         ITindakanBarangRepo? tindakanBarangRepo = null,
-        ITindakanStokPendingRepo? tindakanStokPendingRepo = null,
         IPakaiBrgInternalService? pakaiBrgInternalService = null,
         IBrgRepo? brgRepo = null,
         IGroupRekRepo? groupRekRepo = null)
@@ -105,7 +103,6 @@ public class TdkSaveTindakanHandler : IRequestHandler<TdkSaveTindakanCmd, TdkSav
         _trsBillingRepo = trsBillingRepo;
         _tindakanBomProcessor = tindakanBomProcessor;
         _tindakanBarangRepo = tindakanBarangRepo;
-        _tindakanStokPendingRepo = tindakanStokPendingRepo;
         _pakaiBrgInternalService = pakaiBrgInternalService;
         _brgRepo = brgRepo;
         _groupRekRepo = groupRekRepo;
@@ -120,7 +117,7 @@ public class TdkSaveTindakanHandler : IRequestHandler<TdkSaveTindakanCmd, TdkSav
         IJurnalRepo jurnalRepo,
         ITglJamProvider tglJamProvider,
         IBillingLockValidationService billingLockValidator)
-        : this(tindakanRepo, regRepo, layananRepo, nilaiTarifRepo, komponenRepo, ppaRepo, tarifRepo, jaminanRepo, addBillAppService, mapJaminanJkRepo, jurnalRepo, tglJamProvider, billingLockValidator, null, null, null, null, null, null, null)
+        : this(tindakanRepo, regRepo, layananRepo, nilaiTarifRepo, komponenRepo, ppaRepo, tarifRepo, jaminanRepo, addBillAppService, mapJaminanJkRepo, jurnalRepo, tglJamProvider, billingLockValidator, null, null, null, null, null, null)
     {
     }
 
@@ -136,7 +133,7 @@ public class TdkSaveTindakanHandler : IRequestHandler<TdkSaveTindakanCmd, TdkSav
         IMapJaminanJkRepo mapJaminanJkRepo,
         IJurnalRepo jurnalRepo,
         ITglJamProvider tglJamProvider)
-        : this(tindakanRepo, regRepo, layananRepo, nilaiTarifRepo, komponenRepo, ppaRepo, tarifRepo, jaminanRepo, addBillAppService, mapJaminanJkRepo, jurnalRepo, tglJamProvider, new NullBillingLockValidationService(), null, null, null, null, null, null, null)
+        : this(tindakanRepo, regRepo, layananRepo, nilaiTarifRepo, komponenRepo, ppaRepo, tarifRepo, jaminanRepo, addBillAppService, mapJaminanJkRepo, jurnalRepo, tglJamProvider, new NullBillingLockValidationService(), null, null, null, null, null, null)
     {
     }
 
@@ -217,9 +214,6 @@ public class TdkSaveTindakanHandler : IRequestHandler<TdkSaveTindakanCmd, TdkSav
                             cancellationToken);
                     }
                 }
-
-                // Mark pending void
-                _tindakanStokPendingRepo?.MarkVoidByTindakanId(tdk.TindakanId, occurredAt, request.UserId);
 
                 // Mark BILRG_TindakanBarang void
                 _tindakanBarangRepo.MarkVoid(tdk.TindakanId, request.UserId);

@@ -118,6 +118,7 @@ public static class InfrastructureService
         IConfiguration configuration)
     {
         services
+            .AddScoped<ISqlConnectionScope, SqlConnectionScope>()
             .AddScoped<INunaCounterDal, ParamNoDal>()
             .AddScoped<INunaCounterDecDal, ParamNoDal>()
             .AddScoped<ISqlServerClock, SqlServerClock>()
@@ -229,8 +230,6 @@ public static class InfrastructureService
             .AddScoped<ITarifBarangRepo, TarifBarangRepo>()
             .AddScoped<ITindakanBarangDal, TindakanBarangDal>()
             .AddScoped<ITindakanBarangRepo, TindakanBarangRepo>()
-            .AddScoped<ITindakanStokPendingDal, TindakanStokPendingDal>()
-            .AddScoped<ITindakanStokPendingRepo, TindakanStokPendingRepo>()
             .AddScoped<INilaiTarifProjectionWriter, NilaiTarifProjectionWriter>()
             .AddScoped<INilaiTarifRepo, NilaiTarifRepo>()
             .AddScoped<INilaiTarifDal, NilaiTarifDal>()
@@ -366,6 +365,9 @@ public static class InfrastructureService
         services.AddScoped<LegacyFreshnessGate>();
         services.AddScoped<IOrderOpResourceDal, OrderOpResourceDal>();
         services.AddScoped<IScheduleOpHistDal, ScheduleOpHistDal>();
+        services.AddScoped<IPreOpClearanceDal, PreOpClearanceDal>();
+        services.AddScoped<IPreOpClearanceChecklistDal, PreOpClearanceChecklistDal>();
+        services.AddScoped<Bilreg.Application.BedUsageContext.KamarOperasiFeature.IPreOpClearanceRepo, PreOpClearanceRepo>();
         services.AddScoped<ILabExternalDal, LabExternalDal>();
         services.AddScoped<ILabExternalRepo, LabExternalRepo>();
         services.AddScoped<ILabDisciplineDal, LabDisciplineDal>();

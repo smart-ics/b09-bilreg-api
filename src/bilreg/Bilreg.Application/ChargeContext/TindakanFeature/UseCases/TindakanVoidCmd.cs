@@ -31,7 +31,6 @@ public class TindakanVoidHandler : IRequestHandler<TindakanVoidCmd>
     private readonly IJurnalRepo _jurnalRepo;
     private readonly IBillingLockValidationService _billingLockValidator;
     private readonly ITindakanBarangRepo? _tindakanBarangRepo;
-    private readonly ITindakanStokPendingRepo? _tindakanStokPendingRepo;
     private readonly IPakaiBrgInternalService? _pakaiBrgInternalService;
 
     public TindakanVoidHandler(ITindakanRepo tdkRepo,
@@ -42,7 +41,6 @@ public class TindakanVoidHandler : IRequestHandler<TindakanVoidCmd>
         IJurnalRepo jurnalRepo,
         IBillingLockValidationService billingLockValidator,
         ITindakanBarangRepo? tindakanBarangRepo = null,
-        ITindakanStokPendingRepo? tindakanStokPendingRepo = null,
         IPakaiBrgInternalService? pakaiBrgInternalService = null)
     {
         _tdkRepo = tdkRepo;
@@ -53,7 +51,6 @@ public class TindakanVoidHandler : IRequestHandler<TindakanVoidCmd>
         _jurnalRepo = jurnalRepo;
         _billingLockValidator = billingLockValidator;
         _tindakanBarangRepo = tindakanBarangRepo;
-        _tindakanStokPendingRepo = tindakanStokPendingRepo;
         _pakaiBrgInternalService = pakaiBrgInternalService;
     }
 
@@ -63,7 +60,7 @@ public class TindakanVoidHandler : IRequestHandler<TindakanVoidCmd>
         ITglJamProvider tglJamProvider, 
         ITrsBillingRepo trsBillingRepo, 
         IJurnalRepo jurnalRepo)
-        : this(tdkRepo, tataRekeningRepo, auditRepo, tglJamProvider, trsBillingRepo, jurnalRepo, new NullBillingLockValidationService(), null, null, null)
+        : this(tdkRepo, tataRekeningRepo, auditRepo, tglJamProvider, trsBillingRepo, jurnalRepo, new NullBillingLockValidationService(), null, null)
     {
     }
 
@@ -72,7 +69,7 @@ public class TindakanVoidHandler : IRequestHandler<TindakanVoidCmd>
         ITrsBillingRepo trsBillingRepo, 
         IJurnalRepo jurnalRepo,
         ITataRekeningRepo tataRekeningRepo)
-        : this(tdkRepo, tataRekeningRepo, auditRepo, tglJamProvider, trsBillingRepo, jurnalRepo, new NullBillingLockValidationService(), null, null, null)
+        : this(tdkRepo, tataRekeningRepo, auditRepo, tglJamProvider, trsBillingRepo, jurnalRepo, new NullBillingLockValidationService(), null, null)
     {
     }
 
@@ -143,10 +140,7 @@ public class TindakanVoidHandler : IRequestHandler<TindakanVoidCmd>
                 .ToList();
             if (bomItems.Count > 0)
             {
-                // 1. Mark pending void
-                _tindakanStokPendingRepo?.MarkVoidByTindakanId(tdk.TindakanId, occurredAt, request.UserId);
-
-                // 2. Void unique PakaiBrgId
+                // 1. Void unique PakaiBrgId
                 if (_pakaiBrgInternalService != null)
                 {
                     var uniquePakaiIds = bomItems

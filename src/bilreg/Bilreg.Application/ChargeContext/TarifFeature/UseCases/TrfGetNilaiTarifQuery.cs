@@ -1,6 +1,8 @@
-﻿using Bilreg.Application.BrgContext.PricingPolicyFeature;
+﻿using Bilreg.Application.BrgContext.BrgFeature;
+using Bilreg.Application.BrgContext.PricingPolicyFeature;
 using Bilreg.Application.ChargeContext.TindakanFeature;
 using Bilreg.Domain.BedUsageContext.WardFeature;
+using Bilreg.Domain.BrgContext.BrgFeature;
 using Bilreg.Domain.ChargeContext.TarifFeature;
 using MediatR;
 
@@ -66,7 +68,10 @@ public record TrfGetNilaiTarifBrgResponse(
     int NoUrut,
     bool IsChargeBarang,
     decimal HargaSatuan,
-    decimal SubTotalPerTindakan);
+    decimal SubTotalPerTindakan,
+    string SatuanKecilId = "",
+    string SatuanKecilName = "",
+    decimal Konversi = 1m);
 
 public class NilaiTarifGetHandler : IRequestHandler<TrfGetNilaiTarifQuery, TrfGetNilaiTarifResponse>
 {
@@ -75,19 +80,22 @@ public class NilaiTarifGetHandler : IRequestHandler<TrfGetNilaiTarifQuery, TrfGe
     private readonly ITarifRepo _tarifRepo;
     private readonly ITarifBarangRepo _tarifBarangRepo;
     private readonly IBrgPricingService _brgPricingService;
+    private readonly IBrgRepo? _brgRepo;
 
     public NilaiTarifGetHandler(
-        INilaiTarifRepo nilaiTarifRepo, 
+        INilaiTarifRepo nilaiTarifRepo,
         IKomponenRepo komponenRepo,
         ITarifRepo tarifRepo,
         ITarifBarangRepo tarifBarangRepo,
-        IBrgPricingService brgPricingService)
+        IBrgPricingService brgPricingService,
+        IBrgRepo? brgRepo = null)
     {
         _nilaiTarifRepo = nilaiTarifRepo;
         _komponenRepo = komponenRepo;
         _tarifRepo = tarifRepo;
         _tarifBarangRepo = tarifBarangRepo;
         _brgPricingService = brgPricingService;
+        _brgRepo = brgRepo;
     }
 
     public Task<TrfGetNilaiTarifResponse> Handle(TrfGetNilaiTarifQuery request, CancellationToken cancellationToken)
@@ -139,6 +147,8 @@ public class NilaiTarifGetHandler : IRequestHandler<TrfGetNilaiTarifQuery, TrfGe
                 subTotalPerTindakan = hargaSatuan * item.QtyBarang;
             }
 
+            var (satuanKecilId, satuanKecilName, konversi) = ResolveSatuanKecilAndKonversi(item);
+
             listNilaiTarifBrg.Add(new TrfGetNilaiTarifBrgResponse(
                 item.BrgId,
                 item.BrgName,
@@ -148,7 +158,10 @@ public class NilaiTarifGetHandler : IRequestHandler<TrfGetNilaiTarifQuery, TrfGe
                 item.NoUrut,
                 isChargeBarang,
                 hargaSatuan,
-                subTotalPerTindakan));
+                subTotalPerTindakan,
+                satuanKecilId,
+                satuanKecilName,
+                konversi));
         }
 
         var result = new TrfGetNilaiTarifResponse(
@@ -163,5 +176,44 @@ public class NilaiTarifGetHandler : IRequestHandler<TrfGetNilaiTarifQuery, TrfGe
             listNilaiTarifBrg);
 
         return Task.FromResult(result);
+    }
+
+    private (string SatuanKecilId, string SatuanKecilName, decimal Konversi) ResolveSatuanKecilAndKonversi(TarifBarangType item)
+    {
+        if (_brgRepo is null || string.IsNullOrWhiteSpace(item.BrgId))
+        {
+            return (item.SatuanId, item.SatuanName, 1m);
+        }
+
+        var brgMaybe = _brgRepo.LoadEntity(new BrgKey(item.BrgId));
+        if (!brgMaybe.HasValue)
+        {
+            return (item.SatuanId, item.SatuanName, 1m);
+        }
+
+        var brg = brgMaybe.Value;
+        var satuanBomId = (item.SatuanId ?? string.Empty).Trim();
+        var satuanKecilId = (brg.SatuanKecil?.SatuanId ?? string.Empty).Trim();
+        var satuanKecilName = (brg.SatuanKecil?.SatuanName ?? string.Empty).Trim();
+
+        if (string.IsNullOrWhiteSpace(satuanKecilId))
+        {
+            return (item.SatuanId, item.SatuanName, 1m);
+        }
+
+        if (string.Equals(satuanBomId, satuanKecilId, StringComparison.OrdinalIgnoreCase))
+        {
+            return (satuanKecilId, string.IsNullOrWhiteSpace(satuanKecilName) ? item.SatuanName : satuanKecilName, 1m);
+        }
+
+        var matchingSatuan = brg.ListSatuan?
+            .FirstOrDefault(s => string.Equals((s.Satuan?.SatuanId ?? string.Empty).Trim(), satuanBomId, StringComparison.OrdinalIgnoreCase));
+
+        if (matchingSatuan is not null && matchingSatuan.Konversi > 0)
+        {
+            return (satuanKecilId, string.IsNullOrWhiteSpace(satuanKecilName) ? item.SatuanName : satuanKecilName, matchingSatuan.Konversi);
+        }
+
+        return (item.SatuanId, item.SatuanName, 1m);
     }
 }
