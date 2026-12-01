@@ -2,8 +2,8 @@
 Title: Arsitektur Generasi Label Hasil Laboratorium ke EMR (a054_emr25_api) untuk Input Non-Bridging Oware
 Code: LAB-EMR-HASIL-LAB-LABEL
 Artifact: ARCHITECTURE
-Version: 1.0
-LastUpdated: 2026-11-30
+Version: 1.1
+LastUpdated: 2026-12-01
 ---
 
 # 1. Overview
@@ -35,12 +35,13 @@ Target arsitektur menghubungkan `b09-bilreg-api` (`LabResultFeature`) dengan **`
    - Guard *graceful skip* untuk order pasien eksternal (*walk-in*) atau order tanpa `BillingTindakanId` (`TU`).
 2. **`a054_emr25_api` (`D:\Project.Aktif\_emr\a054_emr25_api` — Consumer / EMR Side)**:
    - Endpoint push terstruktur baru pada `LabelController`: `POST /api/Label/syncHasilLab`.
-   - Command handler (`LabelSyncHasilLabCommand` + FluentValidation guard) yang memetakan disiplin ke `LabelTypeId` (`06` PK, `11` PA, `22` Mikrobiologi), membentuk konten label (`KetHtml` untuk PK; `KetJson` + `KetFile` untuk PA & Mikrobiologi yang kompatibel dengan `c001_emr2_frontend`), menyimpannya secara idempoten melalui `ILabelWriter.Save`, dan memicu notifikasi `EMREC_Notif` (`NotifTypeId = "N2"`).
+   - Command handler (`LabelSyncHasilLabCommand` + FluentValidation guard) yang memetakan disiplin ke `LabelTypeId` (`06` PK, `11` PA, `22` Mikrobiologi), membentuk konten label (`KetHtml` untuk PK; `KetJson` + `KetFile` untuk PA & Mikrobiologi yang kompatibel dengan `c001_emr2_frontend`), dan menyimpannya secara idempoten melalui `ILabelWriter.Save`. *(Pemicu notifikasi `EMREC_Notif` tipe `N2` dihilangkan/ditunda sesuai keputusan Product Owner 2026-12-01.)*
 
 ## Excluded
 
 - Modifikasi kode pada `a005_emr2backend` (legacy .NET Framework 4.x) — tidak diubah sama sekali.
 - Modifikasi alur *bridging* Oware (`a046_oware_ordermiddlewareapi`) untuk hasil `ResultSource == ExternalLis`.
+- Pengiriman notifikasi hasil lab ke EMR (`EMREC_Notif` tipe `N2`) — ditunda ke fase terpisah sesuai keputusan Product Owner (`OQ-004`, 2026-12-01).
 - Perluasan fitur *popover histori pemeriksaan* (`HasilLabController.ListHistoriPemeriksaan`) pada `a005_emr2backend` untuk hasil non-Oware (dicatat sebagai backlog terpisah sesuai `OQ-004`).
 - Perubahan UI pada `c012_myhospital_web` maupun `c001_emr2_frontend` (viewer `arsipKomponen.js` dikonsumsi apa adanya dengan format `KetHtml` / `KetJson` yang kompatibel).
 
@@ -70,9 +71,8 @@ Target arsitektur menghubungkan `b09-bilreg-api` (`LabResultFeature`) dengan **`
   - `LabelSyncHasilLabHandler` menggunakan `ILabelWriter.Save(label)` yang secara atomik menjalankan `DELETE EMREC_Label WHERE ReffId = @ReffId AND LabelTypeId = @LabelTypeId` diikuti `INSERT`.
   - Baik pengiriman ulang (*retry*) maupun verifikasi ulang hasil amandemen (`VersionNo + 1`) menghasilkan satu label mutakhir tanpa duplikasi.
   - Label non-Oware yang ditulis ke `EMREC_Label` aman saat `LabelBL.GenerateFromMr` di `a005_emr2backend` dijalankan karena `GenerateFromMr` hanya menghapus label yang `ReffID`-nya muncul pada tabel legacy atau berstatus *void* di `ta_trs_tdk_umum`.
-- **TD-06 — Integrasi Notifikasi EMR `EMREC_Notif` dengan Fault Isolation (Merealisasikan `GAP-006`, `OQ-004`)**:
-  - Setelah `ILabelWriter.Save(label)` berhasil, `LabelSyncHasilLabHandler` membuat notifikasi melalui `NotifContext` (`INotifBuilder` + `INotifWriter`) dengan `NotifTypeId = "N2"` (`Lab Result`), `ReffId = BillingTindakanId`, penerima `DokterPerujukId` (jika tersedia dan valid), dan pesan ringkas hasil lab terverifikasi.
-  - Kegagalan pembuatan notifikasi ditangani secara *fault-isolated* (dicatat di log warning, tidak membatalkan transaksi simpan label).
+- **TD-06 — Penundaan Notifikasi EMR `EMREC_Notif` (Merealisasikan `GAP-006`, `OQ-004` v1.3)**:
+  - Sesuai keputusan Product Owner (2026-12-01), `LabelSyncHasilLabHandler` tidak membuat maupun memicu notifikasi ke `EMREC_Notif` (`NotifContext`) agar fokus pada generasi label `EMREC_Label` (`06`/`11`/`22`). Kebutuhan notifikasi dapat ditambahkan kembali pada iterasi terpisah.
 
 # 5. Component Responsibilities
 
@@ -167,5 +167,4 @@ Target arsitektur menghubungkan `b09-bilreg-api` (`LabResultFeature`) dengan **`
    - `PA` → `LabelTypeId = "11"` dengan `KetJson` kompatibel Oware `LabPaResultModel` dan `KetFile = ResultDocumentId`.
    - `MICRO` → `LabelTypeId = "22"` dengan `KetJson` kompatibel Oware `LabMicroResultModel` dan `KetFile = ResultDocumentId`.
 4. Pengiriman berulang (*retry*) maupun verifikasi ulang hasil amandemen (`VersionNo + 1`) memperbarui label eksisting secara idempoten pada `(ReffId = BillingTindakanId, LabelTypeId)` tanpa duplikasi.
-5. `LabelSyncHasilLabHandler` mencatat notifikasi `NotifTypeId = "N2"` ke `EMREC_Notif` saat label tersimpan, dan kegagalan notifikasi tidak menggagalkan penyimpanan label.
-6. Seluruh unit test pada kedua repositori (`b09-bilreg-api` dan `a054_emr25_api`) lulus tanpa regresi pada alur eksisting.
+5. Seluruh unit test pada kedua repositori (`b09-bilreg-api` dan `a054_emr25_api`) lulus tanpa regresi pada alur eksisting.

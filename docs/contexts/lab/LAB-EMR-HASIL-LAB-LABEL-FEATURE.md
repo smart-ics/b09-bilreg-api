@@ -2,8 +2,8 @@
 Title: Generasi Label Hasil Laboratorium ke EMR untuk Input Non-Bridging Oware
 Code: LAB-EMR-HASIL-LAB-LABEL
 Artifact: FEATURE
-Version: 1.1
-LastUpdated: 2026-11-30
+Version: 1.2
+LastUpdated: 2026-12-01
 ---
 
 # 1. Purpose
@@ -81,7 +81,7 @@ Setiap hasil pemeriksaan laboratorium pasien yang diinput melalui MyHospital Web
 # 10. Acceptance Criteria
 
 - **AC-01**: Hasil pemeriksaan laboratorium (Patologi Klinik, Patologi Anatomi, dan Mikrobiologi) yang diinput melalui MyHospital Web tanpa *bridging* Oware secara otomatis menghasilkan label hasil laboratorium pada lini masa/arsip pasien di EMR saat mencapai status `Verified`.
-- **AC-02**: Label hasil laboratorium yang terbentuk di EMR memuat identitas pemeriksaan, daftar hasil parameter beserta satuan, rentang rujukan, indikator abnormal/kritis, status verifikasi, dan catatan/kesimpulan yang akurat sesuai data di MyHospital Web, serta memicu notifikasi hasil laboratorium ke EMR.
+- **AC-02**: Label hasil laboratorium yang terbentuk di EMR memuat identitas pemeriksaan, daftar hasil parameter beserta satuan, rentang rujukan, indikator abnormal/kritis, status verifikasi, dan catatan/kesimpulan yang akurat sesuai data di MyHospital Web *(notifikasi hasil lab ke EMR ditunda ke fase terpisah sesuai keputusan Product Owner)*.
 - **AC-03**: Klasifikasi label di EMR sesuai dengan disiplin pemeriksaan laboratorium yang berlaku (Patologi Klinik, Patologi Anatomi, Mikrobiologi) setara dengan jalur *bridging* Oware.
 - **AC-04**: Pengulangan proses atau amandemen hasil laboratorium yang diverifikasi ulang memperbarui label secara idempoten tanpa menimbulkan duplikasi label di EMR.
 - **AC-05**: Apabila sistem EMR sedang tidak dapat dijangkau, verifikasi hasil laboratorium di MyHospital Web tetap berhasil tanpa terblokir, dan pengiriman label dipulihkan secara otomatis ketika EMR kembali tersedia.

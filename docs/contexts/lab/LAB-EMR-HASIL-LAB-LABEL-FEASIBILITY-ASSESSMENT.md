@@ -2,8 +2,8 @@
 Title: Feasibility Assessment Generasi Label Hasil Laboratorium ke EMR untuk Input Non-Bridging Oware
 Code: LAB-EMR-HASIL-LAB-LABEL
 Artifact: FEASIBILITY-ASSESSMENT
-Version: 1.2
-LastUpdated: 2026-11-30
+Version: 1.3
+LastUpdated: 2026-12-01
 Status: READY-FOR-PLANNING
 ---
 
@@ -338,27 +338,27 @@ Status: CLOSED
 
 ### Decision
 
-**Notifikasi hasil lab ke EMR (`EMREC_Notif`)** disertakan dalam cakupan perubahan ini (dipicu oleh `a054_emr25_api` saat label hasil lab berhasil disimpan, setara perilaku Oware). Sedangkan fitur **popover histori pemeriksaan (`HasilLabController.ListHistoriPemeriksaan`)** untuk hasil non-Oware dicatat sebagai tindak lanjut terpisah (*out of scope* untuk perubahan ini).
+Baik **Notifikasi hasil lab ke EMR (`EMREC_Notif`)** maupun **popover histori pemeriksaan (`HasilLabController.ListHistoriPemeriksaan`)** untuk hasil non-Oware **dihilangkan dari cakupan saat ini (*out of scope* / ditunda ke fase terpisah)** sesuai keputusan Product Owner pada 2026-12-01.
 
 ### Rationale
 
-Notifikasi hasil lab langsung memberikan nilai klinis kepada DPJP melalui `NotifContext` yang sudah tersedia di `a054_emr25_api` tanpa menambah coupling database ke Bilreg, sedangkan `ListHistoriPemeriksaan` membutuhkan integrasi baca lintas sistem tersendiri.
+Fokus rilis awal adalah ketersediaan label hasil laboratorium pada Timeline/Arsip EMR (`EMREC_Label`); pengiriman notifikasi ke EMR ditunda agar tidak menghambat rilis dan dapat dirancang terpisah sesuai kebutuhan pemetaan user EMR.
 
 ### Impact
 
-DPJP di EMR menerima notifikasi hasil lab baru dan melihat label hasil lengkap di Timeline/Arsip; tren grafik popover khusus parameter non-Oware belum aktif pada tahap ini dan dicatat sebagai backlog terpisah.
+Sinkronisasi hasil lab non-Oware hanya membentuk/memperbarui label di `EMREC_Label` tanpa menulis baris ke `EMREC_Notif`.
 
 ### Architecture Impact
 
-Command handler di `a054_emr25_api` memicu `NotifContext` (`NotifWriter` / `EMREC_Notif`) secara terintegrasi setelah label berhasil disimpan.
+`LabelSyncHasilLabHandler` pada `a054_emr25_api` tidak memicu `NotifContext` / `EMREC_Notif`.
 
 ### Resolved By
 
-User (sesi Gap Closure `/grill-me` bersama `ica-analyst`)
+Product Owner (diperbarui melalui sesi `/grill-me`, 2026-12-01)
 
 ### Resolved Date
 
-2026-11-30
+2026-12-01
 
 ---
 
@@ -488,27 +488,27 @@ Status: CLOSED
 
 ### Decision
 
-**Notifikasi hasil lab ke EMR (`EMREC_Notif` melalui `a054_emr25_api`)** termasuk dalam cakupan perubahan ini; **popover histori pemeriksaan (`ListHistoriPemeriksaan`)** tidak termasuk dalam cakupan saat ini dan dicatat sebagai tindak lanjut terpisah.
+Baik **Notifikasi hasil lab ke EMR (`EMREC_Notif`)** maupun **popover histori pemeriksaan (`ListHistoriPemeriksaan`)** tidak termasuk dalam cakupan saat ini dan ditunda sebagai tindak lanjut terpisah sesuai keputusan Product Owner (2026-12-01).
 
 ### Rationale
 
-Memberikan notifikasi klinis setara Oware dengan memanfaatkan `NotifContext` yang sudah tersedia di `a054_emr25_api` tanpa memperluas ruang lingkup ke integrasi query historis lintas database.
+Menjaga fokus rilis pada generasi label hasil laboratorium di Timeline/Arsip EMR (`EMREC_Label`).
 
 ### Impact
 
-DPJP mendapatkan notifikasi hasil lab baru di EMR, sementara fitur popover tren pemeriksaan untuk hasil non-Oware dijadwalkan terpisah.
+`a054_emr25_api` hanya menyimpan label ke `EMREC_Label` tanpa mengirim notifikasi ke `EMREC_Notif`.
 
 ### Architecture Impact
 
-Command handler di `a054_emr25_api` memicu pembuatan notifikasi ke `EMREC_Notif` saat label hasil lab disimpan.
+Tidak ada integrasi ke `NotifContext` (`EMREC_Notif`) pada `LabelSyncHasilLabHandler`.
 
 ### Resolved By
 
-User (sesi Gap Closure `/grill-me` bersama `ica-analyst`)
+Product Owner (diperbarui melalui sesi `/grill-me`, 2026-12-01)
 
 ### Resolved Date
 
-2026-11-30
+2026-12-01
 
 ---
 
