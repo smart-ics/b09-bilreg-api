@@ -26,6 +26,46 @@ public class LogistikMedisController : ControllerBase
         return Ok(new JSendOk(response));
     }
 
+    [HttpGet("order-mutasi/masuk/{layananTujuanId}/{tglYmd1}/{tglYmd2}")]
+    public async Task<IActionResult> ListIncomingOrderMutasi(string layananTujuanId, string tglYmd1, string tglYmd2)
+    {
+        var query = new LogistikMedisIncomingOrderMutasiListQuery(layananTujuanId, tglYmd1, tglYmd2);
+        var response = await _mediator.Send(query);
+        return Ok(new JSendOk(response));
+    }
+
+    [HttpGet("order-mutasi/approval/{tglYmd1}/{tglYmd2}")]
+    public async Task<IActionResult> ListApprovalQueue(
+        string tglYmd1,
+        string tglYmd2,
+        [FromQuery] string? layananOrderIds = null,
+        [FromQuery] string? scope = null)
+    {
+        var allServicesRequested = string.Equals(scope, "AllServices", StringComparison.OrdinalIgnoreCase);
+        var allServicesAuthorized = allServicesRequested && (User.IsInRole("CELESTIAL")
+            || User.IsInRole("Celestial")
+            || User.IsInRole("Administrator"));
+        var queueScope = allServicesRequested
+            ? LogistikMedisApprovalQueueScope.AllServices
+            : LogistikMedisApprovalQueueScope.Scoped;
+
+        var query = new LogistikMedisApprovalQueueQuery(
+            tglYmd1,
+            tglYmd2,
+            layananOrderIds,
+            queueScope,
+            allServicesAuthorized);
+        var response = await _mediator.Send(query);
+        return Ok(new JSendOk(response));
+    }
+
+    [HttpPost("order-mutasi/approve-with-adjustments")]
+    public async Task<IActionResult> ApproveOrderMutasiWithAdjustments([FromBody] LogistikMedisOrderMutasiApproveCommand cmd)
+    {
+        var response = await _mediator.Send(cmd);
+        return Ok(new JSendOk(response));
+    }
+
     [HttpGet("order-mutasi/{layananOrderId}/{tglYmd1}/{tglYmd2}")]
     public async Task<IActionResult> ListOrderMutasi(string layananOrderId, string tglYmd1, string tglYmd2)
     {

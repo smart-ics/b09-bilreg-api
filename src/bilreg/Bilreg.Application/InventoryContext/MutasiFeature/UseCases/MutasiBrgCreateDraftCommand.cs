@@ -67,13 +67,19 @@ public class MutasiBrgCreateDraftHandler : IRequestHandler<MutasiBrgCreateDraftC
                 throw new KeyNotFoundException($"OrderMutasi '{orderMutasiId}' not found");
 
             var order = orderMaybe.Value;
-            if (order.State != OrderMutasiStateEnum.Approved)
-                throw new InvalidOperationException($"OrderMutasi '{orderMutasiId}' is not in Approved state (Current: {order.State})");
+            if (order.State is not (OrderMutasiStateEnum.Approved or OrderMutasiStateEnum.PartiallyFulfilled))
+                throw new InvalidOperationException($"OrderMutasi '{orderMutasiId}' is not in Approved or PartiallyFulfilled state (Current: {order.State})");
 
             if (!string.IsNullOrWhiteSpace(order.LayananTujuan.LayananId) && order.LayananTujuan.LayananId != "-"
                 && !order.LayananTujuan.LayananId.Equals(request.LayananAsalId.Trim(), StringComparison.OrdinalIgnoreCase))
             {
                 throw new InvalidOperationException($"LayananAsal '{request.LayananAsalId}' does not match OrderMutasi destination '{order.LayananTujuan.LayananId}'");
+            }
+
+            if (!string.IsNullOrWhiteSpace(order.LayananOrder.LayananId) && order.LayananOrder.LayananId != "-"
+                && !order.LayananOrder.LayananId.Equals(request.LayananTujuanId.Trim(), StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException($"LayananTujuan '{request.LayananTujuanId}' does not match OrderMutasi requester '{order.LayananOrder.LayananId}'");
             }
         }
 

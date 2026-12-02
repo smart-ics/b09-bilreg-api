@@ -275,7 +275,7 @@ public class MutasiBrgDraftCommandsTest
 
         // Assert
         await act.Should().ThrowAsync<InvalidOperationException>()
-            .WithMessage("*is not in Approved state*");
+            .WithMessage("*is not in Approved or PartiallyFulfilled state*");
     }
 
     [Fact]
@@ -313,6 +313,78 @@ public class MutasiBrgDraftCommandsTest
         // Assert
         await act.Should().ThrowAsync<InvalidOperationException>()
             .WithMessage("*does not match OrderMutasi destination*");
+    }
+
+    [Fact]
+    public async Task CreateDraft_WithPartiallyFulfilledOrderMutasi_CreatesDraftSuccessfully()
+    {
+        var asal = LayananType.Default with { LayananId = "GUD01", LayananName = "Gudang Sentral" };
+        var tujuan = LayananType.Default with { LayananId = "POLI01", LayananName = "Poli Gigi" };
+
+        _layananRepoMock.Setup(x => x.LoadEntity(It.Is<ILayananKey>(k => k.LayananId == "GUD01")))
+            .Returns(MayBe.From(asal));
+        _layananRepoMock.Setup(x => x.LoadEntity(It.Is<ILayananKey>(k => k.LayananId == "POLI01")))
+            .Returns(MayBe.From(tujuan));
+
+        var orderMutasi = new OrderMutasiModel(
+            orderMutasiId: "ORD04",
+            orderMutasiDate: DateTime.Now.AddDays(-1),
+            state: OrderMutasiStateEnum.PartiallyFulfilled,
+            layananOrder: tujuan.ToReff(),
+            layananTujuan: asal.ToReff(),
+            approval: new ApprovalType("APPROVER", DateTime.Now),
+            rejection: ApprovalType.Default,
+            orderNote: "Permintaan parsial",
+            auditTrail: AuditTrailType.Default,
+            listItem: []);
+
+        _orderMutasiRepoMock.Setup(x => x.LoadEntity(It.Is<IOrderMutasiKey>(k => k.OrderMutasiId == "ORD04")))
+            .Returns(MayBe.From(orderMutasi));
+
+        var handler = CreateCreateDraftHandler();
+        var command = new MutasiBrgCreateDraftCommand("GUD01", "POLI01", OrderMutasiId: "ORD04", UserId: "USER01");
+
+        var response = await handler.Handle(command, CancellationToken.None);
+
+        response.MutasiBrgId.Should().NotBeNullOrWhiteSpace();
+        _mutasiBrgRepoMock.Verify(x => x.SaveChanges(It.Is<MutasiBrgModel>(m =>
+            m.OrderMutasiId == "ORD04" &&
+            m.State == MutasiBrgStateEnum.Draft)), Times.Once);
+    }
+
+    [Fact]
+    public async Task CreateDraft_WhenOrderMutasiRequesterMismatch_ThrowsInvalidOperationException()
+    {
+        var asal = LayananType.Default with { LayananId = "L01", LayananName = "Gudang" };
+        var tujuan = LayananType.Default with { LayananId = "L02", LayananName = "Poli A" };
+
+        _layananRepoMock.Setup(x => x.LoadEntity(It.Is<ILayananKey>(k => k.LayananId == "L01")))
+            .Returns(MayBe.From(asal));
+        _layananRepoMock.Setup(x => x.LoadEntity(It.Is<ILayananKey>(k => k.LayananId == "L02")))
+            .Returns(MayBe.From(tujuan));
+
+        var wrongRequesterOrder = new OrderMutasiModel(
+            orderMutasiId: "ORD05",
+            orderMutasiDate: DateTime.Now,
+            state: OrderMutasiStateEnum.Approved,
+            layananOrder: new LayananReff("OTHER_POLI", "Poli Lain"),
+            layananTujuan: asal.ToReff(),
+            approval: new ApprovalType("APP", DateTime.Now),
+            rejection: ApprovalType.Default,
+            orderNote: "Permintaan",
+            auditTrail: AuditTrailType.Default,
+            listItem: []);
+
+        _orderMutasiRepoMock.Setup(x => x.LoadEntity(It.Is<IOrderMutasiKey>(k => k.OrderMutasiId == "ORD05")))
+            .Returns(MayBe.From(wrongRequesterOrder));
+
+        var handler = CreateCreateDraftHandler();
+        var command = new MutasiBrgCreateDraftCommand("L01", "L02", OrderMutasiId: "ORD05", UserId: "USER01");
+
+        var act = () => handler.Handle(command, CancellationToken.None);
+
+        await act.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("*does not match OrderMutasi requester*");
     }
 
     #endregion

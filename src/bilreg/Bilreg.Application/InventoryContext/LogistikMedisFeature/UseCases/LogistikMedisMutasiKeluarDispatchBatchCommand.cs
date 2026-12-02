@@ -185,26 +185,37 @@ public class LogistikMedisMutasiKeluarDispatchBatchHandler
             {
                 var orderKey = OrderMutasiModel.Key(mutasi.OrderMutasiId);
                 var orderMaybe = _orderMutasiRepo.LoadEntity(orderKey);
-                if (orderMaybe.HasValue)
-                {
-                    var orderMutasi = orderMaybe.Value;
-                    if (orderMutasi.State == OrderMutasiStateEnum.Approved)
-                    {
-                        var isFulfilled = orderMutasi.ListItem.Count > 0 && orderMutasi.ListItem.All(orderItem =>
-                        {
-                            var dispatchedQty = mutasi.ListItem
-                                .Where(x => x.Brg.BrgId == orderItem.Brg.BrgId)
-                                .Sum(x => x.QtyKirim);
-                            return dispatchedQty >= orderItem.Qty;
-                        });
+                if (!orderMaybe.HasValue)
+                    throw new KeyNotFoundException($"OrderMutasi '{mutasi.OrderMutasiId}' not found.");
 
-                        if (isFulfilled)
-                        {
-                            orderMutasi.Complete();
-                            _orderMutasiRepo.SaveChanges(orderMutasi);
-                        }
-                    }
+                var orderMutasi = orderMaybe.Value;
+                if (orderMutasi.State is not (OrderMutasiStateEnum.Approved or OrderMutasiStateEnum.PartiallyFulfilled))
+                    throw new InvalidOperationException(
+                        $"OrderMutasi '{mutasi.OrderMutasiId}' harus berstatus Approved atau PartiallyFulfilled (Status saat ini: {orderMutasi.State}).");
+
+                if (!string.IsNullOrWhiteSpace(orderMutasi.LayananTujuan.LayananId) && orderMutasi.LayananTujuan.LayananId != "-"
+                    && !orderMutasi.LayananTujuan.LayananId.Equals(mutasi.LayananAsal.LayananId, StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new InvalidOperationException(
+                        $"LayananAsal '{mutasi.LayananAsal.LayananId}' tidak sesuai dengan LayananTujuan OrderMutasi '{orderMutasi.LayananTujuan.LayananId}'.");
                 }
+
+                if (!string.IsNullOrWhiteSpace(orderMutasi.LayananOrder.LayananId) && orderMutasi.LayananOrder.LayananId != "-"
+                    && !orderMutasi.LayananOrder.LayananId.Equals(mutasi.LayananTujuan.LayananId, StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new InvalidOperationException(
+                        $"LayananTujuan '{mutasi.LayananTujuan.LayananId}' tidak sesuai dengan LayananOrder OrderMutasi '{orderMutasi.LayananOrder.LayananId}'.");
+                }
+
+                var groupedByBrg = mutasi.ListItem
+                    .GroupBy(x => x.Brg.BrgId, StringComparer.OrdinalIgnoreCase);
+                foreach (var group in groupedByBrg)
+                {
+                    var totalQtyKirim = group.Sum(x => x.QtyKirim);
+                    orderMutasi.RecordFulfillment(new BrgKey(group.Key), totalQtyKirim, userId, now);
+                }
+
+                _orderMutasiRepo.SaveChanges(orderMutasi, conn, trans);
             }
 
             _mutasiBrgRepo.SaveChanges(mutasi, conn, trans);
