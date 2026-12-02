@@ -1,0 +1,6 @@
+IF COL_LENGTH('BILRG_KasirShift', 'KasirName') IS NULL
+BEGIN
+    ALTER TABLE BILRG_KasirShift
+        ADD KasirName VARCHAR(64) NOT NULL CONSTRAINT DF_BILRG_KasirShift_KasirName DEFAULT('');
+END
+GO

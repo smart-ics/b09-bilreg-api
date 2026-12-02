@@ -1,4 +1,5 @@
 using Ardalis.GuardClauses;
+using Bilreg.Application.AdmisiContext.BookingFeature;
 using Bilreg.Application.AdmisiContext.JadwalPraktekFeature;
 using Bilreg.Application.AccountingContext.JurnalFeature;
 using Bilreg.Application.AccountingContext.JurnalFeature.JkAgg;
@@ -54,7 +55,7 @@ public record RegJalanWalkInCommand(string PasienId, string UserId,
     public RegistrationAdmissionQueueBehavior AdmissionQueueBehavior { get; init; }
 }
  
-public record RegJalanCreateResponse(string RegId, int NoAntrian);
+public record RegJalanCreateResponse(string RegId, int NoAntrian, string QueueLabel = "", string PrefixAntrian = "");
 
 public class RegJalanCreateHandler : IRequestHandler<RegJalanWalkInCommand, RegJalanCreateResponse>
 {
@@ -100,6 +101,7 @@ public class RegJalanCreateHandler : IRequestHandler<RegJalanWalkInCommand, RegJ
     private readonly ITglJamProvider _tglJamProvider;
     private readonly IAdmissionServicePointResolver _admissionServicePointResolver;
     private readonly IAdmisiEventPublisher _publisher;
+    private readonly IBookingRepo _bookingRepo;
     private readonly IRegistrationOutcomeOperationRepo? _registrationOutcomeRepo;
     private readonly IAdmissionQueueRefreshPublisher? _admissionQueueRefreshPublisher;
     private readonly IClinicQueueRefreshPublisher _clinicQueueRefreshPublisher;
@@ -144,6 +146,7 @@ public class RegJalanCreateHandler : IRequestHandler<RegJalanWalkInCommand, RegJ
         ITglJamProvider tglJamProvider,
         IAdmissionServicePointResolver admissionServicePointResolver,
         IAdmisiEventPublisher publisher,
+        IBookingRepo bookingRepo,
         IRegistrationOutcomeOperationRepo? registrationOutcomeRepo = null,
         IAdmissionQueueRefreshPublisher? admissionQueueRefreshPublisher = null,
         IClinicQueueRefreshPublisher? clinicQueueRefreshPublisher = null)
@@ -187,6 +190,7 @@ public class RegJalanCreateHandler : IRequestHandler<RegJalanWalkInCommand, RegJ
         _tglJamProvider = tglJamProvider;
         _admissionServicePointResolver = admissionServicePointResolver;
         _publisher = publisher;
+        _bookingRepo = bookingRepo;
         _registrationOutcomeRepo = registrationOutcomeRepo;
         _admissionQueueRefreshPublisher = admissionQueueRefreshPublisher;
         _clinicQueueRefreshPublisher = clinicQueueRefreshPublisher ?? new NullClinicQueueRefreshPublisher();
@@ -241,9 +245,11 @@ public class RegJalanCreateHandler : IRequestHandler<RegJalanWalkInCommand, RegJ
         var tglBerobat = DateOnly.FromDateTime(occurredAt);
         var schedule = BookingScheduleResolver.ResolveWalkIn(
             _featureResolver, _jadwalPraktekRepo, dokter, tglBerobat, request.JamPraktek);
+        EnsureNoConflictingActiveBooking(pasien, dokter, layanan, tglBerobat, schedule.LegacyJadwal.JamMulai);
         var antrian = ResolveAntrian(tglBerobat, dokter, schedule);
+        var occupiedNumbers = antrian.ListEntry.Select(x => x.NoUrut).ToArray();
         var reserved = _queueNumberAdapter.ReserveForRegistration(
-            schedule.LegacyJadwal, tglBerobat, reg).Value;
+            schedule.LegacyJadwal, tglBerobat, reg, occupiedNumbers).Value;
 
         //      3-trs-billing-karcis
         var jaminan = LoadJaminan(tipeJaminan.Jaminan);
@@ -325,6 +331,10 @@ public class RegJalanCreateHandler : IRequestHandler<RegJalanWalkInCommand, RegJ
             // Physician entry stays Waiting until MulaiPeriksa; legacy "active" = ReffDesc REG / AntrianMap (F-07).
             var antEntry = _queueNumberAdapter.ProjectIntoQueueSession(
                 antrian, reserved, tracker, reg.RegId, "REG", occurredAt);
+
+            var rawPrefix = schedule.LegacyJadwal.Ruang?.PrefixAntrian ?? schedule.Effective.Ruang?.PrefixAntrian;
+            TryUpdateAntrianPrefix(antrian, rawPrefix);
+
             _regRepo.SaveChanges(reg);
             _regAktifRepo.SaveChanges(regAktif);
             _antrianRepo.SaveChanges(antrian);
@@ -349,8 +359,8 @@ public class RegJalanCreateHandler : IRequestHandler<RegJalanWalkInCommand, RegJ
                 _jurnalRepo.SaveChanges(jurnalTindakan);
             _remoteCetakRepo.SaveChanges(rmtCetak);
 
-            var rawPrefix = schedule.LegacyJadwal.Ruang?.PrefixAntrian ?? schedule.Effective.Ruang?.PrefixAntrian;
-            var prefix = NormalizePrefix(rawPrefix);
+            var emrRawPrefix = schedule.LegacyJadwal.Ruang?.PrefixAntrian ?? schedule.Effective.Ruang?.PrefixAntrian;
+            var prefix = NormalizePrefix(emrRawPrefix);
 
             var emrPayload = new AddAntrianEmrByRegCommand(
                 reg.RegId, "-", reg.Pasien.PasienId,
@@ -362,7 +372,8 @@ public class RegJalanCreateHandler : IRequestHandler<RegJalanWalkInCommand, RegJ
             _emrOutboundEnqueue.TryEnqueueAddReg(emrPayload, occurredAt);
 
             trans.Complete();
-            response = new RegJalanCreateResponse(reg.RegId, antEntry.NoUrut);
+            response = new RegJalanCreateResponse(reg.RegId, antEntry.NoUrut,
+                antrian.FormatClinicQueueLabel(antEntry.NoUrut), antrian.QueuePrefixSnapshot);
         }
 
         await _publisher.PublishRajalCreatedAsync(reg.RegId, cancellationToken);
@@ -383,6 +394,25 @@ public class RegJalanCreateHandler : IRequestHandler<RegJalanWalkInCommand, RegJ
         if (prefix.Length > 2)
             prefix = prefix.Substring(0, 2);
         return prefix;
+    }
+
+    private static void TryUpdateAntrianPrefix(AntrianModel antrian, string? rawPrefix)
+    {
+        if (string.IsNullOrWhiteSpace(rawPrefix) || rawPrefix.Trim() == "-")
+            return;
+
+        var normalized = rawPrefix.Trim();
+        if (normalized.Length > 2)
+            normalized = normalized.Substring(0, 2);
+
+        try
+        {
+            antrian.TryUpdatePrefix(AntrianModel.NormalizeClinicPrefix(normalized));
+        }
+        catch
+        {
+            // Defensive: ignore invalid prefixes for clinic snapshot.
+        }
     }
 
     private bool IsPasienAktifReg(IPasienKey pasien)
@@ -511,6 +541,26 @@ public class RegJalanCreateHandler : IRequestHandler<RegJalanWalkInCommand, RegJ
                 onNone: () => MapJaminanJkType.Default
             );
         return map;
+    }
+    private void EnsureNoConflictingActiveBooking(
+        PasienModel pasien,
+        PpaType dokter,
+        LayananType layanan,
+        DateOnly tglBerobat,
+        TimeOnly targetJam)
+    {
+        var existingBookings = _bookingRepo.ListDataTglBerobat(
+            new Periode(tglBerobat.ToDateTime(TimeOnly.MinValue))) ?? [];
+        var conflictingBooking = existingBookings.FirstOrDefault(b =>
+            string.Equals(b.Reg.PasienId?.Trim(), pasien.PasienId, StringComparison.OrdinalIgnoreCase)
+            && (string.IsNullOrWhiteSpace(b.Reg.RegId) || b.Reg.RegId.Trim() == "-")
+            && string.Equals(b.Dokter.PpaId, dokter.PpaId, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(b.Layanan.LayananId, layanan.LayananId, StringComparison.OrdinalIgnoreCase)
+            && b.JamPraktek == targetJam);
+
+        if (conflictingBooking is not null)
+            throw new ArgumentException(
+                $"Pasien sudah memiliki booking aktif ({conflictingBooking.BookingId}) pada layanan {layanan.LayananName}, dokter {dokter.PpaName}, jam {conflictingBooking.JamPraktek:HH:mm}. Silakan proses melalui registrasi booking.");
     }
     #endregion
 }

@@ -1,9 +1,13 @@
 using Ardalis.GuardClauses;
 using Bilreg.Application.AdmisiContext.RegFeature;
+using Bilreg.Application.BrgContext.BrgFeature;
 using Bilreg.Application.ChargeContext.TarifFeature;
+using Bilreg.Application.ChargeContext.TindakanFeature;
 using Bilreg.Domain.AdmisiContext.RegFeature;
 using Bilreg.Domain.BedUsageContext.WardFeature;
+using Bilreg.Domain.BrgContext.BrgFeature;
 using Bilreg.Domain.ChargeContext.TarifFeature;
+using Bilreg.Domain.ChargeContext.TindakanFeature;
 using Bilreg.Domain.LabContext.LabOrderFeature;
 using MediatR;
 using Nuna.Lib.ValidationHelper;
@@ -57,7 +61,22 @@ public record LabOrderGetResponse(
     int Urgency = 1,
     bool IsCito = false,
     string CrtDate = "",
-    int ServiceType = 1);
+    int ServiceType = 1,
+    string PenjaminName = "",
+    IEnumerable<LabOrderBomItemResponse>? BomItems = null);
+
+public record LabOrderBomItemResponse(
+    string BrgId,
+    string BrgName,
+    string SatuanBomId,
+    decimal QtyBom,
+    string SatuanKecilId,
+    decimal QtyKecilRequested,
+    decimal QtyAvailable,
+    bool IsStockSufficient,
+    decimal QtyKecilDeducted,
+    string PakaiBrgId,
+    bool IsVoid);
 
 public record LabOrderItemResponse(
     int ItemNo,
@@ -93,18 +112,29 @@ public record LabOrderItemComponentResponse(
 
 public class LabOrderGetHandler : IRequestHandler<LabOrderGetQuery, LabOrderGetResponse>
 {
+    private const string DefaultLayananLabId = "4LB01";
+
     private readonly ILabOrderRepo _repo;
     private readonly INilaiTarifRepo? _nilaiTarifRepo;
     private readonly IRegRepo? _regRepo;
+    private readonly ITindakanBarangRepo? _tindakanBarangRepo;
+    private readonly IBrgRepo? _brgRepo;
+    private readonly ILabOrderBomProcessor? _labOrderBomProcessor;
 
     public LabOrderGetHandler(
         ILabOrderRepo repo,
         INilaiTarifRepo? nilaiTarifRepo = null,
-        IRegRepo? regRepo = null)
+        IRegRepo? regRepo = null,
+        ITindakanBarangRepo? tindakanBarangRepo = null,
+        IBrgRepo? brgRepo = null,
+        ILabOrderBomProcessor? labOrderBomProcessor = null)
     {
         _repo = repo;
         _nilaiTarifRepo = nilaiTarifRepo;
         _regRepo = regRepo;
+        _tindakanBarangRepo = tindakanBarangRepo;
+        _brgRepo = brgRepo;
+        _labOrderBomProcessor = labOrderBomProcessor;
     }
 
     public Task<LabOrderGetResponse> Handle(LabOrderGetQuery request, CancellationToken cancellationToken)
@@ -192,9 +222,89 @@ public class LabOrderGetHandler : IRequestHandler<LabOrderGetQuery, LabOrderGetR
             CrtDate: order.AuditTrail.Created.Timestamp == DateTime.MinValue
                 ? ""
                 : order.AuditTrail.Created.Timestamp.ToString("yyyy-MM-ddTHH:mm:ss"),
-            ServiceType: (int)order.ServiceType);
+            ServiceType: (int)order.ServiceType,
+            PenjaminName: ResolvePenjaminName(order),
+            BomItems: ResolveBomItems(order));
 
         return Task.FromResult(response);
+    }
+
+    private IReadOnlyList<LabOrderBomItemResponse> ResolveBomItems(LabOrderModel order)
+    {
+        var realizedRows = _tindakanBarangRepo?.ListByTindakanId(order.OrderId)?.ToList();
+        if (realizedRows is { Count: > 0 })
+            return realizedRows.Select(MapRealizedBomItem).ToList();
+
+        if (order.LabOrderStatus is LabOrderStatusEnum.Ordered or LabOrderStatusEnum.Deferred
+            && _labOrderBomProcessor is not null)
+        {
+            var previewItems = _labOrderBomProcessor.PreviewRequirements(order, DefaultLayananLabId);
+            return previewItems.Select(x => new LabOrderBomItemResponse(
+                BrgId: x.BrgId,
+                BrgName: x.BrgName,
+                SatuanBomId: x.SatuanBomId,
+                QtyBom: x.QtyBom,
+                SatuanKecilId: x.SatuanKecilId,
+                QtyKecilRequested: x.QtyKecilRequested,
+                QtyAvailable: x.QtyAvailable,
+                IsStockSufficient: x.IsStockSufficient,
+                QtyKecilDeducted: 0m,
+                PakaiBrgId: string.Empty,
+                IsVoid: false)).ToList();
+        }
+
+        return [];
+    }
+
+    private LabOrderBomItemResponse MapRealizedBomItem(TindakanBarangType row)
+    {
+        var brgName = row.BrgName;
+        if (string.IsNullOrWhiteSpace(brgName) && _brgRepo is not null && !string.IsNullOrWhiteSpace(row.BrgId))
+        {
+            var brgOpt = _brgRepo.LoadEntity(new BrgKey(row.BrgId));
+            if (brgOpt.HasValue)
+                brgName = brgOpt.Value.BrgName;
+        }
+
+        return new LabOrderBomItemResponse(
+            BrgId: row.BrgId,
+            BrgName: brgName,
+            SatuanBomId: row.SatuanBomId,
+            QtyBom: row.QtyBom,
+            SatuanKecilId: row.SatuanKecilId,
+            QtyKecilRequested: row.QtyKecilRequested,
+            QtyAvailable: 0m,
+            IsStockSufficient: true,
+            QtyKecilDeducted: row.QtyKecilDeducted,
+            PakaiBrgId: row.PakaiBrgId,
+            IsVoid: row.IsVoid);
+    }
+
+    private sealed record BrgKey(string BrgId) : IBrgKey;
+
+    
+    private string ResolvePenjaminName(LabOrderModel order)
+    {
+        if (order.OrderSource == LabOrderSourceEnum.ExternalPatient)
+            return "Umum / Pasien Luar";
+
+        if (_regRepo is not null && !string.IsNullOrWhiteSpace(order.Patient.RegId))
+        {
+            try
+            {
+                var regOpt = _regRepo.LoadEntity(RegModel.Key(order.Patient.RegId));
+                if (regOpt.HasValue && !string.IsNullOrWhiteSpace(regOpt.Value.TipeJaminan.TipeJaminanName) && regOpt.Value.TipeJaminan.TipeJaminanName != "-")
+                {
+                    return regOpt.Value.TipeJaminan.TipeJaminanName;
+                }
+            }
+            catch
+            {
+                // Fail-safe default
+            }
+        }
+
+        return string.Empty;
     }
 
     private decimal ResolveTarifPrice(LabOrderModel order, LabOrderItemModel item)
