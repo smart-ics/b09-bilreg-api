@@ -19,7 +19,8 @@ public record LabResultItemDto(
     string Unit,
     string ReferenceRangeText,
     bool IsMandatory,
-    int FlagStatus)
+    int FlagStatus,
+    bool IsValueFilled = true)
 {
     public static LabResultItemDto FromModel(string resultDocumentId, LabResultItemModel model)
         => new(
@@ -39,7 +40,8 @@ public record LabResultItemDto(
             model.Unit,
             model.ReferenceRangeText,
             model.IsMandatory,
-            (int)model.FlagStatus);
+            (int)model.FlagStatus,
+            model.IsValueFilled);
 
     public LabResultItemModel ToModel()
         => new(
@@ -58,5 +60,6 @@ public record LabResultItemDto(
             Unit,
             ReferenceRangeText,
             IsMandatory,
-            (LabResultFlagEnum)FlagStatus);
+            (LabResultFlagEnum)FlagStatus,
+            IsValueFilled);
 }

@@ -22,6 +22,7 @@ public record LabEmrLabelSyncPayload
     public string LayananPerujukName { get; init; } = string.Empty;
     public string VerifiedUserId { get; init; } = string.Empty;
     public string VerifiedUserName { get; init; } = string.Empty;
+    public bool IsVerified { get; init; } = true;
     public string ExpertiseNote { get; init; } = string.Empty;
     public string CriticalNote { get; init; } = string.Empty;
 
@@ -49,6 +50,7 @@ public record LabEmrLabelPkItemPayload
     public string Note { get; init; } = string.Empty;
     public string Method { get; init; } = string.Empty;
     public string ValidatorName { get; init; } = string.Empty;
+    public bool IsPending { get; init; }
 }
 
 /// <summary>

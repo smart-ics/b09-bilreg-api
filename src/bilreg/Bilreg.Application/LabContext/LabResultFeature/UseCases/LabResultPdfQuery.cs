@@ -55,7 +55,8 @@ public record LabResultPdfItemView(
     LabResultTypeEnum ResultType = LabResultTypeEnum.Numeric,
     string NarrativeValue = "",
     string OptionValue = "",
-    string TextValue = "");
+    string TextValue = "",
+    bool IsPending = false);
 
 public class LabResultPdfHandler : IRequestHandler<LabResultPdfQuery, LabResultPdfFile>
 {
@@ -163,23 +164,28 @@ public class LabResultPdfHandler : IRequestHandler<LabResultPdfQuery, LabResultP
         string disciplineName = "",
         string testGroupName = "")
     {
-        var display = item.ResultType switch
-        {
-            LabResultTypeEnum.Numeric => item.NumericValue.ToString("G29"),
-            LabResultTypeEnum.Text => item.TextValue,
-            LabResultTypeEnum.Option => item.OptionValue,
-            LabResultTypeEnum.Narrative => item.NarrativeValue,
-            _ => ""
-        };
+        var isPending = !item.IsValueFilled;
+        var display = isPending
+            ? "Hasil Menyusul"
+            : item.ResultType switch
+            {
+                LabResultTypeEnum.Numeric => item.NumericValue.ToString("G29"),
+                LabResultTypeEnum.Text => item.TextValue,
+                LabResultTypeEnum.Option => item.OptionValue,
+                LabResultTypeEnum.Narrative => item.NarrativeValue,
+                _ => ""
+            };
 
-        var flag = item.FlagStatus switch
-        {
-            LabResultFlagEnum.Low => "L",
-            LabResultFlagEnum.High => "H",
-            LabResultFlagEnum.Critical => "C",
-            LabResultFlagEnum.Normal => "",
-            _ => ""
-        };
+        var flag = isPending
+            ? ""
+            : item.FlagStatus switch
+            {
+                LabResultFlagEnum.Low => "L",
+                LabResultFlagEnum.High => "H",
+                LabResultFlagEnum.Critical => "C",
+                LabResultFlagEnum.Normal => "",
+                _ => ""
+            };
 
         return new LabResultPdfItemView(
             TestName: item.TestName,
@@ -194,7 +200,8 @@ public class LabResultPdfHandler : IRequestHandler<LabResultPdfQuery, LabResultP
             ResultType: item.ResultType,
             NarrativeValue: item.NarrativeValue ?? string.Empty,
             OptionValue: item.OptionValue ?? string.Empty,
-            TextValue: item.TextValue ?? string.Empty);
+            TextValue: item.TextValue ?? string.Empty,
+            IsPending: isPending);
     }
 
     private sealed record OrderIdKey(string OrderId) : ILabOrderKey;

@@ -10,7 +10,8 @@ public interface ILabResultScaffoldService
     IReadOnlyList<LabResultItemCapture> BuildCaptures(
         IReadOnlyList<LabResultScaffoldLine> scaffold,
         IEnumerable<LabResultRecordValueDto> values,
-        IEnumerable<LabResultRecordItemInputDto>? explicitItems = null);
+        IEnumerable<LabResultRecordItemInputDto>? explicitItems = null,
+        LaboratoryServiceType serviceType = LaboratoryServiceType.ClinicalPathology);
 
     IReadOnlyList<LabResultItemModel> BuildStructureOnlyItems(
         IReadOnlyList<LabResultScaffoldLine> scaffold);

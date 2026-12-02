@@ -51,6 +51,7 @@ public class LabResultItemDal : ILabResultItemDal
         bcp.AddMap("ReferenceRangeText", "ReferenceRangeText");
         bcp.AddMap("IsMandatory", "IsMandatory");
         bcp.AddMap("FlagStatus", "FlagStatus");
+        bcp.AddMap("IsValueFilled", "IsValueFilled");
 
         bcp.BatchSize = fetched.Count;
         bcp.DestinationTableName = "BILRG_LabResultItem";
@@ -80,7 +81,7 @@ public class LabResultItemDal : ILabResultItemDal
                 aa.ComponentCode, aa.ComponentName, aa.SequenceNo,
                 aa.ResultType, aa.NumericValue,
                 aa.TextValue, aa.OptionValue, aa.NarrativeValue,
-                aa.Unit, aa.ReferenceRangeText, aa.IsMandatory, aa.FlagStatus
+                aa.Unit, aa.ReferenceRangeText, aa.IsMandatory, aa.FlagStatus, aa.IsValueFilled
             FROM BILRG_LabResultItem aa
             WHERE aa.ResultDocumentId = @ResultDocumentId
             ORDER BY aa.ItemNo

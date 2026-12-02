@@ -102,7 +102,8 @@ public class LabResultDocumentModelTest
             "",
             "g/dL",
             "12-16",
-            IsMandatory: true);
+            IsMandatory: true,
+            IsValueFilled: false);
 
         doc.RecordResult(LabResultSourceEnum.Manual, [emptyMandatoryItem], "U2");
         doc.MarkRecorded("U3");
@@ -131,7 +132,8 @@ public class LabResultDocumentModelTest
             "",
             "%",
             "0.5-1.5",
-            IsMandatory: false);
+            IsMandatory: false,
+            IsValueFilled: false);
 
         doc.RecordResult(LabResultSourceEnum.Manual, [optionalItem], "U2");
         doc.MarkRecorded("U3");
@@ -436,5 +438,54 @@ public class LabResultDocumentModelTest
         retired.ResultStatus.Should().Be(LabResultStatusEnum.Amended);
         newVersion.AmendmentReason.Should().Be(validReason.Trim());
         newVersion.ResultStatus.Should().Be(LabResultStatusEnum.Recorded);
+    }
+
+    [Fact]
+    public void RecordResult_WhenIsValueFilledFalse_SkipsFlaggingAndSetsNormal()
+    {
+        var doc = LabResultDocumentModel.CreateInitial("LBO000000001", Audit());
+        var emptyNumeric = new LabResultItemCapture(
+            "MLC0001", "LTD0001", "Hemoglobin", "HB", "Hemoglobin", 1,
+            LabResultTypeEnum.Numeric, 0m, "", "", "", "g/dL", "12-16", IsMandatory: true, IsValueFilled: false);
+
+        doc.RecordResult(LabResultSourceEnum.Manual, [emptyNumeric], "U2");
+
+        doc.Items[0].IsValueFilled.Should().BeFalse();
+        doc.Items[0].FlagStatus.Should().Be(LabResultFlagEnum.Normal);
+    }
+
+    [Fact]
+    public void Verify_WhenMandatoryNumericValueIsZeroAndIsValueFilledTrue_Succeeds()
+    {
+        var doc = LabResultDocumentModel.CreateInitial("LBO000000001", Audit());
+        var zeroItem = new LabResultItemCapture(
+            "MLC0001", "LTD0001", "Sel", "BLAST", "Blast", 1,
+            LabResultTypeEnum.Numeric, 0m, "", "", "", "%", "0-1", IsMandatory: true, IsValueFilled: true);
+
+        doc.RecordResult(LabResultSourceEnum.Manual, [zeroItem], "U2");
+        doc.MarkRecorded("U3");
+        doc.Verify("PATH1", new DateTime(2026, 5, 18, 14, 30, 0));
+
+        doc.ResultStatus.Should().Be(LabResultStatusEnum.Verified);
+        doc.Items[0].IsValueFilled.Should().BeTrue();
+        doc.Items[0].NumericValue.Should().Be(0m);
+    }
+
+    [Fact]
+    public void CompletenessHelpers_ReturnCorrectCountsAndHasPendingMandatory()
+    {
+        var doc = LabResultDocumentModel.CreateInitial("LBO000000001", Audit());
+        var filledMandatory = new LabResultItemCapture(
+            "MLC0001", "LTD0001", "Hematologi", "HB", "Hemoglobin", 1,
+            LabResultTypeEnum.Numeric, 13m, "", "", "", "g/dL", "12-16", IsMandatory: true, IsValueFilled: true);
+        var emptyMandatory = new LabResultItemCapture(
+            "MLC0002", "LTD0001", "Hematologi", "WBC", "Leukosit", 2,
+            LabResultTypeEnum.Numeric, 0m, "", "", "", "/uL", "4000-10000", IsMandatory: true, IsValueFilled: false);
+
+        doc.RecordResult(LabResultSourceEnum.Manual, [filledMandatory, emptyMandatory], "U2");
+
+        doc.TotalItemCount.Should().Be(2);
+        doc.FilledItemCount.Should().Be(1);
+        doc.HasPendingMandatory.Should().BeTrue();
     }
 }

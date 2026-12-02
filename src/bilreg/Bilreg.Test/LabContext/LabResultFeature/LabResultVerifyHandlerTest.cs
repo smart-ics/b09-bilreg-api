@@ -53,7 +53,7 @@ public class LabResultVerifyHandlerTest
         var doc = LabResultDocumentModel.CreateInitial(orderId, new AuditInfoType("U1", DateTime.Now));
         var cap = new LabResultItemCapture(
             "C1", "T1", "Darah Lengkap", "HB", "Hemoglobin", 1,
-            LabResultTypeEnum.Numeric, 0m, "", "", "", "g/dL", "12-16", IsMandatory: true);
+            LabResultTypeEnum.Numeric, 0m, "", "", "", "g/dL", "12-16", IsMandatory: true, IsValueFilled: false);
         doc.RecordResult(LabResultSourceEnum.Manual, [cap], "U1");
         doc.MarkRecorded("U2");
         return doc;

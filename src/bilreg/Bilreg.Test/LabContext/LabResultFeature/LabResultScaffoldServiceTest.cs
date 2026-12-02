@@ -54,12 +54,32 @@ public class LabResultScaffoldServiceTest
     }
 
     [Fact]
-    public void BuildCaptures_RejectsMissingMandatoryValue()
+    public void BuildCaptures_ForClinicalPathology_WhenZeroValuesFilled_ThrowsMinOneRequired()
     {
         var order = LabOrderTestSupport.CreateEmrOrder();
         var scaffold = _sut.BuildFromOrder(order);
 
         var act = () => _sut.BuildCaptures(scaffold, [new LabResultRecordValueDto("MLC0001", "")]);
+
+        act.Should().Throw<InvalidOperationException>().WithMessage("*LAB_PARTIAL_MIN_ONE_VALUE_REQUIRED*");
+    }
+
+    [Fact]
+    public void BuildCaptures_ForPa_RejectsMissingMandatoryValue()
+    {
+        var paItem = LabOrderItemModel.Create(
+            "LTD004E", "LAB0216001", "PAP SMEAR", "TR4", "T-PAP", "PAP SMEAR",
+            VacutainerTypeEnum.None, "Cytology", 1,
+            serviceType: LaboratoryServiceType.AnatomicalPathology,
+            disciplineId: "DISC-PAS");
+        var paLine = LabOrderTestSupport.ResolvedLine(paItem, components: [LabOrderTestSupport.SampleComponent("MLC0001", "PA_COMP", "PA Comp", LabResultTypeEnum.Text, isMandatory: true)]);
+        var order = LabOrderTestSupport.CreateEmrOrder(lines: [paLine]);
+        var scaffold = _sut.BuildFromOrder(order);
+
+        var act = () => _sut.BuildCaptures(
+            scaffold,
+            [new LabResultRecordValueDto("MLC0001", "")],
+            serviceType: LaboratoryServiceType.AnatomicalPathology);
 
         act.Should().Throw<InvalidOperationException>().WithMessage("*LAB_MANDATORY_COMPONENT_MISSING*");
     }
@@ -258,5 +278,74 @@ public class LabResultScaffoldServiceTest
 
         var hctCbc = captures.First(c => c.TestId == "LTD004B" && c.ComponentCode == "HCT");
         hctCbc.NumericValue.Should().Be(41m);
+    }
+
+    [Fact]
+    public void BuildCaptures_ForClinicalPathology_AllowsPartialValuesAndMarksEmptyItemsAsNotFilled()
+    {
+        var compHb = LabOrderTestSupport.SampleComponent("MLC0001", "HB", "Hemoglobin", LabResultTypeEnum.Numeric, isMandatory: true);
+        var compWbc = LabOrderTestSupport.SampleComponent("MLC0002", "WBC", "Leukosit", LabResultTypeEnum.Numeric, isMandatory: true);
+        var order = LabOrderTestSupport.CreateEmrOrder(lines:
+            [LabOrderTestSupport.ResolvedLine(components: [compHb, compWbc])]);
+        var scaffold = _sut.BuildFromOrder(order);
+
+        var captures = _sut.BuildCaptures(
+            scaffold,
+            [new LabResultRecordValueDto("MLC0001", "13.5")],
+            serviceType: LaboratoryServiceType.ClinicalPathology);
+
+        captures.Should().HaveCount(2);
+        captures[0].ComponentId.Should().Be("MLC0001");
+        captures[0].IsValueFilled.Should().BeTrue();
+        captures[0].NumericValue.Should().Be(13.5m);
+
+        captures[1].ComponentId.Should().Be("MLC0002");
+        captures[1].IsValueFilled.Should().BeFalse();
+        captures[1].NumericValue.Should().Be(0m);
+    }
+
+    [Fact]
+    public void BuildCaptures_ForClinicalPathology_NumericZeroIsMarkedAsFilled()
+    {
+        var order = LabOrderTestSupport.CreateEmrOrder();
+        var scaffold = _sut.BuildFromOrder(order);
+
+        var captures = _sut.BuildCaptures(
+            scaffold,
+            [new LabResultRecordValueDto("MLC0001", "0")],
+            serviceType: LaboratoryServiceType.ClinicalPathology);
+
+        captures.Should().ContainSingle();
+        captures[0].IsValueFilled.Should().BeTrue();
+        captures[0].NumericValue.Should().Be(0m);
+    }
+
+    [Fact]
+    public void BuildCaptures_WithExplicitItems_ForClinicalPathology_AllowsPartialAndTreatsZeroAsFilled()
+    {
+        var compHb = LabOrderTestSupport.SampleComponent("MLC0001", "HB", "Hemoglobin", LabResultTypeEnum.Numeric, isMandatory: true);
+        var compWbc = LabOrderTestSupport.SampleComponent("MLC0002", "WBC", "Leukosit", LabResultTypeEnum.Numeric, isMandatory: true);
+        var order = LabOrderTestSupport.CreateEmrOrder(lines:
+            [LabOrderTestSupport.ResolvedLine(components: [compHb, compWbc])]);
+        var scaffold = _sut.BuildFromOrder(order);
+
+        var explicitItems = new List<LabResultRecordItemInputDto>
+        {
+            new(TestId: "LTD0001", ComponentCode: "HB", ResultType: 1, NumericValue: 0m)
+        };
+
+        var captures = _sut.BuildCaptures(
+            scaffold,
+            [],
+            explicitItems,
+            LaboratoryServiceType.ClinicalPathology);
+
+        captures.Should().HaveCount(2);
+        captures[0].ComponentId.Should().Be("MLC0001");
+        captures[0].IsValueFilled.Should().BeTrue();
+        captures[0].NumericValue.Should().Be(0m);
+
+        captures[1].ComponentId.Should().Be("MLC0002");
+        captures[1].IsValueFilled.Should().BeFalse();
     }
 }

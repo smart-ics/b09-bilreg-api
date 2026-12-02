@@ -26,17 +26,32 @@ public class LabResultRecordHandler : IRequestHandler<LabResultRecordCmd>
     private readonly ILabResultDocumentRepo _labResultDocumentRepo;
     private readonly ILabResultScaffoldService _scaffoldService;
     private readonly ITglJamProvider _tglJamProvider;
+    private readonly ILabEmrLabelOutboundQueueRepo? _emrLabelQueueRepo;
+    private readonly ILabEmrLabelPayloadBuilder? _emrLabelPayloadBuilder;
+
+    public LabResultRecordHandler(
+        ILabOrderRepo labOrderRepo,
+        ILabResultDocumentRepo labResultDocumentRepo,
+        ILabResultScaffoldService scaffoldService,
+        ITglJamProvider tglJamProvider,
+        ILabEmrLabelOutboundQueueRepo? emrLabelQueueRepo,
+        ILabEmrLabelPayloadBuilder? emrLabelPayloadBuilder)
+    {
+        _labOrderRepo = labOrderRepo;
+        _labResultDocumentRepo = labResultDocumentRepo;
+        _scaffoldService = scaffoldService;
+        _tglJamProvider = tglJamProvider;
+        _emrLabelQueueRepo = emrLabelQueueRepo;
+        _emrLabelPayloadBuilder = emrLabelPayloadBuilder;
+    }
 
     public LabResultRecordHandler(
         ILabOrderRepo labOrderRepo,
         ILabResultDocumentRepo labResultDocumentRepo,
         ILabResultScaffoldService scaffoldService,
         ITglJamProvider tglJamProvider)
+        : this(labOrderRepo, labResultDocumentRepo, scaffoldService, tglJamProvider, null, null)
     {
-        _labOrderRepo = labOrderRepo;
-        _labResultDocumentRepo = labResultDocumentRepo;
-        _scaffoldService = scaffoldService;
-        _tglJamProvider = tglJamProvider;
     }
 
     public Task Handle(LabResultRecordCmd request, CancellationToken cancellationToken)
@@ -59,7 +74,7 @@ public class LabResultRecordHandler : IRequestHandler<LabResultRecordCmd>
             throw new ArgumentException("ResultSource tidak valid.", nameof(request.ResultSource));
 
         var scaffold = _scaffoldService.BuildFromOrder(order);
-        var captures = _scaffoldService.BuildCaptures(scaffold, request.Values, request.Items);
+        var captures = _scaffoldService.BuildCaptures(scaffold, request.Values, request.Items, order.ServiceType);
 
         var occurredAt = _tglJamProvider.Now;
         var result = _labResultDocumentRepo.LoadByOrderId(request.OrderId)
@@ -77,10 +92,38 @@ public class LabResultRecordHandler : IRequestHandler<LabResultRecordCmd>
         using var trans = TransHelper.NewScope();
         _labOrderRepo.SaveChanges(order);
         _labResultDocumentRepo.SaveChanges(result);
+        EnqueueEmrLabelIfEligible(order, result);
         trans.Complete();
 
         return Task.CompletedTask;
     }
+
+    private void EnqueueEmrLabelIfEligible(LabOrderModel order, LabResultDocumentModel result)
+    {
+        if (_emrLabelQueueRepo is null || _emrLabelPayloadBuilder is null)
+            return;
+
+        if (!IsEligibleForEmrLabelOnRecord(order, result))
+            return;
+
+        var payload = _emrLabelPayloadBuilder.Build(order, result);
+        var payloadJson = _emrLabelPayloadBuilder.Serialize(payload);
+        var queueItem = LabEmrLabelOutboundQueueModel.Create(
+            order.OrderId,
+            result.ResultDocumentId,
+            result.VersionNo,
+            order.BillingTindakanId,
+            payload.Discipline,
+            payloadJson);
+
+        _emrLabelQueueRepo.SaveChanges(queueItem);
+    }
+
+    private static bool IsEligibleForEmrLabelOnRecord(LabOrderModel order, LabResultDocumentModel result)
+        => order.ServiceType == LaboratoryServiceType.ClinicalPathology
+           && result.ResultSource != LabResultSourceEnum.ExternalLis
+           && order.OrderSource != LabOrderSourceEnum.ExternalPatient
+           && !string.IsNullOrWhiteSpace(order.BillingTindakanId);
 
     private sealed record OrderIdKey(string OrderId) : ILabOrderKey;
 }
