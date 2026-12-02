@@ -26,7 +26,9 @@ public class LabOrderWorklistDal : ILabOrderWorklistDal
                 aa.OrderId, aa.OrderNo, aa.LabOrderStatus, aa.OrderSource,
                 aa.PatientId, aa.PatientName, aa.Gender, aa.AgeAtOrder,
                 aa.LastBillingReleaseStatus, aa.OwareStatus, aa.CrtDate, aa.BillingTindakanId,
-                aa.Urgency, aa.DokterPerujukName, aa.LayananPerujukName, aa.DeferredReason,
+                aa.Urgency, aa.DokterPerujukName,
+                COALESCE(NULLIF(LTRIM(RTRIM(aa.LayananPerujukName)), ''), lyn.fs_nm_layanan, '') AS LayananPerujukName,
+                aa.DeferredReason,
                 (SELECT COUNT(*) FROM BILRG_LabOrderItem bb WHERE bb.OrderId = aa.OrderId) AS ItemCount,
                 STUFF((
                     SELECT ', ' + bb.LabTestName
@@ -39,6 +41,7 @@ public class LabOrderWorklistDal : ILabOrderWorklistDal
                 rc.TotalItemCount,
                 rc.HasPendingMandatory
             FROM BILRG_LabOrder aa
+            LEFT JOIN ta_layanan lyn ON aa.LayananPerujukId = lyn.fs_kd_layanan
             OUTER APPLY (
                 SELECT
                     ISNULL(SUM(CASE WHEN ri.IsValueFilled = 1 THEN 1 ELSE 0 END), 0) AS FilledItemCount,

@@ -207,7 +207,10 @@ public class LabResultPkPdfRenderer
             foreach (var testGroup in testGroups)
             {
                 var groupName = testGroup.Key;
-                if (!string.IsNullOrWhiteSpace(groupName))
+                var drawGroupHeader = !string.IsNullOrWhiteSpace(groupName)
+                    && !string.Equals(groupName, discGroup.Key, StringComparison.OrdinalIgnoreCase);
+
+                if (drawGroupHeader)
                 {
                     if (y > page.Height.Point - Margin - LineHeight * 2.5)
                     {
@@ -216,59 +219,90 @@ public class LabResultPkPdfRenderer
                         DrawTableHeader(gfx, fontHeader, ref y, page.Width.Point);
                     }
 
-                    // Draw Sub-header with bullet indent
+                    // Draw Sub-header with bullet indent (Level 2)
                     gfx.DrawString($"• {groupName}", fontBodyBold, XBrushes.DarkSlateGray, new XPoint(Margin + 10, y + LineHeight * 0.85));
                     y += LineHeight * 1.15;
                 }
 
-                // Draw Parameter rows
-                foreach (var item in testGroup)
+                // Group by TestName within TestGroup (Level 3)
+                var testNameGroups = testGroup
+                    .GroupBy(i => i.TestName?.Trim() ?? string.Empty)
+                    .ToList();
+
+                foreach (var testNameGroup in testNameGroups)
                 {
-                    if (y > page.Height.Point - Margin - LineHeight * 2)
+                    var testName = testNameGroup.Key;
+                    var testItems = testNameGroup.ToList();
+
+                    var drawTestHeader = !string.IsNullOrWhiteSpace(testName)
+                        && !(testItems.Count == 1
+                            && string.Equals(testName, testItems[0].ComponentName?.Trim(), StringComparison.OrdinalIgnoreCase));
+
+                    if (drawTestHeader)
                     {
-                        (page, gfx) = CreatePage(document, isVerifiedOrReleased);
-                        y = Margin;
-                        DrawTableHeader(gfx, fontHeader, ref y, page.Width.Point);
+                        if (y > page.Height.Point - Margin - LineHeight * 2.5)
+                        {
+                            (page, gfx) = CreatePage(document, isVerifiedOrReleased);
+                            y = Margin;
+                            DrawTableHeader(gfx, fontHeader, ref y, page.Width.Point);
+                        }
+
+                        var testHeaderX = drawGroupHeader ? Margin + 16 : Margin + 14;
+                        gfx.DrawString(testName, fontBodyBold, XBrushes.Black, new XPoint(testHeaderX, y + LineHeight * 0.85));
+                        y += LineHeight * 1.1;
                     }
 
-                    // Column 1: ONLY ComponentName (fallback to TestName if ComponentName is empty)
-                    var paramName = !string.IsNullOrWhiteSpace(item.ComponentName)
-                        ? item.ComponentName
-                        : item.TestName;
-
-                    var isPendingItem = item.IsPending;
-                    if (isPendingItem)
+                    // Draw Parameter rows
+                    foreach (var item in testItems)
                     {
-                        var pendingBg = new XSolidBrush(XColor.FromArgb(254, 243, 199));
-                        gfx.DrawRectangle(pendingBg, new XRect(Margin, y, tableWidth, LineHeight));
+                        if (y > page.Height.Point - Margin - LineHeight * 2)
+                        {
+                            (page, gfx) = CreatePage(document, isVerifiedOrReleased);
+                            y = Margin;
+                            DrawTableHeader(gfx, fontHeader, ref y, page.Width.Point);
+                        }
+
+                        // Column 1: ONLY ComponentName (fallback to TestName if ComponentName is empty)
+                        var paramName = !string.IsNullOrWhiteSpace(item.ComponentName)
+                            ? item.ComponentName
+                            : item.TestName;
+
+                        var isPendingItem = item.IsPending;
+                        if (isPendingItem)
+                        {
+                            var pendingBg = new XSolidBrush(XColor.FromArgb(254, 243, 199));
+                            gfx.DrawRectangle(pendingBg, new XRect(Margin, y, tableWidth, LineHeight));
+                        }
+
+                        var isCriticalItem = !isPendingItem && (
+                            item.FlagLabel.Equals("C", StringComparison.OrdinalIgnoreCase) ||
+                            item.FlagLabel.Equals("Critical", StringComparison.OrdinalIgnoreCase));
+
+                        var itemBrush = isCriticalItem
+                            ? new XSolidBrush(XColor.FromArgb(185, 28, 28))
+                            : XBrushes.Black;
+                        var itemFont = isCriticalItem ? fontBodyBold : fontBody;
+
+                        var valueBrush = isPendingItem
+                            ? new XSolidBrush(XColor.FromArgb(146, 64, 14))
+                            : itemBrush;
+                        var valueFont = isPendingItem ? fontPending : itemFont;
+                        var displayValueText = isPendingItem
+                            ? item.DisplayValue
+                            : Truncate(item.DisplayValue, 13);
+
+                        var xParam = drawTestHeader
+                            ? (drawGroupHeader ? Margin + 24 : Margin + 20)
+                            : (drawGroupHeader ? Margin + 20 : Margin + 12);
+
+                        gfx.DrawString(Truncate(paramName, 30), itemFont, itemBrush, new XPoint(xParam, y + LineHeight * 0.85));
+                        gfx.DrawString(displayValueText, valueFont, valueBrush, new XPoint(colResult, y + LineHeight * 0.85));
+                        gfx.DrawString(Truncate(item.Unit, 12), itemFont, itemBrush, new XPoint(colUnit, y + LineHeight * 0.85));
+                        gfx.DrawString(Truncate(item.ReferenceRangeText, 24), itemFont, itemBrush, new XPoint(colRef, y + LineHeight * 0.85));
+                        gfx.DrawString(item.FlagLabel, itemFont, itemBrush, new XPoint(colFlag, y + LineHeight * 0.85));
+
+                        y += LineHeight;
                     }
-
-                    var isCriticalItem = !isPendingItem && (
-                        item.FlagLabel.Equals("C", StringComparison.OrdinalIgnoreCase) ||
-                        item.FlagLabel.Equals("Critical", StringComparison.OrdinalIgnoreCase));
-
-                    var itemBrush = isCriticalItem
-                        ? new XSolidBrush(XColor.FromArgb(185, 28, 28))
-                        : XBrushes.Black;
-                    var itemFont = isCriticalItem ? fontBodyBold : fontBody;
-
-                    var valueBrush = isPendingItem
-                        ? new XSolidBrush(XColor.FromArgb(146, 64, 14))
-                        : itemBrush;
-                    var valueFont = isPendingItem ? fontPending : itemFont;
-                    var displayValueText = isPendingItem
-                        ? item.DisplayValue
-                        : Truncate(item.DisplayValue, 13);
-
-                    var xParam = !string.IsNullOrWhiteSpace(groupName) ? Margin + 20 : Margin + 12;
-
-                    gfx.DrawString(Truncate(paramName, 30), itemFont, itemBrush, new XPoint(xParam, y + LineHeight * 0.85));
-                    gfx.DrawString(displayValueText, valueFont, valueBrush, new XPoint(colResult, y + LineHeight * 0.85));
-                    gfx.DrawString(Truncate(item.Unit, 12), itemFont, itemBrush, new XPoint(colUnit, y + LineHeight * 0.85));
-                    gfx.DrawString(Truncate(item.ReferenceRangeText, 24), itemFont, itemBrush, new XPoint(colRef, y + LineHeight * 0.85));
-                    gfx.DrawString(item.FlagLabel, itemFont, itemBrush, new XPoint(colFlag, y + LineHeight * 0.85));
-
-                    y += LineHeight;
                 }
             }
 

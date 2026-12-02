@@ -217,4 +217,115 @@ public class LabResultPkPdfRendererTest
 
         AssertValidPdfBytes(bytes);
     }
+
+    [Fact]
+    public void Render_WhenTestGroupEqualsDiscipline_DeduplicatesAndProducesValidPdf()
+    {
+        var view = new LabResultPdfView(
+            HospitalName: "RS Sehat Sentosa",
+            OrderNo: "LAB-202611-0005",
+            OrderId: "ORD005",
+            RegId: "REG005",
+            PatientId: "RM1005",
+            PatientName: "Dewi Lestari",
+            BirthDate: new DateTime(1990, 7, 15),
+            Gender: "P",
+            AgeAtOrder: 36,
+            VersionNo: 1,
+            ResultStatus: (int)LabResultStatusEnum.Verified,
+            ResultStatusLabel: "Verified",
+            VerifiedDate: new DateTime(2026, 11, 25, 10, 0, 0),
+            VerifiedUserId: "dr. Kartika Sp.PK",
+            AmendmentReason: "",
+            PreviousVersionNo: 0,
+            Items:
+            [
+                new LabResultPdfItemView(
+                    TestName: "Darah Lengkap",
+                    ComponentName: "Hemoglobin",
+                    DisplayValue: "12.8",
+                    Unit: "g/dL",
+                    ReferenceRangeText: "12.0 - 15.0",
+                    FlagLabel: "",
+                    DisciplineName: "Hematologi",
+                    TestGroupName: "hematologi"),
+                new LabResultPdfItemView(
+                    TestName: "Darah Lengkap",
+                    ComponentName: "Hematokrit",
+                    DisplayValue: "39.0",
+                    Unit: "%",
+                    ReferenceRangeText: "36.0 - 46.0",
+                    FlagLabel: "",
+                    DisciplineName: "Hematologi",
+                    TestGroupName: "Hematologi")
+            ],
+            ServiceType: LaboratoryServiceType.ClinicalPathology,
+            DokterPerujukName: "dr. Subroto Sp.PD",
+            LayananPerujukName: "Poli Penyakit Dalam");
+
+        var renderer = new LabResultPkPdfRenderer();
+        var bytes = renderer.Render(view);
+
+        AssertValidPdfBytes(bytes);
+    }
+
+    [Fact]
+    public void Render_WithThreeLevelGroupingAndSingleItemTestNameEqualsComponent_ProducesValidPdf()
+    {
+        var view = new LabResultPdfView(
+            HospitalName: "RS Sehat Sentosa",
+            OrderNo: "LAB-202611-0006",
+            OrderId: "ORD006",
+            RegId: "REG006",
+            PatientId: "RM1006",
+            PatientName: "Hendra Wijaya",
+            BirthDate: new DateTime(1978, 11, 2),
+            Gender: "L",
+            AgeAtOrder: 48,
+            VersionNo: 1,
+            ResultStatus: (int)LabResultStatusEnum.Verified,
+            ResultStatusLabel: "Verified",
+            VerifiedDate: new DateTime(2026, 11, 25, 11, 15, 0),
+            VerifiedUserId: "dr. Kartika Sp.PK",
+            AmendmentReason: "",
+            PreviousVersionNo: 0,
+            Items:
+            [
+                new LabResultPdfItemView(
+                    TestName: "Paket Fungsi Hati",
+                    ComponentName: "SGOT",
+                    DisplayValue: "28",
+                    Unit: "U/L",
+                    ReferenceRangeText: "10 - 35",
+                    FlagLabel: "",
+                    DisciplineName: "Kimia Klinik",
+                    TestGroupName: "Fungsi Hati"),
+                new LabResultPdfItemView(
+                    TestName: "Paket Fungsi Hati",
+                    ComponentName: "SGPT",
+                    DisplayValue: "31",
+                    Unit: "U/L",
+                    ReferenceRangeText: "10 - 35",
+                    FlagLabel: "",
+                    DisciplineName: "Kimia Klinik",
+                    TestGroupName: "Fungsi Hati"),
+                new LabResultPdfItemView(
+                    TestName: "Glukosa Sewaktu",
+                    ComponentName: "glukosa sewaktu",
+                    DisplayValue: "105",
+                    Unit: "mg/dL",
+                    ReferenceRangeText: "< 140",
+                    FlagLabel: "",
+                    DisciplineName: "Kimia Klinik",
+                    TestGroupName: "Metabolisme Karbohidrat")
+            ],
+            ServiceType: LaboratoryServiceType.ClinicalPathology,
+            DokterPerujukName: "dr. Subroto Sp.PD",
+            LayananPerujukName: "Poli Penyakit Dalam");
+
+        var renderer = new LabResultPkPdfRenderer();
+        var bytes = renderer.Render(view);
+
+        AssertValidPdfBytes(bytes);
+    }
 }
