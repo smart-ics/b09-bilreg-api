@@ -140,4 +140,202 @@ public class LabResultRecordHandlerTest
 
         await act.Should().ThrowAsync<Exception>();
     }
+
+    [Fact]
+    public async Task Handle_PartialRecordForClinicalPathology_SavesWithIsValueFilledAndNormalFlag()
+    {
+        var compHb = LabOrderTestSupport.SampleComponent("MLC0001", "HB", "Hemoglobin", LabResultTypeEnum.Numeric, isMandatory: true);
+        var compWbc = LabOrderTestSupport.SampleComponent("MLC0002", "WBC", "Leukosit", LabResultTypeEnum.Numeric, isMandatory: true);
+        var order = LabOrderTestSupport.CreateEmrOrder(
+            "LAB00000002",
+            lines: [LabOrderTestSupport.ResolvedLine(components: [compHb, compWbc])]);
+        order.Charge("U1");
+        order.MarkCharged("TDK1", "U1");
+
+        _orderRepo.Setup(x => x.LoadEntity(It.IsAny<ILabOrderKey>())).Returns(MayBe.From(order));
+        _resultRepo.Setup(x => x.LoadByOrderId(order.OrderId))
+            .Returns(MayBe<LabResultDocumentModel>.None);
+
+        var cmd = new LabResultRecordCmd(
+            order.OrderId,
+            "UR1",
+            (int)LabResultSourceEnum.Manual,
+            [new LabResultRecordValueDto("MLC0001", "13.5")]);
+
+        await _sut.Handle(cmd, CancellationToken.None);
+
+        _resultRepo.Verify(x => x.SaveChanges(It.Is<LabResultDocumentModel>(r =>
+            r.ResultStatus == LabResultStatusEnum.Recorded
+            && r.TotalItemCount == 2
+            && r.FilledItemCount == 1
+            && r.HasPendingMandatory
+            && r.Items[0].IsValueFilled
+            && !r.Items[1].IsValueFilled
+            && r.Items[1].FlagStatus == LabResultFlagEnum.Normal)), Times.Once);
+    }
+
+    private LabResultRecordHandler CreateHandlerWithOutbox(
+        Mock<ILabEmrLabelOutboundQueueRepo> queueRepo,
+        out ILabEmrLabelPayloadBuilder payloadBuilder)
+    {
+        payloadBuilder = new LabEmrLabelPayloadBuilder();
+        return new LabResultRecordHandler(
+            _orderRepo.Object,
+            _resultRepo.Object,
+            new LabResultScaffoldService(),
+            TestTglJamProvider.Instance,
+            queueRepo.Object,
+            payloadBuilder);
+    }
+
+    [Fact]
+    public async Task Handle_ClinicalPathologyInternalEmrOrder_EnqueuesEmrLabelWithIsVerifiedFalse()
+    {
+        var queueRepo = new Mock<ILabEmrLabelOutboundQueueRepo>();
+        var handler = CreateHandlerWithOutbox(queueRepo, out _);
+
+        var order = ChargedLabOrder();
+        _orderRepo.Setup(x => x.LoadEntity(It.IsAny<ILabOrderKey>())).Returns(MayBe.From(order));
+        _resultRepo.Setup(x => x.LoadByOrderId(order.OrderId))
+            .Returns(MayBe<LabResultDocumentModel>.None);
+
+        var cmd = new LabResultRecordCmd(
+            order.OrderId,
+            "UR1",
+            (int)LabResultSourceEnum.Manual,
+            [new LabResultRecordValueDto("MLC0001", "13.2")]);
+
+        await handler.Handle(cmd, CancellationToken.None);
+
+        queueRepo.Verify(x => x.SaveChanges(It.Is<LabEmrLabelOutboundQueueModel>(q =>
+            q.OrderId == order.OrderId
+            && q.BillingTindakanId == "TDK1"
+            && q.Discipline == "PK"
+            && q.PayloadJson.Contains("\"IsVerified\":false", StringComparison.OrdinalIgnoreCase))), Times.Once);
+    }
+
+    [Theory]
+    [InlineData(LaboratoryServiceType.AnatomicalPathology)]
+    [InlineData(LaboratoryServiceType.Microbiology)]
+    public async Task Handle_NonPkDiscipline_DoesNotEnqueueEmrLabelOnRecord(LaboratoryServiceType serviceType)
+    {
+        var queueRepo = new Mock<ILabEmrLabelOutboundQueueRepo>();
+        var handler = CreateHandlerWithOutbox(queueRepo, out _);
+
+        var orderItem = LabOrderItemModel.Create(
+            "LTD0001",
+            "TEST",
+            "Test Non-PK",
+            "TR1",
+            "T-1",
+            "Tarif",
+            VacutainerTypeEnum.Edta,
+            "Sample",
+            1,
+            serviceType: serviceType);
+        var order = LabOrderModel.CreateFromEmr(
+            "EMR-NONPK-1",
+            LabOrderTestSupport.EmrSnapshot(),
+            [LabOrderTestSupport.ResolvedLine(orderItem)],
+            "LAB00000010",
+            new AuditInfoType("U1", DateTime.Now),
+            serviceType: serviceType);
+        order.Charge("U1");
+        order.MarkCharged("TDK10", "U1");
+
+        _orderRepo.Setup(x => x.LoadEntity(It.IsAny<ILabOrderKey>())).Returns(MayBe.From(order));
+        _resultRepo.Setup(x => x.LoadByOrderId(order.OrderId))
+            .Returns(MayBe<LabResultDocumentModel>.None);
+
+        var cmd = new LabResultRecordCmd(
+            order.OrderId,
+            "UR1",
+            (int)LabResultSourceEnum.Manual,
+            [new LabResultRecordValueDto("MLC0001", "13.2")]);
+
+        await handler.Handle(cmd, CancellationToken.None);
+
+        queueRepo.Verify(x => x.SaveChanges(It.IsAny<LabEmrLabelOutboundQueueModel>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Handle_ExternalLisSource_DoesNotEnqueueEmrLabelOnRecord()
+    {
+        var queueRepo = new Mock<ILabEmrLabelOutboundQueueRepo>();
+        var handler = CreateHandlerWithOutbox(queueRepo, out _);
+
+        var order = ChargedLabOrder();
+        _orderRepo.Setup(x => x.LoadEntity(It.IsAny<ILabOrderKey>())).Returns(MayBe.From(order));
+        _resultRepo.Setup(x => x.LoadByOrderId(order.OrderId))
+            .Returns(MayBe<LabResultDocumentModel>.None);
+
+        var cmd = new LabResultRecordCmd(
+            order.OrderId,
+            "UR1",
+            (int)LabResultSourceEnum.ExternalLis,
+            [new LabResultRecordValueDto("MLC0001", "13.2")]);
+
+        await handler.Handle(cmd, CancellationToken.None);
+
+        queueRepo.Verify(x => x.SaveChanges(It.IsAny<LabEmrLabelOutboundQueueModel>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Handle_ExternalPatientOrder_DoesNotEnqueueEmrLabelOnRecord()
+    {
+        var queueRepo = new Mock<ILabEmrLabelOutboundQueueRepo>();
+        var handler = CreateHandlerWithOutbox(queueRepo, out _);
+
+        var order = LabOrderModel.CreateExternal(
+            null,
+            LabOrderTestSupport.EmrSnapshot(),
+            [LabOrderTestSupport.ResolvedLine()],
+            "LAB-EXT-01",
+            new AuditInfoType("U1", DateTime.Now),
+            serviceType: LaboratoryServiceType.ClinicalPathology);
+        order.Charge("U1");
+        order.MarkCharged("TDK11", "U1");
+
+        _orderRepo.Setup(x => x.LoadEntity(It.IsAny<ILabOrderKey>())).Returns(MayBe.From(order));
+        _resultRepo.Setup(x => x.LoadByOrderId(order.OrderId))
+            .Returns(MayBe<LabResultDocumentModel>.None);
+
+        var cmd = new LabResultRecordCmd(
+            order.OrderId,
+            "UR1",
+            (int)LabResultSourceEnum.Manual,
+            [new LabResultRecordValueDto("MLC0001", "13.2")]);
+
+        await handler.Handle(cmd, CancellationToken.None);
+
+        queueRepo.Verify(x => x.SaveChanges(It.IsAny<LabEmrLabelOutboundQueueModel>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Handle_EmptyBillingTindakanId_DoesNotEnqueueEmrLabelOnRecord()
+    {
+        var queueRepo = new Mock<ILabEmrLabelOutboundQueueRepo>();
+        var handler = CreateHandlerWithOutbox(queueRepo, out _);
+
+        var order = LabOrderTestSupport.CreateEmrOrder(
+            "LAB00000012",
+            lines: [LabOrderTestSupport.ResolvedLine()]);
+        order.Charge("U1");
+        order.MarkCharged("TDK12", "U1");
+        order.BillingTindakanId = "";
+
+        _orderRepo.Setup(x => x.LoadEntity(It.IsAny<ILabOrderKey>())).Returns(MayBe.From(order));
+        _resultRepo.Setup(x => x.LoadByOrderId(order.OrderId))
+            .Returns(MayBe<LabResultDocumentModel>.None);
+
+        var cmd = new LabResultRecordCmd(
+            order.OrderId,
+            "UR1",
+            (int)LabResultSourceEnum.Manual,
+            [new LabResultRecordValueDto("MLC0001", "13.2")]);
+
+        await handler.Handle(cmd, CancellationToken.None);
+
+        queueRepo.Verify(x => x.SaveChanges(It.IsAny<LabEmrLabelOutboundQueueModel>()), Times.Never);
+    }
 }

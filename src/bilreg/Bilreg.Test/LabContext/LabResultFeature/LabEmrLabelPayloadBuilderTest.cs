@@ -407,4 +407,63 @@ public class LabEmrLabelPayloadBuilderTest
         actNullOrder.Should().Throw<ArgumentNullException>();
         actNullResult.Should().Throw<ArgumentNullException>();
     }
+
+    [Fact]
+    public void Build_RecordedPartialPk_SetsIsVerifiedFalseAndPendingItemsAsHasilMenyusul()
+    {
+        var order = LabOrderTestSupport.CreateEmrOrder();
+        order.MarkCharged("TU-PARTIAL-01", "U1");
+
+        var doc = LabResultDocumentModel.CreateInitial(
+            order.OrderId,
+            new AuditInfoType("U1", new DateTime(2026, 12, 1, 8, 0, 0)));
+
+        doc.RecordResult(
+            LabResultSourceEnum.Manual,
+            [
+                new LabResultItemCapture("C1", "LTD-01", "Darah Lengkap", "HB", "Hemoglobin", 1, LabResultTypeEnum.Numeric, 0m, "", "", "", "g/dL", "13.0-17.0", true, IsValueFilled: true),
+                new LabResultItemCapture("C2", "LTD-01", "Darah Lengkap", "WBC", "Leukosit", 2, LabResultTypeEnum.Numeric, 0m, "", "", "", "10^3/uL", "4.0-10.0", true, IsValueFilled: false)
+            ],
+            "U1",
+            new DateTime(2026, 12, 1, 9, 0, 0));
+        doc.MarkRecorded("U1", new DateTime(2026, 12, 1, 9, 0, 0));
+
+        var payload = _sut.Build(order, doc);
+
+        payload.IsVerified.Should().BeFalse();
+        payload.PkItems.Should().HaveCount(2);
+
+        payload.PkItems[0].IsPending.Should().BeFalse();
+        payload.PkItems[0].ResultValue.Should().Be("0");
+
+        payload.PkItems[1].IsPending.Should().BeTrue();
+        payload.PkItems[1].ResultValue.Should().Be("Hasil Menyusul");
+        payload.PkItems[1].Flag.Should().BeEmpty();
+        payload.PkItems[1].Note.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Build_VerifiedPk_SetsIsVerifiedTrueAndIsPendingFalse()
+    {
+        var order = LabOrderTestSupport.CreateEmrOrder();
+        order.MarkCharged("TU-VER-01", "U1");
+
+        var doc = LabResultDocumentModel.CreateInitial(
+            order.OrderId,
+            new AuditInfoType("U1", new DateTime(2026, 12, 1, 8, 0, 0)));
+        doc.RecordResult(
+            LabResultSourceEnum.Manual,
+            [new LabResultItemCapture("C1", "LTD-01", "Darah Lengkap", "HB", "Hemoglobin", 1, LabResultTypeEnum.Numeric, 13.5m, "", "", "", "g/dL", "13.0-17.0", true, IsValueFilled: true)],
+            "U1",
+            new DateTime(2026, 12, 1, 9, 0, 0));
+        doc.MarkRecorded("U1", new DateTime(2026, 12, 1, 9, 0, 0));
+        doc.Verify("DR-SPPK", new DateTime(2026, 12, 1, 10, 0, 0), "Normal");
+
+        var payload = _sut.Build(order, doc);
+
+        payload.IsVerified.Should().BeTrue();
+        payload.PkItems.Should().ContainSingle();
+        payload.PkItems[0].IsPending.Should().BeFalse();
+        payload.PkItems[0].ResultValue.Should().Be("13.5");
+    }
 }

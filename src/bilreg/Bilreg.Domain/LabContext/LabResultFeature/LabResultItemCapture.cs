@@ -17,4 +17,5 @@ public record LabResultItemCapture(
     string NarrativeValue,
     string Unit,
     string ReferenceRangeText,
-    bool IsMandatory);
+    bool IsMandatory,
+    bool IsValueFilled = true);

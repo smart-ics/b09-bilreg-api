@@ -126,7 +126,8 @@ public class LabResultScaffoldService : ILabResultScaffoldService
     public IReadOnlyList<LabResultItemCapture> BuildCaptures(
         IReadOnlyList<LabResultScaffoldLine> scaffold,
         IEnumerable<LabResultRecordValueDto> values,
-        IEnumerable<LabResultRecordItemInputDto>? explicitItems = null)
+        IEnumerable<LabResultRecordItemInputDto>? explicitItems = null,
+        LaboratoryServiceType serviceType = LaboratoryServiceType.ClinicalPathology)
     {
         ArgumentNullException.ThrowIfNull(scaffold);
 
@@ -134,10 +135,15 @@ public class LabResultScaffoldService : ILabResultScaffoldService
             throw new InvalidOperationException(
                 "LAB_RESULT_SCAFFOLD_EMPTY: Result scaffold has no lines.");
 
+        var isPaOrMicroScaffold = scaffold.Any(s =>
+            s.ComponentCode.StartsWith("PA_", StringComparison.OrdinalIgnoreCase) ||
+            s.ComponentCode.StartsWith("MIC_", StringComparison.OrdinalIgnoreCase));
+        var isClinicalPathology = serviceType == LaboratoryServiceType.ClinicalPathology && !isPaOrMicroScaffold;
+
         var explicitList = explicitItems?.ToList();
         if (explicitList != null && explicitList.Count > 0)
         {
-            return BuildCapturesFromExplicitItems(scaffold, explicitList);
+            return BuildCapturesFromExplicitItems(scaffold, explicitList, isClinicalPathology, isPaOrMicroScaffold);
         }
 
         ArgumentNullException.ThrowIfNull(values);
@@ -191,15 +197,13 @@ public class LabResultScaffoldService : ILabResultScaffoldService
             throw new InvalidOperationException(
                 "LAB_RESULT_EXTRA_LINE: Too many value lines submitted for the server scaffold.");
 
-        var isPaOrMicroScaffold = scaffold.Any(s =>
-            s.ComponentCode.StartsWith("PA_", StringComparison.OrdinalIgnoreCase) ||
-            s.ComponentCode.StartsWith("MIC_", StringComparison.OrdinalIgnoreCase));
-
         var captures = new List<LabResultItemCapture>();
         foreach (var line in scaffold)
         {
             var hasValue = valueById.TryGetValue(line.ComponentId, out var rawValue);
-            if (line.IsMandatory && string.IsNullOrWhiteSpace(rawValue))
+            var isValueFilled = hasValue && !string.IsNullOrWhiteSpace(rawValue);
+
+            if (!isClinicalPathology && line.IsMandatory && !isValueFilled)
                 throw new InvalidOperationException(
                     $"LAB_MANDATORY_COMPONENT_MISSING: Mandatory component '{line.ComponentId}' has no value.");
 
@@ -211,7 +215,9 @@ public class LabResultScaffoldService : ILabResultScaffoldService
                 continue;
             }
 
-            var parsed = ParseValue(line.ResultType, rawValue);
+            var parsed = isValueFilled
+                ? ParseValue(line.ResultType, rawValue)
+                : (Numeric: 0m, Text: "", Option: "", Narrative: "");
 
             captures.Add(new LabResultItemCapture(
                 line.ComponentId,
@@ -227,7 +233,8 @@ public class LabResultScaffoldService : ILabResultScaffoldService
                 parsed.Narrative,
                 line.Unit,
                 line.ReferenceRangeText,
-                line.IsMandatory));
+                line.IsMandatory,
+                isValueFilled));
         }
 
         foreach (var ast in dynamicAstValues)
@@ -248,15 +255,22 @@ public class LabResultScaffoldService : ILabResultScaffoldService
                 "",
                 "",
                 "",
-                false));
+                false,
+                !string.IsNullOrWhiteSpace(ast.Value)));
         }
+
+        if (isClinicalPathology && captures.Count(c => c.IsValueFilled) == 0)
+            throw new InvalidOperationException(
+                "LAB_PARTIAL_MIN_ONE_VALUE_REQUIRED: Minimal satu parameter hasil laboratorium harus diisi.");
 
         return captures;
     }
 
     private static IReadOnlyList<LabResultItemCapture> BuildCapturesFromExplicitItems(
         IReadOnlyList<LabResultScaffoldLine> scaffold,
-        List<LabResultRecordItemInputDto> explicitList)
+        List<LabResultRecordItemInputDto> explicitList,
+        bool isClinicalPathology,
+        bool isPaOrMicroScaffold)
     {
         var scaffoldComponentIds = scaffold
             .Select(x => x.ComponentId)
@@ -265,10 +279,6 @@ public class LabResultScaffoldService : ILabResultScaffoldService
             .Where(x => !string.IsNullOrWhiteSpace(x.ComponentCode))
             .Select(x => x.ComponentCode)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
-
-        var isPaOrMicroScaffold = scaffold.Any(s =>
-            s.ComponentCode.StartsWith("PA_", StringComparison.OrdinalIgnoreCase) ||
-            s.ComponentCode.StartsWith("MIC_", StringComparison.OrdinalIgnoreCase));
 
         var captures = new List<LabResultItemCapture>();
         var matchedIndices = new HashSet<int>();
@@ -331,8 +341,21 @@ public class LabResultScaffoldService : ILabResultScaffoldService
                 var option = explicitItem.OptionValue ?? (line.ResultType == LabResultTypeEnum.Option ? parsed.Option : "");
                 var narrative = explicitItem.NarrativeValue ?? (line.ResultType == LabResultTypeEnum.Narrative ? parsed.Narrative : "");
 
-                var hasValue = (numeric != null && numeric != 0) || !string.IsNullOrWhiteSpace(text) || !string.IsNullOrWhiteSpace(option) || !string.IsNullOrWhiteSpace(narrative);
-                if (line.IsMandatory && !hasValue)
+                var isValueFilled = line.ResultType switch
+                {
+                    LabResultTypeEnum.Numeric => explicitItem.NumericValue.HasValue
+                        || !string.IsNullOrWhiteSpace(explicitItem.Value)
+                        || !string.IsNullOrWhiteSpace(explicitItem.TextValue),
+                    LabResultTypeEnum.Text => !string.IsNullOrWhiteSpace(text),
+                    LabResultTypeEnum.Option => !string.IsNullOrWhiteSpace(option),
+                    LabResultTypeEnum.Narrative => !string.IsNullOrWhiteSpace(narrative),
+                    _ => explicitItem.NumericValue.HasValue
+                        || !string.IsNullOrWhiteSpace(text)
+                        || !string.IsNullOrWhiteSpace(option)
+                        || !string.IsNullOrWhiteSpace(narrative)
+                };
+
+                if (!isClinicalPathology && line.IsMandatory && !isValueFilled)
                     throw new InvalidOperationException($"LAB_MANDATORY_COMPONENT_MISSING: Mandatory component '{line.ComponentId}' has no value.");
 
                 captures.Add(new LabResultItemCapture(
@@ -349,11 +372,12 @@ public class LabResultScaffoldService : ILabResultScaffoldService
                     narrative,
                     !string.IsNullOrWhiteSpace(explicitItem.Unit) ? explicitItem.Unit : line.Unit,
                     !string.IsNullOrWhiteSpace(explicitItem.ReferenceRangeText) ? explicitItem.ReferenceRangeText : line.ReferenceRangeText,
-                    line.IsMandatory));
+                    line.IsMandatory,
+                    isValueFilled));
             }
             else
             {
-                if (line.IsMandatory)
+                if (!isClinicalPathology && line.IsMandatory)
                     throw new InvalidOperationException($"LAB_MANDATORY_COMPONENT_MISSING: Mandatory component '{line.ComponentId}' has no value.");
 
                 if (isPaOrMicroScaffold ||
@@ -381,7 +405,8 @@ public class LabResultScaffoldService : ILabResultScaffoldService
                     "",
                     line.Unit,
                     line.ReferenceRangeText,
-                    line.IsMandatory));
+                    line.IsMandatory,
+                    IsValueFilled: false));
             }
         }
 
@@ -419,8 +444,17 @@ public class LabResultScaffoldService : ILabResultScaffoldService
                 NarrativeValue: item.NarrativeValue ?? "",
                 Unit: item.Unit ?? "",
                 ReferenceRangeText: item.ReferenceRangeText ?? "",
-                IsMandatory: false));
+                IsMandatory: false,
+                IsValueFilled: item.NumericValue.HasValue
+                    || !string.IsNullOrWhiteSpace(item.TextValue)
+                    || !string.IsNullOrWhiteSpace(item.OptionValue)
+                    || !string.IsNullOrWhiteSpace(item.NarrativeValue)
+                    || !string.IsNullOrWhiteSpace(item.Value)));
         }
+
+        if (isClinicalPathology && captures.Count(c => c.IsValueFilled) == 0)
+            throw new InvalidOperationException(
+                "LAB_PARTIAL_MIN_ONE_VALUE_REQUIRED: Minimal satu parameter hasil laboratorium harus diisi.");
 
         return captures;
     }
@@ -447,7 +481,8 @@ public class LabResultScaffoldService : ILabResultScaffoldService
             line.Unit,
             line.ReferenceRangeText,
             line.IsMandatory,
-            LabResultFlagEnum.Normal)).ToList();
+            LabResultFlagEnum.Normal,
+            IsValueFilled: false)).ToList();
     }
 
     private static (decimal Numeric, string Text, string Option, string Narrative) ParseValue(

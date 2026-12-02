@@ -63,6 +63,13 @@ public class LabResultVerificationWorklistDal : ILabResultVerificationWorklistDa
               AND d.IsCurrentVersion = 1
               AND o.LabOrderStatus = @OrderStatusRecorded
               AND d.ResultStatus = @ResultStatusRecorded
+              AND NOT EXISTS (
+                  SELECT 1
+                  FROM BILRG_LabResultItem pm
+                  WHERE pm.ResultDocumentId = d.ResultDocumentId
+                    AND pm.IsMandatory = 1
+                    AND pm.IsValueFilled = 0
+              )
             """;
 
         if (filter.Date1.HasValue && filter.Date2.HasValue)

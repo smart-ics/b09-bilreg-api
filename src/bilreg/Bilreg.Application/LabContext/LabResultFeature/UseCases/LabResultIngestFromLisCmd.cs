@@ -110,10 +110,12 @@ public class LabResultIngestFromLisHandler : IRequestHandler<LabResultIngestFrom
                     ? lisItem.ReferenceRangeText.Trim()
                     : line.ReferenceRangeText;
 
+                var isValueFilled = !string.IsNullOrWhiteSpace(lisItem.Value);
                 var (numVal, textVal, optVal, narrVal) = ParseIncomingValue(line.ResultType, lisItem.Value);
 
-                var flag = MapLisFlag(lisItem.Flag)
-                    ?? LabResultFlagging.Compute(line.ResultType, numVal, refRange);
+                var flag = isValueFilled
+                    ? MapLisFlag(lisItem.Flag) ?? LabResultFlagging.Compute(line.ResultType, numVal, refRange)
+                    : LabResultFlagEnum.Normal;
 
                 resultItems.Add(new LabResultItemModel(
                     itemNo++,
@@ -131,7 +133,8 @@ public class LabResultIngestFromLisHandler : IRequestHandler<LabResultIngestFrom
                     unit,
                     refRange,
                     line.IsMandatory,
-                    flag));
+                    flag,
+                    isValueFilled));
             }
             else if (existingItemByTestAndComponentId.TryGetValue($"{line.TestDefinitionId}|{line.ComponentId}", out var existingItem) && HasValue(existingItem))
             {
@@ -151,7 +154,8 @@ public class LabResultIngestFromLisHandler : IRequestHandler<LabResultIngestFrom
                     existingItem.Unit,
                     existingItem.ReferenceRangeText,
                     line.IsMandatory,
-                    existingItem.FlagStatus));
+                    existingItem.FlagStatus,
+                    existingItem.IsValueFilled));
             }
             else
             {
@@ -172,7 +176,8 @@ public class LabResultIngestFromLisHandler : IRequestHandler<LabResultIngestFrom
                     line.Unit,
                     line.ReferenceRangeText,
                     line.IsMandatory,
-                    LabResultFlagEnum.Normal));
+                    LabResultFlagEnum.Normal,
+                    IsValueFilled: false));
             }
         }
 
@@ -262,17 +267,7 @@ public class LabResultIngestFromLisHandler : IRequestHandler<LabResultIngestFrom
     private static string Truncate(string text, int maxLen)
         => text.Length <= maxLen ? text : text[..maxLen];
 
-    private static bool HasValue(LabResultItemModel item)
-    {
-        return item.ResultType switch
-        {
-            LabResultTypeEnum.Numeric => item.NumericValue != 0m || !string.IsNullOrWhiteSpace(item.TextValue),
-            LabResultTypeEnum.Text => !string.IsNullOrWhiteSpace(item.TextValue),
-            LabResultTypeEnum.Option => !string.IsNullOrWhiteSpace(item.OptionValue),
-            LabResultTypeEnum.Narrative => !string.IsNullOrWhiteSpace(item.NarrativeValue),
-            _ => !string.IsNullOrWhiteSpace(item.TextValue) || item.NumericValue != 0m
-        };
-    }
+    private static bool HasValue(LabResultItemModel item) => item.IsValueFilled;
 
     private sealed record OrderIdKey(string OrderId) : ILabOrderKey;
 }

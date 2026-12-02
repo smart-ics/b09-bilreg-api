@@ -164,4 +164,57 @@ public class LabResultPkPdfRendererTest
 
         AssertValidPdfBytes(bytes);
     }
+
+    [Fact]
+    public void Render_WhenUnverified_WithPendingItems_ProducesValidPdf()
+    {
+        var view = new LabResultPdfView(
+            HospitalName: "RS Sehat Sentosa",
+            OrderNo: "LAB-202611-0004",
+            OrderId: "ORD004",
+            RegId: "REG004",
+            PatientId: "RM1004",
+            PatientName: "Budi Santoso",
+            BirthDate: new DateTime(1985, 3, 20),
+            Gender: "L",
+            AgeAtOrder: 41,
+            VersionNo: 1,
+            ResultStatus: (int)LabResultStatusEnum.Recorded,
+            ResultStatusLabel: "Recorded (belum diverifikasi)",
+            VerifiedDate: new DateTime(3000, 1, 1),
+            VerifiedUserId: "",
+            AmendmentReason: "",
+            PreviousVersionNo: 0,
+            Items:
+            [
+                new LabResultPdfItemView(
+                    TestName: "Darah Lengkap",
+                    ComponentName: "Hemoglobin",
+                    DisplayValue: "13.5",
+                    Unit: "g/dL",
+                    ReferenceRangeText: "13.0 - 17.0",
+                    FlagLabel: "",
+                    DisciplineName: "Hematologi",
+                    TestGroupName: "Darah Lengkap",
+                    IsPending: false),
+                new LabResultPdfItemView(
+                    TestName: "Kimia Klinik",
+                    ComponentName: "SGOT",
+                    DisplayValue: "Hasil Menyusul",
+                    Unit: "U/L",
+                    ReferenceRangeText: "10 - 35",
+                    FlagLabel: "",
+                    DisciplineName: "Kimia Klinik",
+                    TestGroupName: "Fungsi Hati",
+                    IsPending: true)
+            ],
+            ServiceType: LaboratoryServiceType.ClinicalPathology,
+            DokterPerujukName: "dr. Rina Sp.PD",
+            LayananPerujukName: "IGD");
+
+        var renderer = new LabResultPkPdfRenderer();
+        var bytes = renderer.Render(view);
+
+        AssertValidPdfBytes(bytes);
+    }
 }

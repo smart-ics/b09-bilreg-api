@@ -180,4 +180,33 @@ public class LabResultGetHandlerTest
         result.AmendmentReason.Should().BeEmpty();
         result.PreviousVersionId.Should().BeEmpty();
     }
+
+    [Fact]
+    public async Task Handle_WhenPartialDocumentExists_MapsIsValueFilledAndCompletenessMetrics()
+    {
+        var order = SampleOrder("LBO000000001");
+        var audit = new AuditInfoType("U_CREATOR", new DateTime(2026, 5, 18, 8, 0, 0));
+        var doc = LabResultDocumentModel.CreateInitial(order.OrderId, audit);
+
+        var filled = new LabResultItemCapture(
+            "MLC0001", "LTD0001", "Hematologi", "HB", "Hemoglobin", 1,
+            LabResultTypeEnum.Numeric, 13.5m, "", "", "", "g/dL", "12-16", IsMandatory: true, IsValueFilled: true);
+        var pending = new LabResultItemCapture(
+            "MLC0002", "LTD0001", "Hematologi", "WBC", "Leukosit", 2,
+            LabResultTypeEnum.Numeric, 0m, "", "", "", "/uL", "4000-10000", IsMandatory: true, IsValueFilled: false);
+
+        doc.RecordResult(LabResultSourceEnum.Manual, [filled, pending], "U_ANALYST");
+        doc.MarkRecorded("U_ANALYST");
+
+        _orderRepo.Setup(x => x.LoadEntity(It.IsAny<ILabOrderKey>())).Returns(MayBe.From(order));
+        _documentRepo.Setup(x => x.LoadByOrderId(order.OrderId)).Returns(MayBe.From(doc));
+
+        var result = await _sut.Handle(new LabResultGetQuery(order.OrderId), CancellationToken.None);
+
+        result.FilledItemCount.Should().Be(1);
+        result.TotalItemCount.Should().Be(2);
+        result.HasPendingMandatory.Should().BeTrue();
+        result.Items.ElementAt(0).IsValueFilled.Should().BeTrue();
+        result.Items.ElementAt(1).IsValueFilled.Should().BeFalse();
+    }
 }

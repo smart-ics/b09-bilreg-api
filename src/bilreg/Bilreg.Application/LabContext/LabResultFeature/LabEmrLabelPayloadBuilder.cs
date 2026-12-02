@@ -71,6 +71,7 @@ public class LabEmrLabelPayloadBuilder : ILabEmrLabelPayloadBuilder
             LayananPerujukName = order.LayananPerujukName ?? string.Empty,
             VerifiedUserId = result.VerifiedUserId ?? string.Empty,
             VerifiedUserName = result.VerifiedUserId ?? string.Empty,
+            IsVerified = result.ResultStatus is LabResultStatusEnum.Verified or LabResultStatusEnum.Released,
             ExpertiseNote = result.ExpertiseNote ?? string.Empty,
             CriticalNote = result.CriticalNote ?? string.Empty,
             PkItems = pkItems,
@@ -132,6 +133,8 @@ public class LabEmrLabelPayloadBuilder : ILabEmrLabelPayloadBuilder
                 ? item.TestId
                 : item.ComponentId;
 
+            var isPending = !item.IsValueFilled;
+
             list.Add(new LabEmrLabelPkItemPayload
             {
                 TestDepartement = orderItem?.DisciplineName ?? string.Empty,
@@ -141,13 +144,14 @@ public class LabEmrLabelPayloadBuilder : ILabEmrLabelPayloadBuilder
                 ComponentId = item.ComponentId ?? string.Empty,
                 ComponentCode = item.ComponentCode ?? string.Empty,
                 ComponentName = item.ComponentName ?? string.Empty,
-                ResultValue = ExtractDisplayValue(item),
+                ResultValue = isPending ? "Hasil Menyusul" : ExtractDisplayValue(item),
                 Unit = item.Unit ?? string.Empty,
                 ReferenceRange = item.ReferenceRangeText ?? string.Empty,
-                Flag = MapFlag(item.FlagStatus),
-                Note = item.FlagStatus == LabResultFlagEnum.Critical ? "KRITIS" : string.Empty,
+                Flag = isPending ? string.Empty : MapFlag(item.FlagStatus),
+                Note = !isPending && item.FlagStatus == LabResultFlagEnum.Critical ? "KRITIS" : string.Empty,
                 Method = string.Empty,
-                ValidatorName = validatorName
+                ValidatorName = validatorName,
+                IsPending = isPending
             });
         }
 
