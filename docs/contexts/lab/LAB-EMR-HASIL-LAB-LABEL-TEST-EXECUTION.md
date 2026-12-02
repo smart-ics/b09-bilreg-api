@@ -41,7 +41,9 @@ Status: PASS
 - **Temuan Awal (2026-11-30)**: Label PK `06` terbentuk (`EMREC_Label` = 1 baris, `KetHtml` memuat status `Verified` dan parameter), namun `EMREC_Notif` (`N2`) berjumlah `0` (dicatat sebagai `ISSUE-LAB-EMR-HASIL-LABEL-BUG-001`).
 - **Keputusan Product Owner (2026-12-01)**: Pengiriman notifikasi ke EMR (`EMREC_Notif` `N2`) dihilangkan/ditunda ke fase terpisah (`FEATURE` v1.2, `ARCHITECTURE` v1.1, `TEST-PACKAGE` v1.1); `ISSUE-LAB-EMR-HASIL-LABEL-BUG-001` ditutup sebagai `CLOSED (WONT-DO / SUPERSEDED)`.
 - **Hasil Verifikasi**: **PASS**. Order PK `LBO0AKYPLULJ` (`LAB00000019`, `ReffId = TULBO0AKYP`) berhasil diverifikasi, diproses oleh `LabEmrLabelOutboundWorker` (`QueueStatus = 2 / Succeeded`), dan membentuk 1 baris label di `EMREC_Label` (`LabelTypeId = '06'`, `KetHtml` lengkap dengan status `Verified`).
-- **Evidence**: `D:\Project.Aktif\_hospital_web\puppeteer-runner\test-lab-emr-label.js`, `D:\Project.Aktif\_hospital_web\puppeteer-runner\screenshots\TC-LEHL-00-lab-workflow.png`.
+- **Verifikasi Ulang Lingkungan Deployed (`dev.smart-ics.com:8888`, 2026-12-01)**: **PASS**. Order `LBO0B02BA23Q` (`ReffId = TULBO0B02B`) diverifikasi di `https://dev.smart-ics.com:8888/bilregapi`, diproses otomatis oleh `LabEmrLabelOutboundWorker` (`QueueId = LEQ0B02BAKCZ`, `Status = 2 / Succeeded`), dan menghasilkan label pada `EMREC_Label` (`LabelId = 01M8QNTXWJG9Z9VQHE0NPRJG80`, `LabelTypeId = '06'`, `HtmlLen = 2196`) melalui `https://dev.smart-ics.com:8888/emr25api`, dengan `EMREC_Notif = 0` sesuai keputusan Product Owner.
+- **Smoke Test Visual UI EMR (`c001_emr2_frontend`, 2026-12-01)**: **PASS**. Dikonfirmasi langsung oleh penguji bahwa tampilan label `TULBO0B02B` (`No. MR 337502200229857` / `INDRATMOKO`, `RG01850312`) di Timeline/Arsip EMR tampil sesuai harapan.
+- **Evidence**: `D:\Project.Aktif\_hospital_web\puppeteer-runner\test-lab-emr-label.js`, `D:\Project.Aktif\_hospital_web\puppeteer-runner\test-lab-emr-label-deployed.js`, `D:\Project.Aktif\_hospital_web\puppeteer-runner\screenshots\TC-LEHL-00-lab-workflow.png`.
 
 ---
 

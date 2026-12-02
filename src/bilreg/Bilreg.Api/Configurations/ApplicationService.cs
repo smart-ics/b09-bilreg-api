@@ -8,6 +8,7 @@ using Bilreg.Application.BrgContext.PricingPolicyFeature;
 using Bilreg.Application.BedUsageContext.WardCockpitFeature;
 using Bilreg.Application.ChargeContext.TindakanFeature;
 using Bilreg.Application.InventoryContext.PakaiBrgFeature;
+using Bilreg.Application.LabContext.LabOrderFeature;
 using Bilreg.Application.IgdContext;
 using Bilreg.Application.IgdContext.IgdVisitFeature;
 using Bilreg.Application.IgdContext.IgdVisitFeature.TriageEngine;
@@ -46,6 +47,7 @@ public static class ApplicationService
             .AddScoped<IBrgPricingService, BrgPricingService>()
             .AddScoped<IPakaiBrgInternalService, PakaiBrgInternalService>()
             .AddScoped<ITindakanBomProcessor, TindakanBomProcessor>()
+            .AddScoped<ILabOrderBomProcessor, LabOrderBomProcessor>()
             .AddScoped<IIgdBillingPostingOrchestrator, IgdBillingPostingOrchestrator>()
             .AddScoped<IIgdStockService, IgdStockService>();
         
