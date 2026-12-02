@@ -128,16 +128,15 @@ public class TindakanBarangDal : ITindakanBarangDal
                 ISNULL(b.fs_nm_barang, '') AS BrgName,
                 tb.SatuanBomId, tb.QtyBom,
                 tb.SatuanKecilId, tb.QtyKecilRequested, tb.QtyKecilDeducted, tb.QtyKecilPending,
-                ISNULL(sp.QtyPending, tb.QtyKecilPending) AS QtyPending,
+                tb.QtyKecilPending AS QtyPending,
                 tb.IsChargeBarang, tb.HargaJualTotal,
-                ISNULL(NULLIF(tb.PakaiBrgId, ''), ISNULL(sp.PakaiBrgId, '')) AS PakaiBrgId,
+                tb.PakaiBrgId,
                 tb.TrsBillingId, tb.IsVoid,
                 tb.CRTTGL, tb.CRTJAM, tb.CRTIPA, tb.CRTVER, tb.CRTUSR,
                 tb.UPDTGL, tb.UPDJAM, tb.UPDIPA, tb.UPDVER, tb.UPDUSR
             FROM 
                 BILRG_TindakanBarang tb
                 LEFT JOIN tb_barang b ON tb.BrgId = b.fs_kd_barang
-                LEFT JOIN BILRG_TindakanStokPending sp ON tb.TindakanBarangId = sp.TindakanBarangId AND sp.IsVoid = 0
             WHERE 
                 tb.TindakanId = @TindakanId
             ORDER BY 
@@ -159,16 +158,15 @@ public class TindakanBarangDal : ITindakanBarangDal
                 ISNULL(b.fs_nm_barang, '') AS BrgName,
                 tb.SatuanBomId, tb.QtyBom,
                 tb.SatuanKecilId, tb.QtyKecilRequested, tb.QtyKecilDeducted, tb.QtyKecilPending,
-                ISNULL(sp.QtyPending, tb.QtyKecilPending) AS QtyPending,
+                tb.QtyKecilPending AS QtyPending,
                 tb.IsChargeBarang, tb.HargaJualTotal,
-                ISNULL(NULLIF(tb.PakaiBrgId, ''), ISNULL(sp.PakaiBrgId, '')) AS PakaiBrgId,
+                tb.PakaiBrgId,
                 tb.TrsBillingId, tb.IsVoid,
                 tb.CRTTGL, tb.CRTJAM, tb.CRTIPA, tb.CRTVER, tb.CRTUSR,
                 tb.UPDTGL, tb.UPDJAM, tb.UPDIPA, tb.UPDVER, tb.UPDUSR
             FROM 
                 BILRG_TindakanBarang tb
                 LEFT JOIN tb_barang b ON tb.BrgId = b.fs_kd_barang
-                LEFT JOIN BILRG_TindakanStokPending sp ON tb.TindakanBarangId = sp.TindakanBarangId AND sp.IsVoid = 0
             WHERE 
                 tb.TindakanBarangId = @TindakanBarangId
             """;

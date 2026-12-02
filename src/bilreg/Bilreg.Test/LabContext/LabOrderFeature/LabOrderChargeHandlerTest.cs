@@ -267,4 +267,87 @@ public class LabOrderChargeHandlerTest
         response.Success.Should().BeTrue();
         _queueRepo.Verify(q => q.SaveChanges(It.IsAny<LabOwareOutboundQueueModel>()), Times.Never);
     }
+
+    [Fact]
+    public async Task Handle_BomSufficient_DeductsAndChargesAtomically()
+    {
+        var mockBom = new Mock<ILabOrderBomProcessor>();
+        var order = OrderedOrder();
+        _repo.Setup(r => r.LoadEntity(It.IsAny<ILabOrderKey>())).Returns(MayBe.From(order));
+        mockBom.Setup(b => b.ValidateAndDeductOnCharge(order, "4LB01", "U3", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new LabOrderBomValidationResult(true, string.Empty, "PKB-001", []));
+        _billingIntegration.Setup(i => i.ChargeOrder(order, "U3", It.IsAny<DateTime>())).Returns("TDK-BOM-001");
+
+        var handler = new LabOrderChargeHandler(
+            _repo.Object,
+            _billingIntegration.Object,
+            TestTglJamProvider.Instance,
+            _queueRepo.Object,
+            labOrderBomProcessor: mockBom.Object);
+
+        var response = await handler.Handle(new LabOrderChargeCmd(order.OrderId, "U3"), CancellationToken.None);
+
+        response.Success.Should().BeTrue();
+        response.BillingTindakanId.Should().Be("TDK-BOM-001");
+        response.BillingLastError.Should().BeNull();
+        order.LabOrderStatus.Should().Be(LabOrderStatusEnum.Charged);
+        mockBom.Verify(b => b.ValidateAndDeductOnCharge(order, "4LB01", "U3", It.IsAny<CancellationToken>()), Times.Once);
+        _billingIntegration.Verify(i => i.ChargeOrder(order, "U3", It.IsAny<DateTime>()), Times.Once);
+        _repo.Verify(r => r.SaveChanges(order), Times.Once);
+    }
+
+    [Fact]
+    public async Task Handle_BomInsufficient_SoftFailureWithoutBilling()
+    {
+        var mockBom = new Mock<ILabOrderBomProcessor>();
+        var order = OrderedOrder();
+        _repo.Setup(r => r.LoadEntity(It.IsAny<ILabOrderKey>())).Returns(MayBe.From(order));
+        mockBom.Setup(b => b.ValidateAndDeductOnCharge(order, "4LB01", "U3", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new LabOrderBomValidationResult(false, "Stok Reagen A kurang", string.Empty, []));
+
+        var handler = new LabOrderChargeHandler(
+            _repo.Object,
+            _billingIntegration.Object,
+            TestTglJamProvider.Instance,
+            _queueRepo.Object,
+            labOrderBomProcessor: mockBom.Object);
+
+        var response = await handler.Handle(new LabOrderChargeCmd(order.OrderId, "U3"), CancellationToken.None);
+
+        response.Success.Should().BeFalse();
+        response.BillingTindakanId.Should().BeNull();
+        response.BillingLastError.Should().Be("Stok Reagen A kurang");
+        order.LabOrderStatus.Should().Be(LabOrderStatusEnum.Ordered);
+        order.BillingLastError.Should().Be("Stok Reagen A kurang");
+        _billingIntegration.Verify(i => i.ChargeOrder(It.IsAny<LabOrderModel>(), It.IsAny<string>(), It.IsAny<DateTime>()), Times.Never);
+        _queueRepo.Verify(q => q.SaveChanges(It.IsAny<LabOwareOutboundQueueModel>()), Times.Never);
+        _repo.Verify(r => r.SaveChanges(order), Times.Once);
+    }
+
+    [Fact]
+    public async Task Handle_BomRaceConditionThrows_SoftFailureWithoutBilling()
+    {
+        var mockBom = new Mock<ILabOrderBomProcessor>();
+        var order = OrderedOrder();
+        _repo.Setup(r => r.LoadEntity(It.IsAny<ILabOrderKey>())).Returns(MayBe.From(order));
+        mockBom.Setup(b => b.ValidateAndDeductOnCharge(order, "4LB01", "U3", It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("Stok habis saat race condition"));
+
+        var handler = new LabOrderChargeHandler(
+            _repo.Object,
+            _billingIntegration.Object,
+            TestTglJamProvider.Instance,
+            _queueRepo.Object,
+            labOrderBomProcessor: mockBom.Object);
+
+        var response = await handler.Handle(new LabOrderChargeCmd(order.OrderId, "U3"), CancellationToken.None);
+
+        response.Success.Should().BeFalse();
+        response.BillingTindakanId.Should().BeNull();
+        response.BillingLastError.Should().Be("Stok habis saat race condition");
+        order.LabOrderStatus.Should().Be(LabOrderStatusEnum.Ordered);
+        order.BillingLastError.Should().Be("Stok habis saat race condition");
+        _billingIntegration.Verify(i => i.ChargeOrder(It.IsAny<LabOrderModel>(), It.IsAny<string>(), It.IsAny<DateTime>()), Times.Never);
+        _repo.Verify(r => r.SaveChanges(order), Times.Once);
+    }
 }

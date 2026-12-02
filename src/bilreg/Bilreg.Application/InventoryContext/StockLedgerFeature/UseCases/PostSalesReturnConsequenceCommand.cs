@@ -139,8 +139,6 @@ public class PostSalesReturnConsequenceHandler
 
         _uow.Commit(draft);
 
-        await PendingSettleTrigger.TryDrain(_sender, _logger, request.UserId, [(request.BrgId, request.LayananId)], cancellationToken);
-
         return new PostSalesReturnConsequenceResult(
             PostSalesReturnOutcomeEnum.Success,
             string.Empty,

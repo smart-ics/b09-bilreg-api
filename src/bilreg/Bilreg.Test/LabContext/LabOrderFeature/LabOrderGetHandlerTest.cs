@@ -1,5 +1,7 @@
 using Bilreg.Application.AdmisiContext.RegFeature;
+using Bilreg.Application.BrgContext.BrgFeature;
 using Bilreg.Application.ChargeContext.TarifFeature;
+using Bilreg.Application.ChargeContext.TindakanFeature;
 using Bilreg.Application.LabContext.LabOrderFeature;
 using Bilreg.Application.LabContext.LabOrderFeature.UseCases;
 using Bilreg.Domain.AdmisiContext.JaminanFeature;
@@ -8,7 +10,9 @@ using Bilreg.Domain.AdmisiContext.PpaFeature;
 using Bilreg.Domain.AdmisiContext.RegFeature;
 using Bilreg.Domain.AdmisiContext.RujukanFeature;
 using Bilreg.Domain.BedUsageContext.WardFeature;
+using Bilreg.Domain.BrgContext.BrgFeature;
 using Bilreg.Domain.ChargeContext.TarifFeature;
+using Bilreg.Domain.ChargeContext.TindakanFeature;
 using Bilreg.Domain.LabContext.LabOrderFeature;
 using Bilreg.Domain.LabContext.LabResultFeature;
 using Bilreg.Domain.PasienContext.PasienFeature;
@@ -440,5 +444,115 @@ public class LabOrderGetHandlerTest
 
         // Assert
         result.PenjaminName.Should().Be("Umum / Pasien Luar");
+    }
+
+    [Fact]
+    public async Task Handle_WhenTindakanBarangHasRealizedRows_ReturnsRealizedBomItemsAndEnrichesBrgName()
+    {
+        // Arrange
+        var order = CreateSampleOrder();
+        _repo.Setup(r => r.LoadEntity(It.Is<ILabOrderKey>(k => k.OrderId == order.OrderId)))
+            .Returns(MayBe.From(order));
+
+        var tindakanBarangRepo = new Mock<ITindakanBarangRepo>();
+        tindakanBarangRepo.Setup(r => r.ListByTindakanId(order.OrderId))
+            .Returns([
+                new TindakanBarangType(
+                    TindakanBarangId: "TB001",
+                    TindakanId: order.OrderId,
+                    NoUrut: 1,
+                    BrgId: "BRG001",
+                    SatuanBomId: "PCS",
+                    QtyBom: 1m,
+                    SatuanKecilId: "PCS",
+                    QtyKecilRequested: 1m,
+                    QtyKecilDeducted: 1m,
+                    QtyKecilPending: 0m,
+                    IsChargeBarang: true,
+                    HargaJualTotal: 15000m,
+                    PakaiBrgId: "PKB001",
+                    TrsBillingId: "BIL001",
+                    IsVoid: false,
+                    BrgName: "")
+            ]);
+
+        var brg = new Mock<IBrg>();
+        brg.SetupGet(b => b.BrgId).Returns("BRG001");
+        brg.SetupGet(b => b.BrgName).Returns("Tabung EDTA 3ml");
+
+        var brgRepo = new Mock<IBrgRepo>();
+        brgRepo.Setup(r => r.LoadEntity(It.Is<IBrgKey>(k => k.BrgId == "BRG001")))
+            .Returns(MayBe.From(brg.Object));
+
+        var bomProcessor = new Mock<ILabOrderBomProcessor>();
+
+        var sut = new LabOrderGetHandler(
+            _repo.Object,
+            tindakanBarangRepo: tindakanBarangRepo.Object,
+            brgRepo: brgRepo.Object,
+            labOrderBomProcessor: bomProcessor.Object);
+
+        // Act
+        var result = await sut.Handle(new LabOrderGetQuery(order.OrderId), CancellationToken.None);
+
+        // Assert
+        result.BomItems.Should().HaveCount(1);
+        var bom = result.BomItems!.First();
+        bom.BrgId.Should().Be("BRG001");
+        bom.BrgName.Should().Be("Tabung EDTA 3ml");
+        bom.QtyKecilRequested.Should().Be(1m);
+        bom.QtyKecilDeducted.Should().Be(1m);
+        bom.PakaiBrgId.Should().Be("PKB001");
+        bom.IsStockSufficient.Should().BeTrue();
+        bom.IsVoid.Should().BeFalse();
+
+        bomProcessor.Verify(p => p.PreviewRequirements(It.IsAny<LabOrderModel>(), It.IsAny<string>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Handle_WhenOrderedAndNoRealizedRows_ReturnsPreviewBomItems()
+    {
+        // Arrange
+        var order = CreateSampleOrder();
+        _repo.Setup(r => r.LoadEntity(It.Is<ILabOrderKey>(k => k.OrderId == order.OrderId)))
+            .Returns(MayBe.From(order));
+
+        var tindakanBarangRepo = new Mock<ITindakanBarangRepo>();
+        tindakanBarangRepo.Setup(r => r.ListByTindakanId(order.OrderId))
+            .Returns([]);
+
+        var bomProcessor = new Mock<ILabOrderBomProcessor>();
+        bomProcessor.Setup(p => p.PreviewRequirements(order, "4LB01"))
+            .Returns([
+                new LabOrderBomPreviewItem(
+                    BrgId: "BRG002",
+                    BrgName: "Reagen CK-MB",
+                    SatuanBomId: "ML",
+                    QtyBom: 2m,
+                    SatuanKecilId: "ML",
+                    QtyKecilRequested: 2m,
+                    QtyAvailable: 1m,
+                    IsStockSufficient: false)
+            ]);
+
+        var sut = new LabOrderGetHandler(
+            _repo.Object,
+            tindakanBarangRepo: tindakanBarangRepo.Object,
+            labOrderBomProcessor: bomProcessor.Object);
+
+        // Act
+        var result = await sut.Handle(new LabOrderGetQuery(order.OrderId), CancellationToken.None);
+
+        // Assert
+        result.BomItems.Should().HaveCount(1);
+        var bom = result.BomItems!.First();
+        bom.BrgId.Should().Be("BRG002");
+        bom.BrgName.Should().Be("Reagen CK-MB");
+        bom.QtyKecilRequested.Should().Be(2m);
+        bom.QtyAvailable.Should().Be(1m);
+        bom.IsStockSufficient.Should().BeFalse();
+        bom.QtyKecilDeducted.Should().Be(0m);
+        bom.PakaiBrgId.Should().BeEmpty();
+        bom.IsVoid.Should().BeFalse();
     }
 }

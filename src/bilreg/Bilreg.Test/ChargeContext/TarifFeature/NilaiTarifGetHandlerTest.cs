@@ -1,8 +1,11 @@
+using Bilreg.Application.BrgContext.BrgFeature;
 using Bilreg.Application.BrgContext.PricingPolicyFeature;
 using Bilreg.Application.ChargeContext.TarifFeature;
 using Bilreg.Application.ChargeContext.TarifFeature.UseCases;
 using Bilreg.Application.ChargeContext.TindakanFeature;
 using Bilreg.Domain.BedUsageContext.WardFeature;
+using Bilreg.Domain.BrgContext.BrgFeature;
+using Bilreg.Domain.BrgContext.KlasifikasiFeature;
 using Bilreg.Domain.BrgContext.PricingPolicyFeature;
 using Bilreg.Domain.ChargeContext.TarifFeature;
 using Bilreg.Domain.PaymentContext.RekapCetakFeature;
@@ -277,5 +280,161 @@ public class NilaiTarifGetHandlerTest
         // Assert
         response.IsChargeBarang.Should().BeFalse();
         response.ListBarang.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Handle_WhenBomSatuanEqualsSatuanKecil_ReturnsKonversiOne()
+    {
+        // Arrange
+        const string tarifId = "TRF-01";
+        var brgRepoMock = new Mock<IBrgRepo>();
+        var sut = new NilaiTarifGetHandler(
+            _nilaiTarifRepoMock.Object,
+            _komponenRepoMock.Object,
+            _tarifRepoMock.Object,
+            _tarifBarangRepoMock.Object,
+            _brgPricingServiceMock.Object,
+            brgRepoMock.Object);
+
+        var query = new TrfGetNilaiTarifQuery(tarifId, "TT-01", "KLS-01");
+        var nilaiTarif = CreateSampleNilaiTarif(tarifId);
+        var tarif = CreateSampleTarif(tarifId, isChargeBarang: false);
+        var bomItems = new List<TarifBarangType>
+        {
+            new(tarifId, 1, "BRG-01", "Spuit 3cc", "PCS", "Pcs", 2m)
+        };
+        var brg = BarangModel.Create(
+            "BRG-01",
+            "Spuit 3cc",
+            true,
+            string.Empty,
+            GroupRekType.Default.ToReff(),
+            GroupRekDkType.Default,
+            PabrikType.Default.ToReff(),
+            new SatuanType("PCS", "Pcs"),
+            new SatuanType("BOX", "Box"),
+            10);
+
+        _nilaiTarifRepoMock.Setup(x => x.LoadEntity(query)).Returns(MayBe.From(nilaiTarif));
+        _komponenRepoMock.Setup(x => x.ListData(It.IsAny<IEnumerable<IKomponenKey>>())).Returns(new List<KomponenType>());
+        _tarifRepoMock.Setup(x => x.LoadEntity(It.Is<ITarifKey>(k => k.TarifId == tarifId))).Returns(MayBe.From(tarif));
+        _tarifBarangRepoMock.Setup(x => x.ListData(It.Is<ITarifKey>(k => k.TarifId == tarifId))).Returns(bomItems);
+        brgRepoMock.Setup(x => x.LoadEntity(It.Is<IBrgKey>(k => k.BrgId == "BRG-01"))).Returns(MayBe.From<IBrg>(brg));
+
+        // Act
+        var response = await sut.Handle(query, CancellationToken.None);
+
+        // Assert
+        var item = response.ListBarang.Should().ContainSingle().Subject;
+        item.SatuanKecilId.Should().Be("PCS");
+        item.SatuanKecilName.Should().Be("Pcs");
+        item.Konversi.Should().Be(1m);
+    }
+
+    [Fact]
+    public async Task Handle_WhenBomSatuanIsSatuanBesar_ReturnsSatuanKecilAndKonversi()
+    {
+        // Arrange
+        const string tarifId = "TRF-01";
+        var brgRepoMock = new Mock<IBrgRepo>();
+        var sut = new NilaiTarifGetHandler(
+            _nilaiTarifRepoMock.Object,
+            _komponenRepoMock.Object,
+            _tarifRepoMock.Object,
+            _tarifBarangRepoMock.Object,
+            _brgPricingServiceMock.Object,
+            brgRepoMock.Object);
+
+        var query = new TrfGetNilaiTarifQuery(tarifId, "TT-01", "KLS-01");
+        var nilaiTarif = CreateSampleNilaiTarif(tarifId);
+        var tarif = CreateSampleTarif(tarifId, isChargeBarang: false);
+        var bomItems = new List<TarifBarangType>
+        {
+            new(tarifId, 1, "BRG-01", "Kasa Steril", "BOX", "Box", 2m)
+        };
+        var brg = BarangModel.Create(
+            "BRG-01",
+            "Kasa Steril",
+            true,
+            string.Empty,
+            GroupRekType.Default.ToReff(),
+            GroupRekDkType.Default,
+            PabrikType.Default.ToReff(),
+            new SatuanType("PCS", "Pcs"),
+            new SatuanType("BOX", "Box"),
+            10);
+
+        _nilaiTarifRepoMock.Setup(x => x.LoadEntity(query)).Returns(MayBe.From(nilaiTarif));
+        _komponenRepoMock.Setup(x => x.ListData(It.IsAny<IEnumerable<IKomponenKey>>())).Returns(new List<KomponenType>());
+        _tarifRepoMock.Setup(x => x.LoadEntity(It.Is<ITarifKey>(k => k.TarifId == tarifId))).Returns(MayBe.From(tarif));
+        _tarifBarangRepoMock.Setup(x => x.ListData(It.Is<ITarifKey>(k => k.TarifId == tarifId))).Returns(bomItems);
+        brgRepoMock.Setup(x => x.LoadEntity(It.Is<IBrgKey>(k => k.BrgId == "BRG-01"))).Returns(MayBe.From<IBrg>(brg));
+
+        // Act
+        var response = await sut.Handle(query, CancellationToken.None);
+
+        // Assert
+        var item = response.ListBarang.Should().ContainSingle().Subject;
+        item.SatuanId.Should().Be("BOX");
+        item.SatuanKecilId.Should().Be("PCS");
+        item.SatuanKecilName.Should().Be("Pcs");
+        item.Konversi.Should().Be(10m);
+    }
+
+    [Fact]
+    public async Task Handle_WhenBrgOrKonversiNotFound_FallsBackSafelyToItemSatuanAndKonversiOne()
+    {
+        // Arrange
+        const string tarifId = "TRF-01";
+        var brgRepoMock = new Mock<IBrgRepo>();
+        var sut = new NilaiTarifGetHandler(
+            _nilaiTarifRepoMock.Object,
+            _komponenRepoMock.Object,
+            _tarifRepoMock.Object,
+            _tarifBarangRepoMock.Object,
+            _brgPricingServiceMock.Object,
+            brgRepoMock.Object);
+
+        var query = new TrfGetNilaiTarifQuery(tarifId, "TT-01", "KLS-01");
+        var nilaiTarif = CreateSampleNilaiTarif(tarifId);
+        var tarif = CreateSampleTarif(tarifId, isChargeBarang: false);
+        var bomItems = new List<TarifBarangType>
+        {
+            new(tarifId, 1, "BRG-MISSING", "Barang Hilang", "PCS", "Pcs", 1m),
+            new(tarifId, 2, "BRG-NOCONV", "Barang Tanpa Konversi", "PACK", "Pack", 1m)
+        };
+        var brgNoConv = BarangModel.Create(
+            "BRG-NOCONV",
+            "Barang Tanpa Konversi",
+            true,
+            string.Empty,
+            GroupRekType.Default.ToReff(),
+            GroupRekDkType.Default,
+            PabrikType.Default.ToReff(),
+            new SatuanType("PCS", "Pcs"),
+            new SatuanType("BOX", "Box"),
+            10);
+
+        _nilaiTarifRepoMock.Setup(x => x.LoadEntity(query)).Returns(MayBe.From(nilaiTarif));
+        _komponenRepoMock.Setup(x => x.ListData(It.IsAny<IEnumerable<IKomponenKey>>())).Returns(new List<KomponenType>());
+        _tarifRepoMock.Setup(x => x.LoadEntity(It.Is<ITarifKey>(k => k.TarifId == tarifId))).Returns(MayBe.From(tarif));
+        _tarifBarangRepoMock.Setup(x => x.ListData(It.Is<ITarifKey>(k => k.TarifId == tarifId))).Returns(bomItems);
+        brgRepoMock.Setup(x => x.LoadEntity(It.Is<IBrgKey>(k => k.BrgId == "BRG-MISSING"))).Returns(MayBe<IBrg>.None);
+        brgRepoMock.Setup(x => x.LoadEntity(It.Is<IBrgKey>(k => k.BrgId == "BRG-NOCONV"))).Returns(MayBe.From<IBrg>(brgNoConv));
+
+        // Act
+        var response = await sut.Handle(query, CancellationToken.None);
+
+        // Assert
+        var list = response.ListBarang.ToList();
+        list.Should().HaveCount(2);
+
+        list[0].SatuanKecilId.Should().Be("PCS");
+        list[0].SatuanKecilName.Should().Be("Pcs");
+        list[0].Konversi.Should().Be(1m);
+
+        list[1].SatuanKecilId.Should().Be("PACK");
+        list[1].SatuanKecilName.Should().Be("Pack");
+        list[1].Konversi.Should().Be(1m);
     }
 }
