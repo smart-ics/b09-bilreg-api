@@ -10,6 +10,7 @@ public class GetKasirShiftActiveQueryTest
 {
     private readonly Mock<IKasirShiftRepo> _kasirShiftRepoMock;
     private readonly Mock<IKasirShiftTotalsDal> _trsKasirDalMock;
+    private readonly Mock<IKasirReceiptContextDal> _receiptContextDalMock;
     private readonly GetKasirShiftActiveHandler _sut;
     private readonly GetKasirShiftActiveValidator _validator;
 
@@ -19,10 +20,14 @@ public class GetKasirShiftActiveQueryTest
     {
         _kasirShiftRepoMock = new Mock<IKasirShiftRepo>();
         _trsKasirDalMock = new Mock<IKasirShiftTotalsDal>();
+        _receiptContextDalMock = new Mock<IKasirReceiptContextDal>();
+        _receiptContextDalMock.Setup(x => x.GetNamaLoket(It.IsAny<string>())).Returns("Loket Kasir 01");
+        _receiptContextDalMock.Setup(x => x.GetNamaShift(It.IsAny<string>())).Returns("Shift 1 - Pagi");
 
         _sut = new GetKasirShiftActiveHandler(
             _kasirShiftRepoMock.Object,
-            _trsKasirDalMock.Object);
+            _trsKasirDalMock.Object,
+            _receiptContextDalMock.Object);
         _validator = new GetKasirShiftActiveValidator();
     }
 
@@ -35,7 +40,8 @@ public class GetKasirShiftActiveQueryTest
             kasirId: "KASIR-01",
             loket: "Loket 01",
             saldoAwal: 200_000m,
-            openTime: OpenTime);
+            openTime: OpenTime,
+            kasirName: "Petugas Kasir 01");
 
         _kasirShiftRepoMock
             .Setup(x => x.GetActiveShift("KASIR-01"))
@@ -63,6 +69,9 @@ public class GetKasirShiftActiveQueryTest
         response.TotalKeluarBerjalan.Should().Be(50_000m);
         response.SaldoKasBerjalan.Should().Be(450_000m); // 200k + 300k - 50k
         response.StatusShift.Should().Be(KasirConst.StatusShiftBuka);
+        response.NamaKasir.Should().Be("Petugas Kasir 01");
+        response.NamaLoket.Should().Be("Loket Kasir 01");
+        response.NamaShift.Should().Be("Shift 1 - Pagi");
     }
 
     [Theory]

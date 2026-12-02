@@ -91,6 +91,7 @@
     <Folder Include="IgdContext\TindakanIgdFeature\" />
     <Folder Include="IgdContext\" />
     <Folder Include="Shared\AuditLogFeature\" />
+    <Folder Include="Shared\ShiftFeature\" />
     <Folder Include="LabContext\LabOwareFeature\" />
     <Folder Include="LabContext\LabResultFeature\" />
     <Folder Include="ApotekContext\" />
@@ -429,11 +430,15 @@
     <Build Include="RadContext\RadOrderFeature\BILRG_RadTarifModality.sql" />
     <Build Include="PaymentContext\KasirFeature\BILRG_KasirShift.sql" />
     <Build Include="PaymentContext\KasirFeature\BILRG_LoketKasir.sql" />
+    <Build Include="Shared\ShiftFeature\BILRG_Shift.sql" />
     <Build Include="PaymentContext\KasirFeature\BILRG_TrsKasir.sql" />
     <Build Include="PaymentContext\KasirFeature\BILRG_TrsKasirItem.sql" />
     <Build Include="PaymentContext\KasirFeature\BILRG_TrsKasirPayment.sql" />
+    <None Include="PaymentContext\KasirFeature\BILRG_KasirShift_Alter.sql" />
+    <None Include="PaymentContext\KasirFeature\BILRG_TrsKasir_Alter.sql" />
     <None Include="PaymentContext\KasirFeature\BILRG_TrsKasirPayment_Alter.sql" />
     <None Include="PaymentContext\KasirFeature\BILRG_LoketKasir.dataseed.sql" />
+    <None Include="Shared\ShiftFeature\BILRG_Shift.dataseed.sql" />
     <None Include="LabContext\LabTestDefinitionFeature\BILRG_LabTestDefinition_Classification_Alter.sql" />
     <None Include="LabContext\LabMasterFeature\Data\BILRG_LabDiscipline_Seed.sql" />
     <None Include="LabContext\LabOrderFeature\BILRG_LabOrder_M12_ExternalSupport_Alter.sql" />

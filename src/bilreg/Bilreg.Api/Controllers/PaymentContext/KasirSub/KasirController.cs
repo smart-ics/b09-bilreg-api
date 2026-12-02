@@ -83,6 +83,14 @@ public class KasirController : Controller
                 cmd = cmd with { KasirId = user };
             }
         }
+        if (string.IsNullOrWhiteSpace(cmd.KasirName))
+        {
+            var userName = GetCurrentUserName();
+            if (!string.IsNullOrWhiteSpace(userName))
+            {
+                cmd = cmd with { KasirName = userName };
+            }
+        }
         var result = await _mediator.Send(cmd);
         return Ok(new JSendOk(result));
     }
@@ -99,6 +107,14 @@ public class KasirController : Controller
             if (!string.IsNullOrWhiteSpace(user))
             {
                 cmd = cmd with { KasirId = user };
+            }
+        }
+        if (string.IsNullOrWhiteSpace(cmd.KasirName))
+        {
+            var userName = GetCurrentUserName();
+            if (!string.IsNullOrWhiteSpace(userName))
+            {
+                cmd = cmd with { KasirName = userName };
             }
         }
         var result = await _mediator.Send(cmd);
@@ -156,6 +172,14 @@ public class KasirController : Controller
                 cmd = cmd with { KasirId = user };
             }
         }
+        if (string.IsNullOrWhiteSpace(cmd.KasirName))
+        {
+            var userName = GetCurrentUserName();
+            if (!string.IsNullOrWhiteSpace(userName))
+            {
+                cmd = cmd with { KasirName = userName };
+            }
+        }
         var result = await _mediator.Send(cmd);
         return Ok(new JSendOk(result));
     }
@@ -172,6 +196,14 @@ public class KasirController : Controller
             if (!string.IsNullOrWhiteSpace(user))
             {
                 cmd = cmd with { KasirId = user };
+            }
+        }
+        if (string.IsNullOrWhiteSpace(cmd.KasirName))
+        {
+            var userName = GetCurrentUserName();
+            if (!string.IsNullOrWhiteSpace(userName))
+            {
+                cmd = cmd with { KasirName = userName };
             }
         }
         var result = await _mediator.Send(cmd);
@@ -218,6 +250,15 @@ public class KasirController : Controller
         return User?.FindFirst(ClaimTypes.NameIdentifier)?.Value
             ?? User?.FindFirst("sub")?.Value
             ?? User?.FindFirst(ClaimTypes.Name)?.Value
+            ?? User?.Identity?.Name
+            ?? string.Empty;
+    }
+
+    private string GetCurrentUserName()
+    {
+        return User?.FindFirst("userName")?.Value
+            ?? User?.FindFirst(ClaimTypes.Name)?.Value
+            ?? User?.FindFirst("name")?.Value
             ?? User?.Identity?.Name
             ?? string.Empty;
     }

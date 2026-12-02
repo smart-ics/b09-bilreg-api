@@ -21,12 +21,12 @@ public class KasirShiftDal : IKasirShiftDal
     {
         const string sql = """
             INSERT INTO BILRG_KasirShift (
-                ShiftId, TglShift, KodeShift, KasirId, Loket, TglJamBuka,
+                ShiftId, TglShift, KodeShift, KasirId, KasirName, Loket, TglJamBuka,
                 SaldoAwal, TglJamTutup, SaldoAkhirFisik, TotalTerimaSistem,
                 TotalKeluarSistem, StatusShift,
                 crttgl, crtjam, crtusr, updtgl, updjam, updusr
             ) VALUES (
-                @ShiftId, @TglShift, @KodeShift, @KasirId, @Loket, @TglJamBuka,
+                @ShiftId, @TglShift, @KodeShift, @KasirId, @KasirName, @Loket, @TglJamBuka,
                 @SaldoAwal, @TglJamTutup, @SaldoAkhirFisik, @TotalTerimaSistem,
                 @TotalKeluarSistem, @StatusShift,
                 @crttgl, @crtjam, @crtusr, @updtgl, @updjam, @updusr
@@ -38,6 +38,7 @@ public class KasirShiftDal : IKasirShiftDal
         dp.AddParam("@TglShift", dto.TglShift, SqlDbType.VarChar);
         dp.AddParam("@KodeShift", dto.KodeShift, SqlDbType.VarChar);
         dp.AddParam("@KasirId", dto.KasirId, SqlDbType.VarChar);
+        dp.AddParam("@KasirName", dto.KasirName ?? string.Empty, SqlDbType.VarChar);
         dp.AddParam("@Loket", dto.Loket ?? string.Empty, SqlDbType.VarChar);
         dp.AddParam("@TglJamBuka", dto.TglJamBuka, SqlDbType.VarChar);
         dp.AddParam("@SaldoAwal", dto.SaldoAwal, SqlDbType.Decimal);
@@ -64,6 +65,7 @@ public class KasirShiftDal : IKasirShiftDal
             SET TglShift = @TglShift,
                 KodeShift = @KodeShift,
                 KasirId = @KasirId,
+                KasirName = @KasirName,
                 Loket = @Loket,
                 TglJamBuka = @TglJamBuka,
                 SaldoAwal = @SaldoAwal,
@@ -83,6 +85,7 @@ public class KasirShiftDal : IKasirShiftDal
         dp.AddParam("@TglShift", dto.TglShift, SqlDbType.VarChar);
         dp.AddParam("@KodeShift", dto.KodeShift, SqlDbType.VarChar);
         dp.AddParam("@KasirId", dto.KasirId, SqlDbType.VarChar);
+        dp.AddParam("@KasirName", dto.KasirName ?? string.Empty, SqlDbType.VarChar);
         dp.AddParam("@Loket", dto.Loket ?? string.Empty, SqlDbType.VarChar);
         dp.AddParam("@TglJamBuka", dto.TglJamBuka, SqlDbType.VarChar);
         dp.AddParam("@SaldoAwal", dto.SaldoAwal, SqlDbType.Decimal);
@@ -106,7 +109,7 @@ public class KasirShiftDal : IKasirShiftDal
                 ShiftId, TglShift, KodeShift, KasirId, Loket, TglJamBuka,
                 SaldoAwal, TglJamTutup, SaldoAkhirFisik, TotalTerimaSistem,
                 TotalKeluarSistem, StatusShift,
-                crttgl, crtjam, crtusr, updtgl, updjam, updusr
+                crttgl, crtjam, crtusr, updtgl, updjam, updusr, KasirName
             FROM BILRG_KasirShift
             WHERE ShiftId = @ShiftId
             """;
@@ -125,7 +128,7 @@ public class KasirShiftDal : IKasirShiftDal
                 ShiftId, TglShift, KodeShift, KasirId, Loket, TglJamBuka,
                 SaldoAwal, TglJamTutup, SaldoAkhirFisik, TotalTerimaSistem,
                 TotalKeluarSistem, StatusShift,
-                crttgl, crtjam, crtusr, updtgl, updjam, updusr
+                crttgl, crtjam, crtusr, updtgl, updjam, updusr, KasirName
             FROM BILRG_KasirShift
             WHERE KasirId = @KasirId AND StatusShift = 'BUKA'
             ORDER BY TglJamBuka DESC
@@ -145,7 +148,7 @@ public class KasirShiftDal : IKasirShiftDal
                 ShiftId, TglShift, KodeShift, KasirId, Loket, TglJamBuka,
                 SaldoAwal, TglJamTutup, SaldoAkhirFisik, TotalTerimaSistem,
                 TotalKeluarSistem, StatusShift,
-                crttgl, crtjam, crtusr, updtgl, updjam, updusr
+                crttgl, crtjam, crtusr, updtgl, updjam, updusr, KasirName
             FROM BILRG_KasirShift
             WHERE TglShift = @TglShift
             ORDER BY TglJamBuka ASC

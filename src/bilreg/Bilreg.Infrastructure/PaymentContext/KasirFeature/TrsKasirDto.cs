@@ -28,7 +28,8 @@ public record TrsKasirDto(
     string crtusr,
     string updtgl,
     string updjam,
-    string updusr)
+    string updusr,
+    string KasirName = "")
 {
     public static TrsKasirDto FromModel(TrsKasirModel model)
     {
@@ -56,7 +57,8 @@ public record TrsKasirDto(
             crtusr: model.Audit.Created.UserId,
             updtgl: model.Audit.Modified.Timestamp.ToString(DateFormatEnum.YMD),
             updjam: model.Audit.Modified.Timestamp.ToString(DateFormatEnum.HMS),
-            updusr: model.Audit.Modified.UserId);
+            updusr: model.Audit.Modified.UserId,
+            KasirName: model.KasirName);
     }
 
     public TrsKasirModel ToModel(IEnumerable<TrsKasirPaymentType> payments)
@@ -100,6 +102,7 @@ public record TrsKasirDto(
             tglVoid: tglVoid,
             jamVoid: jamVoid,
             petugasVoid: petugasVoid,
-            alasanVoid: AlasanVoid ?? string.Empty);
+            alasanVoid: AlasanVoid ?? string.Empty,
+            kasirName: KasirName ?? string.Empty);
     }
 }

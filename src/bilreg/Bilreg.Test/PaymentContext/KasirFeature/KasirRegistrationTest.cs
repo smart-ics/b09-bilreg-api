@@ -1,7 +1,9 @@
 using Bilreg.Api.Configurations;
 using Bilreg.Application.PaymentContext.KasirFeature;
+using Bilreg.Application.Shared.ShiftFeature;
 using Bilreg.Domain.PaymentContext.KasirFeature;
 using Bilreg.Infrastructure.PaymentContext.KasirFeature;
+using Bilreg.Infrastructure.Shared.ShiftFeature;
 using FluentAssertions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -60,6 +62,10 @@ public class KasirRegistrationTest
         loketKasirDal.Should().NotBeNull();
         loketKasirDal.Should().BeOfType<LoketKasirDal>();
 
+        var shiftDal = sp.GetService<IShiftDal>();
+        shiftDal.Should().NotBeNull();
+        shiftDal.Should().BeOfType<ShiftDal>();
+
         var trsJenisPaymentDal = sp.GetService<ITrsJenisPaymentDal>();
         trsJenisPaymentDal.Should().NotBeNull();
         trsJenisPaymentDal.Should().BeOfType<TrsJenisPaymentDal>();
@@ -72,8 +78,8 @@ public class KasirRegistrationTest
         legacyDal.Should().NotBeNull();
         legacyDal.Should().BeOfType<TrsKasirLegacyDal>();
 
-        var supervisorAuthDal = sp.GetService<IKasirSupervisorAuthDal>();
-        supervisorAuthDal.Should().NotBeNull();
-        supervisorAuthDal.Should().BeOfType<KasirSupervisorAuthDal>();
+        var receiptContextDal = sp.GetService<IKasirReceiptContextDal>();
+        receiptContextDal.Should().NotBeNull();
+        receiptContextDal.Should().BeOfType<KasirReceiptContextDal>();
     }
 }

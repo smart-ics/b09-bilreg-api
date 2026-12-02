@@ -17,7 +17,8 @@ public record CreateKeluarKasCommand(
     string OrderRef,
     string Keterangan,
     decimal TotalNilai,
-    IEnumerable<PaymentItemInput> Payments) : IRequest<CreateKeluarKasResponse>;
+    IEnumerable<PaymentItemInput> Payments,
+    string KasirName = "") : IRequest<CreateKeluarKasResponse>;
 
 public record CreateKeluarKasResponse(
     string TrsKasirId,
@@ -34,7 +35,13 @@ public record CreateKeluarKasResponse(
     string Keterangan,
     decimal TotalNilai,
     string StatusTrs,
-    IEnumerable<PaymentItemResponse> Payments);
+    IEnumerable<PaymentItemResponse> Payments,
+    string KodeShift = "",
+    string NamaShift = "",
+    string Loket = "",
+    string NamaLoket = "",
+    string NamaKasir = "",
+    string PenjaminName = "");
 
 public class CreateKeluarKasHandler : IRequestHandler<CreateKeluarKasCommand, CreateKeluarKasResponse>
 {
@@ -44,6 +51,7 @@ public class CreateKeluarKasHandler : IRequestHandler<CreateKeluarKasCommand, Cr
     private readonly ITglJamProvider _tglJamProvider;
     private readonly ILoketKasirDal _loketKasirDal;
     private readonly ITrsKasirLegacyDal _trsKasirLegacyDal;
+    private readonly IKasirReceiptContextDal _receiptContextDal;
 
     public CreateKeluarKasHandler(
         IKasirShiftRepo kasirShiftRepo,
@@ -51,7 +59,8 @@ public class CreateKeluarKasHandler : IRequestHandler<CreateKeluarKasCommand, Cr
         IKasirStatusSyncDal statusSyncDal,
         ITglJamProvider tglJamProvider,
         ILoketKasirDal loketKasirDal,
-        ITrsKasirLegacyDal trsKasirLegacyDal)
+        ITrsKasirLegacyDal trsKasirLegacyDal,
+        IKasirReceiptContextDal receiptContextDal)
     {
         _kasirShiftRepo = kasirShiftRepo;
         _trsKasirRepo = trsKasirRepo;
@@ -59,6 +68,7 @@ public class CreateKeluarKasHandler : IRequestHandler<CreateKeluarKasCommand, Cr
         _tglJamProvider = tglJamProvider;
         _loketKasirDal = loketKasirDal;
         _trsKasirLegacyDal = trsKasirLegacyDal;
+        _receiptContextDal = receiptContextDal;
     }
 
     public Task<CreateKeluarKasResponse> Handle(CreateKeluarKasCommand request, CancellationToken cancellationToken)
@@ -110,6 +120,10 @@ public class CreateKeluarKasHandler : IRequestHandler<CreateKeluarKasCommand, Cr
                 coaId: coaId);
         });
 
+        var resolvedKasirName = !string.IsNullOrWhiteSpace(request.KasirName)
+            ? request.KasirName.Trim()
+            : shift.KasirName;
+
         var model = TrsKasirModel.CreateKeluarKas(
             shiftId: request.ShiftId,
             kasirId: request.KasirId,
@@ -120,7 +134,8 @@ public class CreateKeluarKasHandler : IRequestHandler<CreateKeluarKasCommand, Cr
             keterangan: request.Keterangan ?? string.Empty,
             totalNilai: request.TotalNilai,
             payments: domainPayments,
-            trsTime: _tglJamProvider.Now);
+            trsTime: _tglJamProvider.Now,
+            kasirName: resolvedKasirName);
 
         // Siapkan legacy header & details
         var sumKas = model.Payments.Where(p => p.MetodeBayar == KasirConst.MetodeBayarTunai).Sum(p => p.NilaiNetto);
@@ -206,6 +221,13 @@ public class CreateKeluarKasHandler : IRequestHandler<CreateKeluarKasCommand, Cr
             NamaMetodeBayar: p.NamaMetodeBayar,
             CoaId: p.CoaId));
 
+        var namaKasir = !string.IsNullOrWhiteSpace(model.KasirName) ? model.KasirName : model.KasirId;
+        var namaLoket = !string.IsNullOrWhiteSpace(loket?.NamaLoket)
+            ? loket.NamaLoket
+            : _receiptContextDal.GetNamaLoket(shift.Loket);
+        var namaShift = _receiptContextDal.GetNamaShift(shift.KodeShift);
+        var penjaminName = _receiptContextDal.GetPenjaminName(model.RegId);
+
         var response = new CreateKeluarKasResponse(
             TrsKasirId: model.TrsKasirId,
             TglTrs: model.TglTrs,
@@ -221,7 +243,13 @@ public class CreateKeluarKasHandler : IRequestHandler<CreateKeluarKasCommand, Cr
             Keterangan: model.Keterangan,
             TotalNilai: model.TotalNilai,
             StatusTrs: model.StatusTrs,
-            Payments: paymentResponses);
+            Payments: paymentResponses,
+            KodeShift: shift.KodeShift,
+            NamaShift: namaShift,
+            Loket: shift.Loket,
+            NamaLoket: namaLoket,
+            NamaKasir: namaKasir,
+            PenjaminName: penjaminName);
 
         return Task.FromResult(response);
     }
