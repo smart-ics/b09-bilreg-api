@@ -35,12 +35,14 @@ public class KasirShiftModel : IKasirShiftKey
         string tglVoid = "3000-01-01",
         string jamVoid = "00:00:00",
         string petugasVoid = "",
-        string alasanVoid = "")
+        string alasanVoid = "",
+        string kasirName = "")
     {
         ShiftId = shiftId?.Trim() ?? string.Empty;
         TglShift = tglShift?.Trim() ?? string.Empty;
         KodeShift = kodeShift?.Trim() ?? string.Empty;
         KasirId = kasirId?.Trim() ?? string.Empty;
+        KasirName = kasirName?.Trim() ?? string.Empty;
         Loket = loket?.Trim() ?? string.Empty;
         TglJamBuka = tglJamBuka?.Trim() ?? string.Empty;
         SaldoAwal = saldoAwal;
@@ -67,6 +69,7 @@ public class KasirShiftModel : IKasirShiftKey
     public string TglShift { get; private set; }
     public string KodeShift { get; private set; }
     public string KasirId { get; private set; }
+    public string KasirName { get; private set; }
     public string Loket { get; private set; }
     public string TglJamBuka { get; private set; }
     public decimal SaldoAwal { get; private set; }
@@ -96,7 +99,8 @@ public class KasirShiftModel : IKasirShiftKey
         string kasirId,
         string loket,
         decimal saldoAwal,
-        DateTime openTime)
+        DateTime openTime,
+        string kasirName = "")
     {
         if (string.IsNullOrWhiteSpace(kodeShift))
             throw new BusinessValidationException("Kode shift wajib diisi");
@@ -125,7 +129,8 @@ public class KasirShiftModel : IKasirShiftKey
             totalTerimaSistem: 0,
             totalKeluarSistem: 0,
             statusShift: KasirConst.StatusShiftBuka,
-            audit: audit);
+            audit: audit,
+            kasirName: kasirName);
     }
 
     public void CloseShift(

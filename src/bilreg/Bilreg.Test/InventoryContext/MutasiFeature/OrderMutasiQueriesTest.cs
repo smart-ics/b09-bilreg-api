@@ -314,6 +314,35 @@ public class OrderMutasiQueriesTest
         var act = async () => await sut.Handle(query, CancellationToken.None);
         await act.Should().ThrowAsync<ArgumentException>();
     }
+
+    [Fact]
+    public async Task OrderMutasiApprovedListHandler_WithLayananTujuanId_CallsFilteredRepoMethod()
+    {
+        // Arrange
+        var header = new OrderMutasiHeaderView(
+            "ORD-APP-03",
+            new DateTime(2026, 10, 27, 10, 0, 0),
+            OrderMutasiStateEnum.PartiallyFulfilled,
+            new LayananReff("L01", "Poli Gigi"),
+            new LayananReff("L03", "Farmasi Pusat"),
+            OrderMutasiPriorityEnum.Cito,
+            "Backorder aktif");
+
+        _orderMutasiRepoMock.Setup(x => x.ListApprovedState(It.IsAny<Periode>(), "L03"))
+            .Returns([header]);
+
+        var sut = new OrderMutasiApprovedListHandler(_orderMutasiRepoMock.Object);
+        var query = new OrderMutasiApprovedListQuery("2026-10-01", "2026-10-31", "L03");
+
+        // Act
+        var result = (await sut.Handle(query, CancellationToken.None)).ToList();
+
+        // Assert
+        result.Should().HaveCount(1);
+        result[0].OrderMutasiId.Should().Be("ORD-APP-03");
+        result[0].State.Should().Be(nameof(OrderMutasiStateEnum.PartiallyFulfilled));
+        _orderMutasiRepoMock.Verify(x => x.ListApprovedState(It.IsAny<Periode>(), "L03"), Times.Once);
+    }
     #endregion
 
     #region OrderMutasiListByLayananQuery Tests

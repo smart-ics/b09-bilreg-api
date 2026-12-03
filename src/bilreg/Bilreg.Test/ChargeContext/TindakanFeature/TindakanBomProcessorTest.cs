@@ -21,6 +21,7 @@ using Bilreg.Domain.InventoryContext.StockLedgerFeature;
 using Bilreg.Domain.PasienContext.PasienFeature;
 using Bilreg.Domain.PaymentContext.RekapCetakFeature;
 using Bilreg.Domain.SalesContext.PenjualanFeature;
+using Bilreg.Domain.Shared;
 using Bilreg.Domain.Shared.Helpers.CommonValueObjects;
 using FluentAssertions;
 using MediatR;
@@ -37,7 +38,6 @@ public class TindakanBomProcessorTest
     private readonly Mock<IBrgRepo> _brgRepoMock = new();
     private readonly Mock<IPakaiBrgInternalService> _pakaiBrgInternalServiceMock = new();
     private readonly Mock<ITindakanBarangRepo> _tindakanBarangRepoMock = new();
-    private readonly Mock<ITindakanStokPendingRepo> _tindakanStokPendingRepoMock = new();
     private readonly Mock<IBrgPricingService> _brgPricingServiceMock = new();
     private readonly Mock<ILegacyStockReadPort> _legacyStockReadPortMock = new();
 
@@ -57,7 +57,6 @@ public class TindakanBomProcessorTest
             _brgRepoMock.Object,
             _pakaiBrgInternalServiceMock.Object,
             _tindakanBarangRepoMock.Object,
-            _tindakanStokPendingRepoMock.Object,
             _brgPricingServiceMock.Object,
             _legacyStockReadPortMock.Object);
     }
@@ -184,7 +183,6 @@ public class TindakanBomProcessorTest
         result.PakaiBrgId.Should().BeEmpty();
         result.IsChargeBarang.Should().BeFalse();
         _tindakanBarangRepoMock.Verify(x => x.Insert(It.IsAny<IEnumerable<TindakanBarangType>>(), It.IsAny<string>()), Times.Never);
-        _tindakanStokPendingRepoMock.Verify(x => x.Insert(It.IsAny<IEnumerable<TindakanStokPendingType>>(), It.IsAny<string>()), Times.Never);
     }
 
     [Fact]
@@ -322,7 +320,7 @@ public class TindakanBomProcessorTest
     }
 
     [Fact]
-    public async Task Process_WhenLegacyStockReadThrows_RoutesToPendingWithoutThrowing()
+    public async Task Process_WhenLegacyStockReadThrows_PropagatesExceptionWithoutCuttingOrSaving()
     {
         var tindakan = CreateSampleTindakan();
         var reg = CreateSampleReg();
@@ -342,16 +340,17 @@ public class TindakanBomProcessorTest
             .Setup(x => x.ListBalancesAtLocation("BRG01", "LYN01"))
             .Throws(new InvalidOperationException("Legacy tb_stok anomaly"));
 
-        var result = await _sut.Process(tindakan, reg, "USER1");
+        var act = () => _sut.Process(tindakan, reg, "USER1");
 
-        result.PakaiBrgId.Should().BeEmpty();
-        result.Items.Should().HaveCount(1);
-        result.Items[0].QtyImmediateCut.Should().Be(0m);
-        result.Items[0].QtyPending.Should().Be(2m);
+        await act.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("*Legacy tb_stok anomaly*");
 
-        _tindakanStokPendingRepoMock.Verify(
-            x => x.Insert(It.Is<IEnumerable<TindakanStokPendingType>>(l => l.Single().QtyPending == 2m), "USER1"),
-            Times.Once);
+        _pakaiBrgInternalServiceMock.Verify(
+            x => x.CreateFromTindakan(It.IsAny<PakaiBrgCreateFromTindakanCommand>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+        _tindakanBarangRepoMock.Verify(
+            x => x.Insert(It.IsAny<IEnumerable<TindakanBarangType>>(), It.IsAny<string>()),
+            Times.Never);
     }
 
     [Fact]
@@ -395,19 +394,16 @@ public class TindakanBomProcessorTest
             c.ListItem.First().BrgId == "BRG01" &&
             c.ListItem.First().Qty == 2m), It.IsAny<CancellationToken>()), Times.Once);
 
-        // BILRG_TindakanBarang always saved
+        // BILRG_TindakanBarang always saved with QtyKecilPending = 0
         _tindakanBarangRepoMock.Verify(x => x.Insert(It.Is<IEnumerable<TindakanBarangType>>(list =>
             list.Count() == 1 &&
             list.First().QtyKecilDeducted == 2m &&
             list.First().QtyKecilPending == 0m &&
             list.First().PakaiBrgId == "PK0099"), "USER1"), Times.Once);
-
-        // BILRG_TindakanStokPending NOT saved when qtyPending == 0
-        _tindakanStokPendingRepoMock.Verify(x => x.Insert(It.IsAny<IEnumerable<TindakanStokPendingType>>(), It.IsAny<string>()), Times.Never);
     }
 
     [Fact]
-    public async Task Process_WhenSaldoKurang_PartialCut_RemainingPending()
+    public async Task Process_WhenSaldoKurang_ThrowsBusinessValidationExceptionWithDetails()
     {
         var tindakan = CreateSampleTindakan(qty: 1);
         var reg = CreateSampleReg();
@@ -425,40 +421,23 @@ public class TindakanBomProcessorTest
 
         _legacyStockReadPortMock
             .Setup(x => x.ListBalancesAtLocation("BRG01", "LYN01"))
-            .Returns([CreateStockLokasi("BRG01", "LYN01", 2m)]); // Only 2 available
+            .Returns([CreateStockLokasi("BRG01", "LYN01", 2m)]);
 
-        _pakaiBrgInternalServiceMock
-            .Setup(x => x.CreateFromTindakan(It.IsAny<PakaiBrgCreateFromTindakanCommand>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new PakaiBrgCreateFromTindakanResult("PK0077", DateTime.Now, 20000m, 1, []));
+        var act = () => _sut.Process(tindakan, reg, "USER1");
 
-        var result = await _sut.Process(tindakan, reg, "USER1");
+        await act.Should().ThrowAsync<BusinessValidationException>()
+            .WithMessage("*Poli Bedah*LYN01*Spuit 3cc*sisa stok 2 PCS*kebutuhan 5 PCS*");
 
-        result.PakaiBrgId.Should().Be("PK0077");
-        result.Items.Should().HaveCount(1);
-        result.Items[0].QtyImmediateCut.Should().Be(2m);
-        result.Items[0].QtyPending.Should().Be(3m); // 5 - 2
-        result.Items[0].PakaiBrgId.Should().Be("PK0077");
-
-        // tb_trs_pakai cut only 2m
-        _pakaiBrgInternalServiceMock.Verify(x => x.CreateFromTindakan(It.Is<PakaiBrgCreateFromTindakanCommand>(c =>
-            c.ListItem.First().Qty == 2m), It.IsAny<CancellationToken>()), Times.Once);
-
-        // BILRG_TindakanBarang recorded snapshot
-        _tindakanBarangRepoMock.Verify(x => x.Insert(It.Is<IEnumerable<TindakanBarangType>>(list =>
-            list.First().QtyKecilDeducted == 2m &&
-            list.First().QtyKecilPending == 3m &&
-            list.First().PakaiBrgId == "PK0077"), "USER1"), Times.Once);
-
-        // BILRG_TindakanStokPending recorded pending of 3m
-        _tindakanStokPendingRepoMock.Verify(x => x.Insert(It.Is<IEnumerable<TindakanStokPendingType>>(list =>
-            list.Count() == 1 &&
-            list.First().QtyPending == 3m &&
-            list.First().StatusPotStok == false &&
-            list.First().PakaiBrgId == string.Empty), "USER1"), Times.Once);
+        _pakaiBrgInternalServiceMock.Verify(
+            x => x.CreateFromTindakan(It.IsAny<PakaiBrgCreateFromTindakanCommand>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+        _tindakanBarangRepoMock.Verify(
+            x => x.Insert(It.IsAny<IEnumerable<TindakanBarangType>>(), It.IsAny<string>()),
+            Times.Never);
     }
 
     [Fact]
-    public async Task Process_WhenSaldoNol_AllPending_NoPakaiBrgIssued()
+    public async Task Process_WhenSaldoNol_ThrowsBusinessValidationExceptionWithDetails()
     {
         var tindakan = CreateSampleTindakan(qty: 1);
         var reg = CreateSampleReg();
@@ -476,34 +455,58 @@ public class TindakanBomProcessorTest
 
         _legacyStockReadPortMock
             .Setup(x => x.ListBalancesAtLocation("BRG01", "LYN01"))
-            .Returns([]); // Saldo 0
+            .Returns([]);
 
-        var result = await _sut.Process(tindakan, reg, "USER1");
+        var act = () => _sut.Process(tindakan, reg, "USER1");
 
-        result.PakaiBrgId.Should().BeEmpty();
-        result.Items.Should().HaveCount(1);
-        result.Items[0].QtyImmediateCut.Should().Be(0m);
-        result.Items[0].QtyPending.Should().Be(3m);
-        result.Items[0].PakaiBrgId.Should().BeEmpty();
+        await act.Should().ThrowAsync<BusinessValidationException>()
+            .WithMessage("*Spuit 3cc*sisa stok 0 PCS*kebutuhan 3 PCS*");
 
-        // tb_trs_pakai NOT issued
-        _pakaiBrgInternalServiceMock.Verify(x => x.CreateFromTindakan(
-            It.IsAny<PakaiBrgCreateFromTindakanCommand>(), It.IsAny<CancellationToken>()), Times.Never);
-
-        // BILRG_TindakanBarang recorded snapshot
-        _tindakanBarangRepoMock.Verify(x => x.Insert(It.Is<IEnumerable<TindakanBarangType>>(list =>
-            list.First().QtyKecilDeducted == 0m &&
-            list.First().QtyKecilPending == 3m &&
-            list.First().PakaiBrgId == string.Empty), "USER1"), Times.Once);
-
-        // BILRG_TindakanStokPending recorded pending of 3m
-        _tindakanStokPendingRepoMock.Verify(x => x.Insert(It.Is<IEnumerable<TindakanStokPendingType>>(list =>
-            list.Count() == 1 &&
-            list.First().QtyPending == 3m), "USER1"), Times.Once);
+        _pakaiBrgInternalServiceMock.Verify(
+            x => x.CreateFromTindakan(It.IsAny<PakaiBrgCreateFromTindakanCommand>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+        _tindakanBarangRepoMock.Verify(
+            x => x.Insert(It.IsAny<IEnumerable<TindakanBarangType>>(), It.IsAny<string>()),
+            Times.Never);
     }
 
     [Fact]
-    public async Task Process_WhenPecahan_DecimalLessThanOne_AllPending_NoPakaiBrgIssued()
+    public async Task Process_WhenDuplicateBrgIdInBom_AggregatesCaseInsensitivelyAndThrowsIfExceedsStock()
+    {
+        var tindakan = CreateSampleTindakan(qty: 1);
+        var reg = CreateSampleReg();
+
+        _tarifRepoMock
+            .Setup(x => x.LoadEntity(It.IsAny<ITarifKey>()))
+            .Returns(MayBe.From(TarifType.Default with { TarifId = "TRF01" }));
+
+        _tarifBarangRepoMock
+            .Setup(x => x.ListData(It.IsAny<ITarifKey>()))
+            .Returns([
+                new TarifBarangType("TRF01", 1, "brg01", "Spuit 3cc", "PCS", "Pcs", 3m),
+                new TarifBarangType("TRF01", 2, "BRG01", "Spuit 3cc", "PCS", "Pcs", 4m)
+            ]);
+
+        var brgMock = CreateMockBrg("BRG01", "Spuit 3cc", "PCS");
+        _brgRepoMock.Setup(x => x.LoadEntity(It.Is<IBrgKey>(k => k.BrgId.Equals("BRG01", StringComparison.OrdinalIgnoreCase))))
+            .Returns(MayBe.From(brgMock.Object));
+
+        _legacyStockReadPortMock
+            .Setup(x => x.ListBalancesAtLocation(It.Is<string>(id => id.Equals("BRG01", StringComparison.OrdinalIgnoreCase)), "LYN01"))
+            .Returns([CreateStockLokasi("BRG01", "LYN01", 5m)]); // Enough for 3 or 4 individually, NOT enough for 7 total
+
+        var act = () => _sut.Process(tindakan, reg, "USER1");
+
+        await act.Should().ThrowAsync<BusinessValidationException>()
+            .WithMessage("*Spuit 3cc*sisa stok 5 PCS*kebutuhan 7 PCS*");
+
+        _pakaiBrgInternalServiceMock.Verify(
+            x => x.CreateFromTindakan(It.IsAny<PakaiBrgCreateFromTindakanCommand>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    [Fact]
+    public async Task Process_WhenPecahan_DecimalLessThanOne_DeductsFullQtyRequested_NoPending()
     {
         var tindakan = CreateSampleTindakan(qty: 1);
         var reg = CreateSampleReg();
@@ -521,33 +524,30 @@ public class TindakanBomProcessorTest
 
         _legacyStockReadPortMock
             .Setup(x => x.ListBalancesAtLocation("BRG01", "LYN01"))
-            .Returns([CreateStockLokasi("BRG01", "LYN01", 10m)]); // 10 available, but floor(0.5) == 0
+            .Returns([CreateStockLokasi("BRG01", "LYN01", 10m)]);
+
+        _pakaiBrgInternalServiceMock
+            .Setup(x => x.CreateFromTindakan(It.IsAny<PakaiBrgCreateFromTindakanCommand>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new PakaiBrgCreateFromTindakanResult("PK0050", DateTime.Now, 10000m, 1, []));
 
         var result = await _sut.Process(tindakan, reg, "USER1");
 
-        result.PakaiBrgId.Should().BeEmpty();
+        result.PakaiBrgId.Should().Be("PK0050");
         result.Items.Should().HaveCount(1);
-        result.Items[0].QtyImmediateCut.Should().Be(0m);
-        result.Items[0].QtyPending.Should().Be(0.5m);
-        result.Items[0].PakaiBrgId.Should().BeEmpty();
+        result.Items[0].QtyImmediateCut.Should().Be(0.5m);
+        result.Items[0].QtyPending.Should().Be(0m);
+        result.Items[0].PakaiBrgId.Should().Be("PK0050");
 
-        // tb_trs_pakai NOT issued
-        _pakaiBrgInternalServiceMock.Verify(x => x.CreateFromTindakan(
-            It.IsAny<PakaiBrgCreateFromTindakanCommand>(), It.IsAny<CancellationToken>()), Times.Never);
+        _pakaiBrgInternalServiceMock.Verify(x => x.CreateFromTindakan(It.Is<PakaiBrgCreateFromTindakanCommand>(c =>
+            c.ListItem.First().Qty == 0.5m), It.IsAny<CancellationToken>()), Times.Once);
 
-        // BILRG_TindakanBarang recorded snapshot
         _tindakanBarangRepoMock.Verify(x => x.Insert(It.Is<IEnumerable<TindakanBarangType>>(list =>
-            list.First().QtyKecilDeducted == 0m &&
-            list.First().QtyKecilPending == 0.5m), "USER1"), Times.Once);
-
-        // BILRG_TindakanStokPending recorded pending of 0.5m
-        _tindakanStokPendingRepoMock.Verify(x => x.Insert(It.Is<IEnumerable<TindakanStokPendingType>>(list =>
-            list.Count() == 1 &&
-            list.First().QtyPending == 0.5m), "USER1"), Times.Once);
+            list.First().QtyKecilDeducted == 0.5m &&
+            list.First().QtyKecilPending == 0m), "USER1"), Times.Once);
     }
 
     [Fact]
-    public async Task Process_WhenPecahan_DecimalGreaterThanOne_WholeCut_FractionPending()
+    public async Task Process_WhenPecahan_DecimalGreaterThanOne_DeductsFullQtyRequested_NoPending()
     {
         var tindakan = CreateSampleTindakan(qty: 1);
         var reg = CreateSampleReg();
@@ -575,17 +575,12 @@ public class TindakanBomProcessorTest
 
         result.PakaiBrgId.Should().Be("PK0055");
         result.Items.Should().HaveCount(1);
-        result.Items[0].QtyImmediateCut.Should().Be(2m); // floor(2.5) == 2
-        result.Items[0].QtyPending.Should().Be(0.5m); // 2.5 - 2
+        result.Items[0].QtyImmediateCut.Should().Be(2.5m);
+        result.Items[0].QtyPending.Should().Be(0m);
         result.Items[0].PakaiBrgId.Should().Be("PK0055");
 
-        // tb_trs_pakai issued for whole 2m
         _pakaiBrgInternalServiceMock.Verify(x => x.CreateFromTindakan(It.Is<PakaiBrgCreateFromTindakanCommand>(c =>
-            c.ListItem.First().Qty == 2m), It.IsAny<CancellationToken>()), Times.Once);
-
-        // BILRG_TindakanStokPending recorded fraction 0.5m
-        _tindakanStokPendingRepoMock.Verify(x => x.Insert(It.Is<IEnumerable<TindakanStokPendingType>>(list =>
-            list.First().QtyPending == 0.5m), "USER1"), Times.Once);
+            c.ListItem.First().Qty == 2.5m), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -695,16 +690,16 @@ public class TindakanBomProcessorTest
         _brgRepoMock.Setup(x => x.LoadEntity(It.Is<IBrgKey>(k => k.BrgId == "BRG02"))).Returns(MayBe.From(brg2.Object));
         _brgRepoMock.Setup(x => x.LoadEntity(It.Is<IBrgKey>(k => k.BrgId == "BRG03"))).Returns(MayBe.From(brg3.Object));
 
-        // BRG01: req 2, avail 5 -> cut 2, pending 0
+        // BRG01: req 2, avail 5 -> sufficient
         _legacyStockReadPortMock.Setup(x => x.ListBalancesAtLocation("BRG01", "LYN01")).Returns([CreateStockLokasi("BRG01", "LYN01", 5m)]);
-        // BRG02: req 5 (1 * 5), avail 3 -> cut 3, pending 2
-        _legacyStockReadPortMock.Setup(x => x.ListBalancesAtLocation("BRG02", "LYN01")).Returns([CreateStockLokasi("BRG02", "LYN01", 3m)]);
-        // BRG03: req 1, avail 0 -> cut 0, pending 1
-        _legacyStockReadPortMock.Setup(x => x.ListBalancesAtLocation("BRG03", "LYN01")).Returns([]);
+        // BRG02: req 5 (1 * 5), avail 6 -> sufficient
+        _legacyStockReadPortMock.Setup(x => x.ListBalancesAtLocation("BRG02", "LYN01")).Returns([CreateStockLokasi("BRG02", "LYN01", 6m)]);
+        // BRG03: req 1, avail 2 -> sufficient
+        _legacyStockReadPortMock.Setup(x => x.ListBalancesAtLocation("BRG03", "LYN01")).Returns([CreateStockLokasi("BRG03", "LYN01", 2m)]);
 
         _pakaiBrgInternalServiceMock
             .Setup(x => x.CreateFromTindakan(It.IsAny<PakaiBrgCreateFromTindakanCommand>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new PakaiBrgCreateFromTindakanResult("PK-MULTI", DateTime.Now, 35000m, 2, []));
+            .ReturnsAsync(new PakaiBrgCreateFromTindakanResult("PK-MULTI", DateTime.Now, 35000m, 3, []));
 
         var result = await _sut.Process(tindakan, reg, "USER1");
 
@@ -717,29 +712,24 @@ public class TindakanBomProcessorTest
         result.Items[0].PakaiBrgId.Should().Be("PK-MULTI");
 
         // BRG02
-        result.Items[1].QtyImmediateCut.Should().Be(3m);
-        result.Items[1].QtyPending.Should().Be(2m);
+        result.Items[1].QtyImmediateCut.Should().Be(5m);
+        result.Items[1].QtyPending.Should().Be(0m);
         result.Items[1].PakaiBrgId.Should().Be("PK-MULTI");
 
         // BRG03
-        result.Items[2].QtyImmediateCut.Should().Be(0m);
-        result.Items[2].QtyPending.Should().Be(1m);
-        result.Items[2].PakaiBrgId.Should().BeEmpty();
+        result.Items[2].QtyImmediateCut.Should().Be(1m);
+        result.Items[2].QtyPending.Should().Be(0m);
+        result.Items[2].PakaiBrgId.Should().Be("PK-MULTI");
 
-        // PakaiBrg published only for items with QtyImmediateCut >= 1 (BRG01: 2m, BRG02: 3m)
+        // PakaiBrg published for all 3 items
         _pakaiBrgInternalServiceMock.Verify(x => x.CreateFromTindakan(It.Is<PakaiBrgCreateFromTindakanCommand>(c =>
-            c.ListItem.Count() == 2 &&
+            c.ListItem.Count() == 3 &&
             c.ListItem.Any(i => i.BrgId == "BRG01" && i.Qty == 2m) &&
-            c.ListItem.Any(i => i.BrgId == "BRG02" && i.Qty == 3m)), It.IsAny<CancellationToken>()), Times.Once);
+            c.ListItem.Any(i => i.BrgId == "BRG02" && i.Qty == 5m) &&
+            c.ListItem.Any(i => i.BrgId == "BRG03" && i.Qty == 1m)), It.IsAny<CancellationToken>()), Times.Once);
 
-        // BILRG_TindakanBarang saved all 3
+        // BILRG_TindakanBarang saved all 3 with QtyKecilPending == 0
         _tindakanBarangRepoMock.Verify(x => x.Insert(It.Is<IEnumerable<TindakanBarangType>>(list =>
-            list.Count() == 3), "USER1"), Times.Once);
-
-        // BILRG_TindakanStokPending saved only items with pending > 0 (BRG02: 2m, BRG03: 1m)
-        _tindakanStokPendingRepoMock.Verify(x => x.Insert(It.Is<IEnumerable<TindakanStokPendingType>>(list =>
-            list.Count() == 2 &&
-            list.Any(p => p.BrgId == "BRG02" && p.QtyPending == 2m) &&
-            list.Any(p => p.BrgId == "BRG03" && p.QtyPending == 1m)), "USER1"), Times.Once);
+            list.Count() == 3 && list.All(x => x.QtyKecilPending == 0m)), "USER1"), Times.Once);
     }
 }

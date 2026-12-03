@@ -19,14 +19,17 @@ public class LabResultPkPdfRenderer
         using var document = new PdfDocument();
         document.Info.Title = $"HASIL PEMERIKSAAN PATOLOGI KLINIK - {view.OrderNo}";
 
-        var page = document.AddPage();
-        var gfx = XGraphics.FromPdfPage(page);
+        var isVerifiedOrReleased = view.ResultStatus == (int)LabResultStatusEnum.Verified
+            || view.ResultStatus == (int)LabResultStatusEnum.Released;
+
+        var (page, gfx) = CreatePage(document, isVerifiedOrReleased);
 
         var fontTitle = new XFont("Arial", 14, XFontStyleEx.Bold);
         var fontDocType = new XFont("Arial", 11, XFontStyleEx.Bold);
         var fontHeader = new XFont("Arial", 9, XFontStyleEx.Bold);
         var fontBody = new XFont("Arial", 9, XFontStyleEx.Regular);
         var fontBodyBold = new XFont("Arial", 9, XFontStyleEx.Bold);
+        var fontPending = new XFont("Arial", 8.5, XFontStyleEx.BoldItalic);
         var fontSmall = new XFont("Arial", 8, XFontStyleEx.Regular);
         var fontSmallBold = new XFont("Arial", 8, XFontStyleEx.Bold);
         var fontAlert = new XFont("Arial", 9, XFontStyleEx.Bold);
@@ -67,7 +70,28 @@ public class LabResultPkPdfRenderer
         }
 
         gfx.DrawString("HASIL PEMERIKSAAN PATOLOGI KLINIK", fontDocType, XBrushes.Black, new XPoint(Margin, y));
-        y += LineHeight * 1.5;
+        y += LineHeight * 1.3;
+
+        if (!isVerifiedOrReleased)
+        {
+            var unverifiedBg = new XSolidBrush(XColor.FromArgb(254, 243, 199));
+            var unverifiedPen = new XPen(XColor.FromArgb(217, 119, 6), 1);
+            var unverifiedBrush = new XSolidBrush(XColor.FromArgb(146, 64, 14));
+            var bannerWidth = page.Width.Point - Margin * 2;
+            var bannerHeight = LineHeight * 1.45;
+
+            gfx.DrawRectangle(unverifiedPen, unverifiedBg, new XRect(Margin, y, bannerWidth, bannerHeight));
+            gfx.DrawString(
+                "BELUM DIVERIFIKASI (UNVERIFIED) — Hasil sementara, menunggu verifikasi Dokter Sp.PK",
+                fontAlert,
+                unverifiedBrush,
+                new XPoint(Margin + 8, y + LineHeight * 1.02));
+            y += bannerHeight + LineHeight * 0.6;
+        }
+        else
+        {
+            y += LineHeight * 0.2;
+        }
 
         // 2. Patient & Order Info (2-Column Layout)
         var col1LabelX = Margin;
@@ -129,8 +153,7 @@ public class LabResultPkPdfRenderer
 
             if (y + boxHeight > page.Height.Point - Margin - LineHeight * 3)
             {
-                page = document.AddPage();
-                gfx = XGraphics.FromPdfPage(page);
+                (page, gfx) = CreatePage(document, isVerifiedOrReleased);
                 y = Margin;
             }
 
@@ -165,8 +188,7 @@ public class LabResultPkPdfRenderer
             // Pagination check for discipline header
             if (y > page.Height.Point - Margin - LineHeight * 3)
             {
-                page = document.AddPage();
-                gfx = XGraphics.FromPdfPage(page);
+                (page, gfx) = CreatePage(document, isVerifiedOrReleased);
                 y = Margin;
                 DrawTableHeader(gfx, fontHeader, ref y, page.Width.Point);
             }
@@ -185,54 +207,111 @@ public class LabResultPkPdfRenderer
             foreach (var testGroup in testGroups)
             {
                 var groupName = testGroup.Key;
-                if (!string.IsNullOrWhiteSpace(groupName))
+                var drawGroupHeader = !string.IsNullOrWhiteSpace(groupName)
+                    && !string.Equals(groupName, discGroup.Key, StringComparison.OrdinalIgnoreCase);
+
+                if (drawGroupHeader)
                 {
                     if (y > page.Height.Point - Margin - LineHeight * 2.5)
                     {
-                        page = document.AddPage();
-                        gfx = XGraphics.FromPdfPage(page);
+                        (page, gfx) = CreatePage(document, isVerifiedOrReleased);
                         y = Margin;
                         DrawTableHeader(gfx, fontHeader, ref y, page.Width.Point);
                     }
 
-                    // Draw Sub-header with bullet indent
+                    // Draw Sub-header with bullet indent (Level 2)
                     gfx.DrawString($"• {groupName}", fontBodyBold, XBrushes.DarkSlateGray, new XPoint(Margin + 10, y + LineHeight * 0.85));
                     y += LineHeight * 1.15;
                 }
 
-                // Draw Parameter rows
-                foreach (var item in testGroup)
+                // Group by TestName within TestGroup (Level 3)
+                var testNameGroups = testGroup
+                    .GroupBy(i => i.TestName?.Trim() ?? string.Empty)
+                    .ToList();
+
+                foreach (var testNameGroup in testNameGroups)
                 {
-                    if (y > page.Height.Point - Margin - LineHeight * 2)
+                    var testName = testNameGroup.Key;
+                    var testItems = testNameGroup.ToList();
+
+                    var drawTestHeader = !string.IsNullOrWhiteSpace(testName)
+                        && !(testItems.Count == 1
+                            && string.Equals(testName, testItems[0].ComponentName?.Trim(), StringComparison.OrdinalIgnoreCase));
+
+                    if (drawTestHeader)
                     {
-                        page = document.AddPage();
-                        gfx = XGraphics.FromPdfPage(page);
-                        y = Margin;
-                        DrawTableHeader(gfx, fontHeader, ref y, page.Width.Point);
+                        if (y > page.Height.Point - Margin - LineHeight * 2.5)
+                        {
+                            (page, gfx) = CreatePage(document, isVerifiedOrReleased);
+                            y = Margin;
+                            DrawTableHeader(gfx, fontHeader, ref y, page.Width.Point);
+                        }
+
+                        var testHeaderX = drawGroupHeader ? Margin + 16 : Margin + 14;
+                        gfx.DrawString(testName, fontBodyBold, XBrushes.Black, new XPoint(testHeaderX, y + LineHeight * 0.85));
+                        y += LineHeight * 1.1;
                     }
 
-                    // Column 1: ONLY ComponentName (fallback to TestName if ComponentName is empty)
-                    var paramName = !string.IsNullOrWhiteSpace(item.ComponentName)
-                        ? item.ComponentName
-                        : item.TestName;
+                    // Draw Parameter rows
+                    foreach (var item in testItems)
+                    {
+                        if (y > page.Height.Point - Margin - LineHeight * 2)
+                        {
+                            (page, gfx) = CreatePage(document, isVerifiedOrReleased);
+                            y = Margin;
+                            DrawTableHeader(gfx, fontHeader, ref y, page.Width.Point);
+                        }
 
-                    var isCriticalItem = item.FlagLabel.Equals("C", StringComparison.OrdinalIgnoreCase) ||
-                                         item.FlagLabel.Equals("Critical", StringComparison.OrdinalIgnoreCase);
+                        // Column 1: ONLY ComponentName (fallback to TestName if ComponentName is empty)
+                        var paramName = !string.IsNullOrWhiteSpace(item.ComponentName)
+                            ? item.ComponentName
+                            : item.TestName;
 
-                    var itemBrush = isCriticalItem
-                        ? new XSolidBrush(XColor.FromArgb(185, 28, 28))
-                        : XBrushes.Black;
-                    var itemFont = isCriticalItem ? fontBodyBold : fontBody;
+                        var isPendingItem = item.IsPending;
+                        if (isPendingItem)
+                        {
+                            var pendingBg = new XSolidBrush(XColor.FromArgb(254, 243, 199));
+                            gfx.DrawRectangle(pendingBg, new XRect(Margin, y, tableWidth, LineHeight));
+                        }
 
-                    var xParam = !string.IsNullOrWhiteSpace(groupName) ? Margin + 20 : Margin + 12;
+                        var flagTrimmed = (item.FlagLabel ?? string.Empty).Trim();
+                        var isCriticalItem = !isPendingItem && (
+                            flagTrimmed.Equals("C", StringComparison.OrdinalIgnoreCase) ||
+                            flagTrimmed.Equals("Critical", StringComparison.OrdinalIgnoreCase));
+                        var isAbnormalItem = !isPendingItem &&
+                            !string.IsNullOrWhiteSpace(flagTrimmed) &&
+                            !flagTrimmed.Equals("Normal", StringComparison.OrdinalIgnoreCase) &&
+                            !flagTrimmed.Equals("N", StringComparison.OrdinalIgnoreCase);
 
-                    gfx.DrawString(Truncate(paramName, 30), itemFont, itemBrush, new XPoint(xParam, y + LineHeight * 0.85));
-                    gfx.DrawString(Truncate(item.DisplayValue, 13), itemFont, itemBrush, new XPoint(colResult, y + LineHeight * 0.85));
-                    gfx.DrawString(Truncate(item.Unit, 12), itemFont, itemBrush, new XPoint(colUnit, y + LineHeight * 0.85));
-                    gfx.DrawString(Truncate(item.ReferenceRangeText, 24), itemFont, itemBrush, new XPoint(colRef, y + LineHeight * 0.85));
-                    gfx.DrawString(item.FlagLabel, itemFont, itemBrush, new XPoint(colFlag, y + LineHeight * 0.85));
+                        var itemBrush = isAbnormalItem
+                            ? new XSolidBrush(XColor.FromArgb(185, 28, 28))
+                            : XBrushes.Black;
+                        var itemFont = isCriticalItem ? fontBodyBold : fontBody;
 
-                    y += LineHeight;
+                        var valueBrush = isPendingItem
+                            ? new XSolidBrush(XColor.FromArgb(146, 64, 14))
+                            : itemBrush;
+                        var valueFont = isPendingItem ? fontPending : itemFont;
+                        var rawValueWithFlag = isAbnormalItem
+                            ? $"{flagTrimmed} {item.DisplayValue}".Trim()
+                            : item.DisplayValue;
+                        var displayValueText = isPendingItem
+                            ? item.DisplayValue
+                            : Truncate(rawValueWithFlag, 16);
+                        var keteranganText = isCriticalItem ? "KRITIS" : string.Empty;
+
+                        var xParam = drawTestHeader
+                            ? (drawGroupHeader ? Margin + 24 : Margin + 20)
+                            : (drawGroupHeader ? Margin + 20 : Margin + 12);
+
+                        gfx.DrawString(Truncate(paramName, 30), itemFont, itemBrush, new XPoint(xParam, y + LineHeight * 0.85));
+                        gfx.DrawString(displayValueText, valueFont, valueBrush, new XPoint(colResult, y + LineHeight * 0.85));
+                        gfx.DrawString(Truncate(item.Unit, 12), itemFont, itemBrush, new XPoint(colUnit, y + LineHeight * 0.85));
+                        gfx.DrawString(Truncate(item.ReferenceRangeText, 24), itemFont, itemBrush, new XPoint(colRef, y + LineHeight * 0.85));
+                        gfx.DrawString(keteranganText, itemFont, itemBrush, new XPoint(colFlag, y + LineHeight * 0.85));
+
+                        y += LineHeight;
+                    }
                 }
             }
 
@@ -245,8 +324,7 @@ public class LabResultPkPdfRenderer
             y += LineHeight * 0.6;
             if (y > page.Height.Point - Margin - LineHeight * 4)
             {
-                page = document.AddPage();
-                gfx = XGraphics.FromPdfPage(page);
+                (page, gfx) = CreatePage(document, isVerifiedOrReleased);
                 y = Margin;
             }
 
@@ -258,8 +336,7 @@ public class LabResultPkPdfRenderer
             {
                 if (y > page.Height.Point - Margin - LineHeight * 3)
                 {
-                    page = document.AddPage();
-                    gfx = XGraphics.FromPdfPage(page);
+                    (page, gfx) = CreatePage(document, isVerifiedOrReleased);
                     y = Margin;
                 }
                 gfx.DrawString(line, fontBody, XBrushes.Black, new XPoint(Margin + 10, y));
@@ -268,16 +345,12 @@ public class LabResultPkPdfRenderer
         }
 
         // 6. Signature & Validation Block
-        var isVerifiedOrReleased = view.ResultStatus == (int)LabResultStatusEnum.Verified
-            || view.ResultStatus == (int)LabResultStatusEnum.Released;
-
         if (isVerifiedOrReleased)
         {
             y += LineHeight * 0.6;
             if (y > page.Height.Point - Margin - LineHeight * 6)
             {
-                page = document.AddPage();
-                gfx = XGraphics.FromPdfPage(page);
+                (page, gfx) = CreatePage(document, isVerifiedOrReleased);
                 y = Margin;
             }
 
@@ -316,6 +389,30 @@ public class LabResultPkPdfRenderer
         return stream.ToArray();
     }
 
+    private static (PdfPage Page, XGraphics Gfx) CreatePage(PdfDocument document, bool isVerifiedOrReleased)
+    {
+        var page = document.AddPage();
+        var gfx = XGraphics.FromPdfPage(page);
+
+        if (!isVerifiedOrReleased)
+        {
+            var watermarkFont = new XFont("Arial", 28, XFontStyleEx.Bold);
+            var watermarkBrush = new XSolidBrush(XColor.FromArgb(40, 217, 119, 6));
+            var state = gfx.Save();
+            gfx.TranslateTransform(page.Width.Point / 2, page.Height.Point / 2);
+            gfx.RotateTransform(-35);
+            gfx.DrawString(
+                "BELUM DIVERIFIKASI (UNVERIFIED)",
+                watermarkFont,
+                watermarkBrush,
+                new XRect(-260, -25, 520, 50),
+                XStringFormats.Center);
+            gfx.Restore(state);
+        }
+
+        return (page, gfx);
+    }
+
     private static void DrawTableHeader(XGraphics gfx, XFont fontHeader, ref double y, double pageWidth)
     {
         var tableWidth = pageWidth - Margin * 2;
@@ -330,7 +427,7 @@ public class LabResultPkPdfRenderer
         gfx.DrawString("Hasil", fontHeader, XBrushes.Black, new XPoint(colResult, y + LineHeight * 0.95));
         gfx.DrawString("Satuan", fontHeader, XBrushes.Black, new XPoint(colUnit, y + LineHeight * 0.95));
         gfx.DrawString("Nilai Rujukan", fontHeader, XBrushes.Black, new XPoint(colRef, y + LineHeight * 0.95));
-        gfx.DrawString("Flag", fontHeader, XBrushes.Black, new XPoint(colFlag, y + LineHeight * 0.95));
+        gfx.DrawString("Keterangan", fontHeader, XBrushes.Black, new XPoint(colFlag, y + LineHeight * 0.95));
         y += LineHeight * 1.6;
     }
 

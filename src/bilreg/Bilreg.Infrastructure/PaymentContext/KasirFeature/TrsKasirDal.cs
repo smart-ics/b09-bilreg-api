@@ -22,12 +22,12 @@ public class TrsKasirDal : ITrsKasirDal
     {
         const string sql = """
             INSERT INTO BILRG_TrsKasir (
-                TrsKasirId, TglTrs, JamTrs, TglJamTrs, JenisTrs, ShiftId, KasirId,
+                TrsKasirId, TglTrs, JamTrs, TglJamTrs, JenisTrs, ShiftId, KasirId, KasirName,
                 RegId, PasienId, PasienName, OrderRef, Keterangan, TotalNilai,
                 StatusTrs, TglVoid, JamVoid, PetugasVoid, AlasanVoid,
                 crttgl, crtjam, crtusr, updtgl, updjam, updusr
             ) VALUES (
-                @TrsKasirId, @TglTrs, @JamTrs, @TglJamTrs, @JenisTrs, @ShiftId, @KasirId,
+                @TrsKasirId, @TglTrs, @JamTrs, @TglJamTrs, @JenisTrs, @ShiftId, @KasirId, @KasirName,
                 @RegId, @PasienId, @PasienName, @OrderRef, @Keterangan, @TotalNilai,
                 @StatusTrs, @TglVoid, @JamVoid, @PetugasVoid, @AlasanVoid,
                 @crttgl, @crtjam, @crtusr, @updtgl, @updjam, @updusr
@@ -42,6 +42,7 @@ public class TrsKasirDal : ITrsKasirDal
         dp.AddParam("@JenisTrs", dto.JenisTrs, SqlDbType.VarChar);
         dp.AddParam("@ShiftId", dto.ShiftId, SqlDbType.VarChar);
         dp.AddParam("@KasirId", dto.KasirId, SqlDbType.VarChar);
+        dp.AddParam("@KasirName", dto.KasirName ?? string.Empty, SqlDbType.VarChar);
         dp.AddParam("@RegId", dto.RegId ?? string.Empty, SqlDbType.VarChar);
         dp.AddParam("@PasienId", dto.PasienId ?? string.Empty, SqlDbType.VarChar);
         dp.AddParam("@PasienName", dto.PasienName ?? string.Empty, SqlDbType.VarChar);
@@ -74,6 +75,7 @@ public class TrsKasirDal : ITrsKasirDal
                 JenisTrs = @JenisTrs,
                 ShiftId = @ShiftId,
                 KasirId = @KasirId,
+                KasirName = @KasirName,
                 RegId = @RegId,
                 PasienId = @PasienId,
                 PasienName = @PasienName,
@@ -99,6 +101,7 @@ public class TrsKasirDal : ITrsKasirDal
         dp.AddParam("@JenisTrs", dto.JenisTrs, SqlDbType.VarChar);
         dp.AddParam("@ShiftId", dto.ShiftId, SqlDbType.VarChar);
         dp.AddParam("@KasirId", dto.KasirId, SqlDbType.VarChar);
+        dp.AddParam("@KasirName", dto.KasirName ?? string.Empty, SqlDbType.VarChar);
         dp.AddParam("@RegId", dto.RegId ?? string.Empty, SqlDbType.VarChar);
         dp.AddParam("@PasienId", dto.PasienId ?? string.Empty, SqlDbType.VarChar);
         dp.AddParam("@PasienName", dto.PasienName ?? string.Empty, SqlDbType.VarChar);
@@ -125,7 +128,7 @@ public class TrsKasirDal : ITrsKasirDal
                 TrsKasirId, TglTrs, JamTrs, TglJamTrs, JenisTrs, ShiftId, KasirId,
                 RegId, PasienId, PasienName, OrderRef, Keterangan, TotalNilai,
                 StatusTrs, TglVoid, JamVoid, PetugasVoid, AlasanVoid,
-                crttgl, crtjam, crtusr, updtgl, updjam, updusr
+                crttgl, crtjam, crtusr, updtgl, updjam, updusr, KasirName
             FROM BILRG_TrsKasir
             WHERE TrsKasirId = @TrsKasirId
             """;
@@ -218,7 +221,7 @@ public class TrsKasirDal : ITrsKasirDal
                 TrsKasirId, TglTrs, JamTrs, TglJamTrs, JenisTrs, ShiftId, KasirId,
                 RegId, PasienId, PasienName, OrderRef, Keterangan, TotalNilai,
                 StatusTrs, TglVoid, JamVoid, PetugasVoid, AlasanVoid,
-                crttgl, crtjam, crtusr, updtgl, updjam, updusr
+                crttgl, crtjam, crtusr, updtgl, updjam, updusr, KasirName
             FROM BILRG_TrsKasir
             WHERE ShiftId = @ShiftId
             ORDER BY TglJamTrs ASC
@@ -238,7 +241,7 @@ public class TrsKasirDal : ITrsKasirDal
                 TrsKasirId, TglTrs, JamTrs, TglJamTrs, JenisTrs, ShiftId, KasirId,
                 RegId, PasienId, PasienName, OrderRef, Keterangan, TotalNilai,
                 StatusTrs, TglVoid, JamVoid, PetugasVoid, AlasanVoid,
-                crttgl, crtjam, crtusr, updtgl, updjam, updusr
+                crttgl, crtjam, crtusr, updtgl, updjam, updusr, KasirName
             FROM BILRG_TrsKasir
             WHERE RegId = @RegId
             ORDER BY TglJamTrs DESC
@@ -258,7 +261,7 @@ public class TrsKasirDal : ITrsKasirDal
                 TrsKasirId, TglTrs, JamTrs, TglJamTrs, JenisTrs, ShiftId, KasirId,
                 RegId, PasienId, PasienName, OrderRef, Keterangan, TotalNilai,
                 StatusTrs, TglVoid, JamVoid, PetugasVoid, AlasanVoid,
-                crttgl, crtjam, crtusr, updtgl, updjam, updusr
+                crttgl, crtjam, crtusr, updtgl, updjam, updusr, KasirName
             FROM BILRG_TrsKasir
             WHERE TglTrs = @TglTrs
             ORDER BY TglJamTrs ASC

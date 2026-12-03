@@ -1,3 +1,5 @@
+using System.Data;
+using System.Data.SqlClient;
 using Bilreg.Application.AdmisiContext.LayananFeature;
 using Bilreg.Application.BrgContext.BrgFeature;
 using Bilreg.Application.InventoryContext.MutasiFeature;
@@ -9,6 +11,7 @@ using Bilreg.Domain.Shared.Helpers.CommonValueObjects;
 using FluentAssertions;
 using Moq;
 using Nuna.Lib.PatternHelper;
+using Nuna.Lib.ValidationHelper;
 
 namespace Bilreg.Test.InventoryContext.MutasiFeature;
 
@@ -19,15 +22,39 @@ public class MutasiBrgDraftCommandsTest
     private readonly Mock<IMutasiBrgRepo> _mutasiBrgRepoMock = new();
     private readonly Mock<IBrgRepo> _brgRepoMock = new();
     private readonly Mock<ISatuanRepo> _satuanRepoMock = new();
+    private readonly Mock<ITglJamProvider> _tglJamProviderMock = new();
+    private readonly Mock<ISqlDatabase> _sqlDatabaseMock = new();
+    private readonly Mock<IStokLokasiDal> _stokLokasiDalMock = new();
+
+    public MutasiBrgDraftCommandsTest()
+    {
+        _tglJamProviderMock.Setup(x => x.Now).Returns(new DateTime(2026, 11, 26, 9, 30, 0));
+        _sqlDatabaseMock
+            .Setup(x => x.ExecuteTransaction(It.IsAny<Action<SqlConnection, SqlTransaction>>()))
+            .Callback<Action<SqlConnection, SqlTransaction>>(action => action(null!, null!));
+    }
 
     private MutasiBrgCreateDraftHandler CreateCreateDraftHandler() =>
-        new(_layananRepoMock.Object, _orderMutasiRepoMock.Object, _mutasiBrgRepoMock.Object);
+        new(_layananRepoMock.Object, _orderMutasiRepoMock.Object, _mutasiBrgRepoMock.Object, _tglJamProviderMock.Object);
+
+    private MutasiBrgCreateDraftHandler CreateCreateDraftAtomicHandler() =>
+        new(_layananRepoMock.Object, _orderMutasiRepoMock.Object, _mutasiBrgRepoMock.Object,
+            _tglJamProviderMock.Object, _brgRepoMock.Object, _satuanRepoMock.Object, _sqlDatabaseMock.Object);
+
+    private MutasiBrgCreateDraftHandler CreateCreateDraftWithStockHandler() =>
+        new(_layananRepoMock.Object, _orderMutasiRepoMock.Object, _mutasiBrgRepoMock.Object,
+            _tglJamProviderMock.Object, _brgRepoMock.Object, _satuanRepoMock.Object, _sqlDatabaseMock.Object,
+            _stokLokasiDalMock.Object);
 
     private MutasiBrgAddItemHandler CreateAddItemHandler() =>
-        new(_mutasiBrgRepoMock.Object, _brgRepoMock.Object, _satuanRepoMock.Object);
+        new(_mutasiBrgRepoMock.Object, _brgRepoMock.Object, _satuanRepoMock.Object, _sqlDatabaseMock.Object);
+
+    private MutasiBrgAddItemHandler CreateAddItemWithStockHandler() =>
+        new(_mutasiBrgRepoMock.Object, _brgRepoMock.Object, _satuanRepoMock.Object, _sqlDatabaseMock.Object,
+            _stokLokasiDalMock.Object);
 
     private MutasiBrgRemoveItemHandler CreateRemoveItemHandler() =>
-        new(_mutasiBrgRepoMock.Object);
+        new(_mutasiBrgRepoMock.Object, _sqlDatabaseMock.Object);
 
     private static IBrg CreateMockBrg(string id, string name, bool isAktif, string groupRekDkId)
     {
@@ -81,6 +108,32 @@ public class MutasiBrgDraftCommandsTest
             m.LayananTujuan.LayananId == "L02" &&
             m.OrderMutasiId == string.Empty &&
             m.DispatchNote == "Kiriman rutin"
+        )), Times.Once);
+    }
+
+    [Fact]
+    public async Task CreateDraft_UsesTglJamProvider_ForMutasiBrgDate()
+    {
+        // Arrange
+        var expectedDate = new DateTime(2026, 11, 26, 9, 30, 0);
+        var asal = LayananType.Default with { LayananId = "L01", LayananName = "Gudang Farmasi" };
+        var tujuan = LayananType.Default with { LayananId = "L02", LayananName = "Rawat Inap" };
+
+        _layananRepoMock.Setup(x => x.LoadEntity(It.Is<ILayananKey>(k => k.LayananId == "L01")))
+            .Returns(MayBe.From(asal));
+        _layananRepoMock.Setup(x => x.LoadEntity(It.Is<ILayananKey>(k => k.LayananId == "L02")))
+            .Returns(MayBe.From(tujuan));
+
+        var handler = CreateCreateDraftHandler();
+        var command = new MutasiBrgCreateDraftCommand("L01", "L02", DispatchNote: "Kiriman rutin", UserId: "USER01");
+
+        // Act
+        var response = await handler.Handle(command, CancellationToken.None);
+
+        // Assert
+        _mutasiBrgRepoMock.Verify(x => x.SaveChanges(It.Is<MutasiBrgModel>(m =>
+            m.MutasiBrgId == response.MutasiBrgId &&
+            m.MutasiBrgDate == expectedDate
         )), Times.Once);
     }
 
@@ -242,7 +295,7 @@ public class MutasiBrgDraftCommandsTest
 
         // Assert
         await act.Should().ThrowAsync<InvalidOperationException>()
-            .WithMessage("*is not in Approved state*");
+            .WithMessage("*is not in Approved or PartiallyFulfilled state*");
     }
 
     [Fact]
@@ -282,6 +335,367 @@ public class MutasiBrgDraftCommandsTest
             .WithMessage("*does not match OrderMutasi destination*");
     }
 
+    [Fact]
+    public async Task CreateDraft_WithPartiallyFulfilledOrderMutasi_CreatesDraftSuccessfully()
+    {
+        var asal = LayananType.Default with { LayananId = "GUD01", LayananName = "Gudang Sentral" };
+        var tujuan = LayananType.Default with { LayananId = "POLI01", LayananName = "Poli Gigi" };
+
+        _layananRepoMock.Setup(x => x.LoadEntity(It.Is<ILayananKey>(k => k.LayananId == "GUD01")))
+            .Returns(MayBe.From(asal));
+        _layananRepoMock.Setup(x => x.LoadEntity(It.Is<ILayananKey>(k => k.LayananId == "POLI01")))
+            .Returns(MayBe.From(tujuan));
+
+        var orderMutasi = new OrderMutasiModel(
+            orderMutasiId: "ORD04",
+            orderMutasiDate: DateTime.Now.AddDays(-1),
+            state: OrderMutasiStateEnum.PartiallyFulfilled,
+            layananOrder: tujuan.ToReff(),
+            layananTujuan: asal.ToReff(),
+            approval: new ApprovalType("APPROVER", DateTime.Now),
+            rejection: ApprovalType.Default,
+            orderNote: "Permintaan parsial",
+            auditTrail: AuditTrailType.Default,
+            listItem: []);
+
+        _orderMutasiRepoMock.Setup(x => x.LoadEntity(It.Is<IOrderMutasiKey>(k => k.OrderMutasiId == "ORD04")))
+            .Returns(MayBe.From(orderMutasi));
+
+        var handler = CreateCreateDraftHandler();
+        var command = new MutasiBrgCreateDraftCommand("GUD01", "POLI01", OrderMutasiId: "ORD04", UserId: "USER01");
+
+        var response = await handler.Handle(command, CancellationToken.None);
+
+        response.MutasiBrgId.Should().NotBeNullOrWhiteSpace();
+        _mutasiBrgRepoMock.Verify(x => x.SaveChanges(It.Is<MutasiBrgModel>(m =>
+            m.OrderMutasiId == "ORD04" &&
+            m.State == MutasiBrgStateEnum.Draft)), Times.Once);
+    }
+
+    [Fact]
+    public async Task CreateDraft_WhenOrderMutasiRequesterMismatch_ThrowsInvalidOperationException()
+    {
+        var asal = LayananType.Default with { LayananId = "L01", LayananName = "Gudang" };
+        var tujuan = LayananType.Default with { LayananId = "L02", LayananName = "Poli A" };
+
+        _layananRepoMock.Setup(x => x.LoadEntity(It.Is<ILayananKey>(k => k.LayananId == "L01")))
+            .Returns(MayBe.From(asal));
+        _layananRepoMock.Setup(x => x.LoadEntity(It.Is<ILayananKey>(k => k.LayananId == "L02")))
+            .Returns(MayBe.From(tujuan));
+
+        var wrongRequesterOrder = new OrderMutasiModel(
+            orderMutasiId: "ORD05",
+            orderMutasiDate: DateTime.Now,
+            state: OrderMutasiStateEnum.Approved,
+            layananOrder: new LayananReff("OTHER_POLI", "Poli Lain"),
+            layananTujuan: asal.ToReff(),
+            approval: new ApprovalType("APP", DateTime.Now),
+            rejection: ApprovalType.Default,
+            orderNote: "Permintaan",
+            auditTrail: AuditTrailType.Default,
+            listItem: []);
+
+        _orderMutasiRepoMock.Setup(x => x.LoadEntity(It.Is<IOrderMutasiKey>(k => k.OrderMutasiId == "ORD05")))
+            .Returns(MayBe.From(wrongRequesterOrder));
+
+        var handler = CreateCreateDraftHandler();
+        var command = new MutasiBrgCreateDraftCommand("L01", "L02", OrderMutasiId: "ORD05", UserId: "USER01");
+
+        var act = () => handler.Handle(command, CancellationToken.None);
+
+        await act.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("*does not match OrderMutasi requester*");
+    }
+
+    [Fact]
+    public async Task CreateDraft_WithMultipleItems_SavesHeaderAndAllItemsAtomicallyInTransaction()
+    {
+        // Arrange
+        var asal = LayananType.Default with { LayananId = "L01", LayananName = "Gudang Farmasi" };
+        var tujuan = LayananType.Default with { LayananId = "L02", LayananName = "Rawat Inap" };
+        _layananRepoMock.Setup(x => x.LoadEntity(It.Is<ILayananKey>(k => k.LayananId == "L01")))
+            .Returns(MayBe.From(asal));
+        _layananRepoMock.Setup(x => x.LoadEntity(It.Is<ILayananKey>(k => k.LayananId == "L02")))
+            .Returns(MayBe.From(tujuan));
+
+        var obatBrg = CreateMockBrg("MED01", "Paracetamol 500mg", isAktif: true, groupRekDkId: "OBT");
+        var atkBrg = CreateMockBrg("ATK01", "Kertas HVS", isAktif: true, groupRekDkId: "ATK");
+        _brgRepoMock.Setup(x => x.LoadEntity(It.Is<IBrgKey>(k => k.BrgId == "MED01")))
+            .Returns(MayBe.From(obatBrg));
+        _brgRepoMock.Setup(x => x.LoadEntity(It.Is<IBrgKey>(k => k.BrgId == "ATK01")))
+            .Returns(MayBe.From(atkBrg));
+
+        _satuanRepoMock.Setup(x => x.LoadEntity(It.Is<ISatuanKey>(k => k.SatuanId == "TAB")))
+            .Returns(MayBe.From(new SatuanType("TAB", "Tablet")));
+        _satuanRepoMock.Setup(x => x.LoadEntity(It.Is<ISatuanKey>(k => k.SatuanId == "RIM")))
+            .Returns(MayBe.From(new SatuanType("RIM", "Rim")));
+
+        var handler = CreateCreateDraftAtomicHandler();
+        var command = new MutasiBrgCreateDraftCommand(
+            "L01",
+            "L02",
+            DispatchNote: "Multi item draft",
+            UserId: "USER01",
+            Items:
+            [
+                new MutasiBrgCreateDraftItem("MED01", "BATCH-1", "2027-12-31", 10m, "TAB"),
+                new MutasiBrgCreateDraftItem("ATK01", "", "", 3m, "RIM")
+            ]);
+
+        // Act
+        var response = await handler.Handle(command, CancellationToken.None);
+
+        // Assert
+        response.MutasiBrgId.Should().NotBeNullOrWhiteSpace();
+        _sqlDatabaseMock.Verify(x => x.ExecuteTransaction(It.IsAny<Action<SqlConnection, SqlTransaction>>()), Times.Once);
+        _mutasiBrgRepoMock.Verify(x => x.SaveChanges(
+            It.Is<MutasiBrgModel>(m =>
+                m.MutasiBrgId == response.MutasiBrgId &&
+                m.State == MutasiBrgStateEnum.Draft &&
+                m.ListItem.Count == 2 &&
+                m.ListItem[0].NoUrut == 1 &&
+                m.ListItem[0].Brg.BrgId == "MED01" &&
+                m.ListItem[1].NoUrut == 2 &&
+                m.ListItem[1].Brg.BrgId == "ATK01"),
+            It.IsAny<IDbConnection>(),
+            It.IsAny<IDbTransaction>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task CreateDraft_WithInvalidItem_ThrowsAndDoesNotPersistPartialDraft()
+    {
+        // Arrange
+        var asal = LayananType.Default with { LayananId = "L01", LayananName = "Gudang Farmasi" };
+        var tujuan = LayananType.Default with { LayananId = "L02", LayananName = "Rawat Inap" };
+        _layananRepoMock.Setup(x => x.LoadEntity(It.Is<ILayananKey>(k => k.LayananId == "L01")))
+            .Returns(MayBe.From(asal));
+        _layananRepoMock.Setup(x => x.LoadEntity(It.Is<ILayananKey>(k => k.LayananId == "L02")))
+            .Returns(MayBe.From(tujuan));
+
+        var validBrg = CreateMockBrg("MED01", "Paracetamol", isAktif: true, groupRekDkId: "OBT");
+        var inactiveBrg = CreateMockBrg("MED_OFF", "Obat Nonaktif", isAktif: false, groupRekDkId: "OBT");
+        _brgRepoMock.Setup(x => x.LoadEntity(It.Is<IBrgKey>(k => k.BrgId == "MED01")))
+            .Returns(MayBe.From(validBrg));
+        _brgRepoMock.Setup(x => x.LoadEntity(It.Is<IBrgKey>(k => k.BrgId == "MED_OFF")))
+            .Returns(MayBe.From(inactiveBrg));
+        _satuanRepoMock.Setup(x => x.LoadEntity(It.Is<ISatuanKey>(k => k.SatuanId == "TAB")))
+            .Returns(MayBe.From(new SatuanType("TAB", "Tablet")));
+
+        var handler = CreateCreateDraftAtomicHandler();
+        var command = new MutasiBrgCreateDraftCommand(
+            "L01",
+            "L02",
+            UserId: "USER01",
+            Items:
+            [
+                new MutasiBrgCreateDraftItem("MED01", "B1", "2027-06-30", 5m, "TAB"),
+                new MutasiBrgCreateDraftItem("MED_OFF", "B2", "2027-06-30", 2m, "TAB")
+            ]);
+
+        // Act
+        var act = () => handler.Handle(command, CancellationToken.None);
+
+        // Assert
+        await act.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("*Non-Aktif*");
+        _mutasiBrgRepoMock.Verify(x => x.SaveChanges(It.IsAny<MutasiBrgModel>()), Times.Never);
+        _mutasiBrgRepoMock.Verify(x => x.SaveChanges(
+            It.IsAny<MutasiBrgModel>(), It.IsAny<IDbConnection>(), It.IsAny<IDbTransaction>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task CreateDraft_WithPharmacyItemInvalidExpiredDate_ThrowsAndDoesNotPersist()
+    {
+        // Arrange
+        var asal = LayananType.Default with { LayananId = "L01", LayananName = "Gudang Farmasi" };
+        var tujuan = LayananType.Default with { LayananId = "L02", LayananName = "Rawat Inap" };
+        _layananRepoMock.Setup(x => x.LoadEntity(It.Is<ILayananKey>(k => k.LayananId == "L01")))
+            .Returns(MayBe.From(asal));
+        _layananRepoMock.Setup(x => x.LoadEntity(It.Is<ILayananKey>(k => k.LayananId == "L02")))
+            .Returns(MayBe.From(tujuan));
+
+        var bhpBrg = CreateMockBrg("BHP01", "Spuit 3cc", isAktif: true, groupRekDkId: "BHP");
+        _brgRepoMock.Setup(x => x.LoadEntity(It.Is<IBrgKey>(k => k.BrgId == "BHP01")))
+            .Returns(MayBe.From(bhpBrg));
+        _satuanRepoMock.Setup(x => x.LoadEntity(It.Is<ISatuanKey>(k => k.SatuanId == "PCS")))
+            .Returns(MayBe.From(new SatuanType("PCS", "Pcs")));
+
+        var handler = CreateCreateDraftAtomicHandler();
+        var command = new MutasiBrgCreateDraftCommand(
+            "L01",
+            "L02",
+            UserId: "USER01",
+            Items: [new MutasiBrgCreateDraftItem("BHP01", "B1", "invalid-date", 5m, "PCS")]);
+
+        // Act
+        var act = () => handler.Handle(command, CancellationToken.None);
+
+        // Assert
+        await act.Should().ThrowAsync<ArgumentException>()
+            .WithMessage("*ExpiredDate wajib diisi dengan format tanggal yang valid untuk barang farmasi*");
+        _mutasiBrgRepoMock.Verify(x => x.SaveChanges(
+            It.IsAny<MutasiBrgModel>(), It.IsAny<IDbConnection>(), It.IsAny<IDbTransaction>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task CreateDraft_WithExistingMutasiBrgId_LoadsForUpdateAndReplacesItemsAtomically()
+    {
+        // Arrange
+        var asal = LayananType.Default with { LayananId = "L01", LayananName = "Gudang Farmasi" };
+        var tujuan = LayananType.Default with { LayananId = "L02", LayananName = "Rawat Inap" };
+        _layananRepoMock.Setup(x => x.LoadEntity(It.Is<ILayananKey>(k => k.LayananId == "L01")))
+            .Returns(MayBe.From(asal));
+        _layananRepoMock.Setup(x => x.LoadEntity(It.Is<ILayananKey>(k => k.LayananId == "L02")))
+            .Returns(MayBe.From(tujuan));
+
+        var existingDraft = CreateSampleDraft("MT2600099A", "L01", "L02");
+        existingDraft.AddItem(MutasiBrgItemModel.Create(
+            new BrgReff("OLD01", "Old Item"), "B-OLD", "2027-01-01", 1m, new SatuanType("PCS", "Pcs")));
+
+        _mutasiBrgRepoMock.Setup(x => x.LoadEntityForUpdate(
+                It.Is<IMutasiBrgKey>(k => k.MutasiBrgId == "MT2600099A"),
+                It.IsAny<IDbConnection>(),
+                It.IsAny<IDbTransaction>()))
+            .Returns(MayBe.From(existingDraft));
+
+        var obatBrg = CreateMockBrg("MED02", "Amoxicillin", isAktif: true, groupRekDkId: "OBT");
+        _brgRepoMock.Setup(x => x.LoadEntity(It.Is<IBrgKey>(k => k.BrgId == "MED02")))
+            .Returns(MayBe.From(obatBrg));
+        _satuanRepoMock.Setup(x => x.LoadEntity(It.Is<ISatuanKey>(k => k.SatuanId == "BOX")))
+            .Returns(MayBe.From(new SatuanType("BOX", "Box")));
+
+        var handler = CreateCreateDraftAtomicHandler();
+        var command = new MutasiBrgCreateDraftCommand(
+            "L01",
+            "L02",
+            OrderMutasiId: "",
+            DispatchNote: "Updated note on retry",
+            UserId: "USER01",
+            MutasiBrgId: "MT2600099A",
+            Items: [new MutasiBrgCreateDraftItem("MED02", "BATCH-NEW", "2028-03-15", 12m, "BOX")]);
+
+        // Act
+        var response = await handler.Handle(command, CancellationToken.None);
+
+        // Assert
+        response.MutasiBrgId.Should().Be("MT2600099A");
+        _sqlDatabaseMock.Verify(x => x.ExecuteTransaction(It.IsAny<Action<SqlConnection, SqlTransaction>>()), Times.Once);
+        _mutasiBrgRepoMock.Verify(x => x.LoadEntityForUpdate(
+            It.Is<IMutasiBrgKey>(k => k.MutasiBrgId == "MT2600099A"),
+            It.IsAny<IDbConnection>(),
+            It.IsAny<IDbTransaction>()), Times.Once);
+        _mutasiBrgRepoMock.Verify(x => x.SaveChanges(
+            It.Is<MutasiBrgModel>(m =>
+                m.MutasiBrgId == "MT2600099A" &&
+                m.DispatchNote == "Updated note on retry" &&
+                m.ListItem.Count == 1 &&
+                m.ListItem[0].NoUrut == 1 &&
+                m.ListItem[0].Brg.BrgId == "MED02" &&
+                m.ListItem[0].QtyKirim == 12m),
+            It.IsAny<IDbConnection>(),
+            It.IsAny<IDbTransaction>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task CreateDraft_WithExistingMutasiBrgId_WhenNotFound_ThrowsKeyNotFoundException()
+    {
+        // Arrange
+        var asal = LayananType.Default with { LayananId = "L01", LayananName = "Gudang Farmasi" };
+        var tujuan = LayananType.Default with { LayananId = "L02", LayananName = "Rawat Inap" };
+        _layananRepoMock.Setup(x => x.LoadEntity(It.Is<ILayananKey>(k => k.LayananId == "L01")))
+            .Returns(MayBe.From(asal));
+        _layananRepoMock.Setup(x => x.LoadEntity(It.Is<ILayananKey>(k => k.LayananId == "L02")))
+            .Returns(MayBe.From(tujuan));
+        _mutasiBrgRepoMock.Setup(x => x.LoadEntityForUpdate(
+                It.IsAny<IMutasiBrgKey>(),
+                It.IsAny<IDbConnection>(),
+                It.IsAny<IDbTransaction>()))
+            .Returns(MayBe<MutasiBrgModel>.None);
+
+        var handler = CreateCreateDraftAtomicHandler();
+        var command = new MutasiBrgCreateDraftCommand("L01", "L02", MutasiBrgId: "MT_MISSING");
+
+        // Act
+        var act = () => handler.Handle(command, CancellationToken.None);
+
+        // Assert
+        await act.Should().ThrowAsync<KeyNotFoundException>()
+            .WithMessage("*MutasiBrg with Id 'MT_MISSING' not found*");
+    }
+
+    [Fact]
+    public async Task CreateDraft_WithExistingMutasiBrgId_WhenNotDraft_ThrowsInvalidOperationException()
+    {
+        // Arrange
+        var asal = LayananType.Default with { LayananId = "L01", LayananName = "Gudang Farmasi" };
+        var tujuan = LayananType.Default with { LayananId = "L02", LayananName = "Rawat Inap" };
+        _layananRepoMock.Setup(x => x.LoadEntity(It.Is<ILayananKey>(k => k.LayananId == "L01")))
+            .Returns(MayBe.From(asal));
+        _layananRepoMock.Setup(x => x.LoadEntity(It.Is<ILayananKey>(k => k.LayananId == "L02")))
+            .Returns(MayBe.From(tujuan));
+
+        var dispatched = CreateSampleDraft("MT2600088A", "L01", "L02");
+        dispatched.AddItem(MutasiBrgItemModel.Create(new BrgReff("B01", "Item"), "B1", "2027-01-01", 1m, new SatuanType("PCS", "Pcs")));
+        dispatched.Dispatch("USER01");
+
+        _mutasiBrgRepoMock.Setup(x => x.LoadEntityForUpdate(
+                It.Is<IMutasiBrgKey>(k => k.MutasiBrgId == "MT2600088A"),
+                It.IsAny<IDbConnection>(),
+                It.IsAny<IDbTransaction>()))
+            .Returns(MayBe.From(dispatched));
+
+        var handler = CreateCreateDraftAtomicHandler();
+        var command = new MutasiBrgCreateDraftCommand("L01", "L02", MutasiBrgId: "MT2600088A");
+
+        // Act
+        var act = () => handler.Handle(command, CancellationToken.None);
+
+        // Assert
+        await act.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("*is not in Draft state*");
+    }
+
+    [Fact]
+    public async Task CreateDraft_WithExistingMutasiBrgId_AndEmptyItemsList_ClearsExistingItems()
+    {
+        // Arrange
+        var asal = LayananType.Default with { LayananId = "L01", LayananName = "Gudang Farmasi" };
+        var tujuan = LayananType.Default with { LayananId = "L02", LayananName = "Rawat Inap" };
+        _layananRepoMock.Setup(x => x.LoadEntity(It.Is<ILayananKey>(k => k.LayananId == "L01")))
+            .Returns(MayBe.From(asal));
+        _layananRepoMock.Setup(x => x.LoadEntity(It.Is<ILayananKey>(k => k.LayananId == "L02")))
+            .Returns(MayBe.From(tujuan));
+
+        var existingDraft = CreateSampleDraft("MT2600077A", "L01", "L02");
+        existingDraft.AddItem(MutasiBrgItemModel.Create(
+            new BrgReff("OLD01", "Old Item"), "B-OLD", "2027-01-01", 1m, new SatuanType("PCS", "Pcs")));
+
+        _mutasiBrgRepoMock.Setup(x => x.LoadEntityForUpdate(
+                It.Is<IMutasiBrgKey>(k => k.MutasiBrgId == "MT2600077A"),
+                It.IsAny<IDbConnection>(),
+                It.IsAny<IDbTransaction>()))
+            .Returns(MayBe.From(existingDraft));
+
+        var handler = CreateCreateDraftAtomicHandler();
+        var command = new MutasiBrgCreateDraftCommand(
+            "L01",
+            "L02",
+            MutasiBrgId: "MT2600077A",
+            Items: []);
+
+        // Act
+        var response = await handler.Handle(command, CancellationToken.None);
+
+        // Assert
+        response.MutasiBrgId.Should().Be("MT2600077A");
+        _mutasiBrgRepoMock.Verify(x => x.SaveChanges(
+            It.Is<MutasiBrgModel>(m =>
+                m.MutasiBrgId == "MT2600077A" &&
+                m.ListItem.Count == 0),
+            It.IsAny<IDbConnection>(),
+            It.IsAny<IDbTransaction>()), Times.Once);
+    }
+
     #endregion
 
     #region ADD ITEM COMMAND TESTS
@@ -291,7 +705,10 @@ public class MutasiBrgDraftCommandsTest
     {
         // Arrange
         var draft = CreateSampleDraft("MT1000001A");
-        _mutasiBrgRepoMock.Setup(x => x.LoadEntity(It.Is<IMutasiBrgKey>(k => k.MutasiBrgId == "MT1000001A")))
+        _mutasiBrgRepoMock.Setup(x => x.LoadEntityForUpdate(
+                It.Is<IMutasiBrgKey>(k => k.MutasiBrgId == "MT1000001A"),
+                It.IsAny<IDbConnection>(),
+                It.IsAny<IDbTransaction>()))
             .Returns(MayBe.From(draft));
 
         var atkBrg = CreateMockBrg("ATK01", "Kertas HVS A4", isAktif: true, groupRekDkId: "ATK");
@@ -309,13 +726,16 @@ public class MutasiBrgDraftCommandsTest
         await handler.Handle(command, CancellationToken.None);
 
         // Assert
-        _mutasiBrgRepoMock.Verify(x => x.SaveChanges(It.Is<MutasiBrgModel>(m =>
-            m.ListItem.Count == 1 &&
-            m.ListItem[0].Brg.BrgId == "ATK01" &&
-            m.ListItem[0].QtyKirim == 5m &&
-            m.ListItem[0].Satuan.SatuanId == "RIM" &&
-            m.ListItem[0].NoUrut == 1
-        )), Times.Once);
+        _sqlDatabaseMock.Verify(x => x.ExecuteTransaction(It.IsAny<Action<SqlConnection, SqlTransaction>>()), Times.Once);
+        _mutasiBrgRepoMock.Verify(x => x.SaveChanges(
+            It.Is<MutasiBrgModel>(m =>
+                m.ListItem.Count == 1 &&
+                m.ListItem[0].Brg.BrgId == "ATK01" &&
+                m.ListItem[0].QtyKirim == 5m &&
+                m.ListItem[0].Satuan.SatuanId == "RIM" &&
+                m.ListItem[0].NoUrut == 1),
+            It.IsAny<IDbConnection>(),
+            It.IsAny<IDbTransaction>()), Times.Once);
     }
 
     [Fact]
@@ -323,7 +743,10 @@ public class MutasiBrgDraftCommandsTest
     {
         // Arrange
         var draft = CreateSampleDraft("MT1000002A");
-        _mutasiBrgRepoMock.Setup(x => x.LoadEntity(It.Is<IMutasiBrgKey>(k => k.MutasiBrgId == "MT1000002A")))
+        _mutasiBrgRepoMock.Setup(x => x.LoadEntityForUpdate(
+                It.Is<IMutasiBrgKey>(k => k.MutasiBrgId == "MT1000002A"),
+                It.IsAny<IDbConnection>(),
+                It.IsAny<IDbTransaction>()))
             .Returns(MayBe.From(draft));
 
         var obatBrg = CreateMockBrg("MED01", "Paracetamol 500mg", isAktif: true, groupRekDkId: "OBT");
@@ -341,20 +764,26 @@ public class MutasiBrgDraftCommandsTest
         await handler.Handle(command, CancellationToken.None);
 
         // Assert
-        _mutasiBrgRepoMock.Verify(x => x.SaveChanges(It.Is<MutasiBrgModel>(m =>
-            m.ListItem.Count == 1 &&
-            m.ListItem[0].Brg.BrgId == "MED01" &&
-            m.ListItem[0].BatchNo == "BATCH-999" &&
-            m.ListItem[0].ExpiredDate == "2027-06-30" &&
-            m.ListItem[0].QtyKirim == 20m
-        )), Times.Once);
+        _sqlDatabaseMock.Verify(x => x.ExecuteTransaction(It.IsAny<Action<SqlConnection, SqlTransaction>>()), Times.Once);
+        _mutasiBrgRepoMock.Verify(x => x.SaveChanges(
+            It.Is<MutasiBrgModel>(m =>
+                m.ListItem.Count == 1 &&
+                m.ListItem[0].Brg.BrgId == "MED01" &&
+                m.ListItem[0].BatchNo == "BATCH-999" &&
+                m.ListItem[0].ExpiredDate == "2027-06-30" &&
+                m.ListItem[0].QtyKirim == 20m),
+            It.IsAny<IDbConnection>(),
+            It.IsAny<IDbTransaction>()), Times.Once);
     }
 
     [Fact]
     public async Task AddItem_WhenMutasiNotFound_ThrowsKeyNotFoundException()
     {
         // Arrange
-        _mutasiBrgRepoMock.Setup(x => x.LoadEntity(It.IsAny<IMutasiBrgKey>()))
+        _mutasiBrgRepoMock.Setup(x => x.LoadEntityForUpdate(
+                It.IsAny<IMutasiBrgKey>(),
+                It.IsAny<IDbConnection>(),
+                It.IsAny<IDbTransaction>()))
             .Returns(MayBe<MutasiBrgModel>.None);
 
         var handler = CreateAddItemHandler();
@@ -376,7 +805,10 @@ public class MutasiBrgDraftCommandsTest
         draft.AddItem(MutasiBrgItemModel.Create(new BrgReff("B01", "Item"), "B01", "2027-01-01", 1m, new SatuanType("PCS", "Pcs")));
         draft.Dispatch("USER01"); // State -> Dispatched
 
-        _mutasiBrgRepoMock.Setup(x => x.LoadEntity(It.Is<IMutasiBrgKey>(k => k.MutasiBrgId == "MT1000003A")))
+        _mutasiBrgRepoMock.Setup(x => x.LoadEntityForUpdate(
+                It.Is<IMutasiBrgKey>(k => k.MutasiBrgId == "MT1000003A"),
+                It.IsAny<IDbConnection>(),
+                It.IsAny<IDbTransaction>()))
             .Returns(MayBe.From(draft));
 
         var handler = CreateAddItemHandler();
@@ -395,7 +827,10 @@ public class MutasiBrgDraftCommandsTest
     {
         // Arrange
         var draft = CreateSampleDraft("MT1000004A");
-        _mutasiBrgRepoMock.Setup(x => x.LoadEntity(It.Is<IMutasiBrgKey>(k => k.MutasiBrgId == "MT1000004A")))
+        _mutasiBrgRepoMock.Setup(x => x.LoadEntityForUpdate(
+                It.Is<IMutasiBrgKey>(k => k.MutasiBrgId == "MT1000004A"),
+                It.IsAny<IDbConnection>(),
+                It.IsAny<IDbTransaction>()))
             .Returns(MayBe.From(draft));
 
         _brgRepoMock.Setup(x => x.LoadEntity(It.Is<IBrgKey>(k => k.BrgId == "B_NONE")))
@@ -417,7 +852,10 @@ public class MutasiBrgDraftCommandsTest
     {
         // Arrange
         var draft = CreateSampleDraft("MT1000005A");
-        _mutasiBrgRepoMock.Setup(x => x.LoadEntity(It.Is<IMutasiBrgKey>(k => k.MutasiBrgId == "MT1000005A")))
+        _mutasiBrgRepoMock.Setup(x => x.LoadEntityForUpdate(
+                It.Is<IMutasiBrgKey>(k => k.MutasiBrgId == "MT1000005A"),
+                It.IsAny<IDbConnection>(),
+                It.IsAny<IDbTransaction>()))
             .Returns(MayBe.From(draft));
 
         var inactiveBrg = CreateMockBrg("B_INACT", "Obat Nonaktif", isAktif: false, groupRekDkId: "OBT");
@@ -440,7 +878,10 @@ public class MutasiBrgDraftCommandsTest
     {
         // Arrange
         var draft = CreateSampleDraft("MT1000006A");
-        _mutasiBrgRepoMock.Setup(x => x.LoadEntity(It.Is<IMutasiBrgKey>(k => k.MutasiBrgId == "MT1000006A")))
+        _mutasiBrgRepoMock.Setup(x => x.LoadEntityForUpdate(
+                It.Is<IMutasiBrgKey>(k => k.MutasiBrgId == "MT1000006A"),
+                It.IsAny<IDbConnection>(),
+                It.IsAny<IDbTransaction>()))
             .Returns(MayBe.From(draft));
 
         var activeBrg = CreateMockBrg("B01", "Barang Aktif", isAktif: true, groupRekDkId: "ATK");
@@ -466,7 +907,10 @@ public class MutasiBrgDraftCommandsTest
     {
         // Arrange
         var draft = CreateSampleDraft("MT1000007A");
-        _mutasiBrgRepoMock.Setup(x => x.LoadEntity(It.Is<IMutasiBrgKey>(k => k.MutasiBrgId == "MT1000007A")))
+        _mutasiBrgRepoMock.Setup(x => x.LoadEntityForUpdate(
+                It.Is<IMutasiBrgKey>(k => k.MutasiBrgId == "MT1000007A"),
+                It.IsAny<IDbConnection>(),
+                It.IsAny<IDbTransaction>()))
             .Returns(MayBe.From(draft));
 
         var obatBrg = CreateMockBrg("MED02", "Amoxicillin", isAktif: true, groupRekDkId: "OBT");
@@ -484,13 +928,16 @@ public class MutasiBrgDraftCommandsTest
         await handler.Handle(command, CancellationToken.None);
 
         // Assert
-        _mutasiBrgRepoMock.Verify(x => x.SaveChanges(It.Is<MutasiBrgModel>(m =>
-            m.ListItem.Count == 1 &&
-            m.ListItem[0].Brg.BrgId == "MED02" &&
-            m.ListItem[0].BatchNo == "" &&
-            m.ListItem[0].ExpiredDate == "2027-01-01" &&
-            m.ListItem[0].QtyKirim == 10m
-        )), Times.Once);
+        _sqlDatabaseMock.Verify(x => x.ExecuteTransaction(It.IsAny<Action<SqlConnection, SqlTransaction>>()), Times.Once);
+        _mutasiBrgRepoMock.Verify(x => x.SaveChanges(
+            It.Is<MutasiBrgModel>(m =>
+                m.ListItem.Count == 1 &&
+                m.ListItem[0].Brg.BrgId == "MED02" &&
+                m.ListItem[0].BatchNo == "" &&
+                m.ListItem[0].ExpiredDate == "2027-01-01" &&
+                m.ListItem[0].QtyKirim == 10m),
+            It.IsAny<IDbConnection>(),
+            It.IsAny<IDbTransaction>()), Times.Once);
     }
 
     [Fact]
@@ -498,7 +945,10 @@ public class MutasiBrgDraftCommandsTest
     {
         // Arrange
         var draft = CreateSampleDraft("MT1000008A");
-        _mutasiBrgRepoMock.Setup(x => x.LoadEntity(It.Is<IMutasiBrgKey>(k => k.MutasiBrgId == "MT1000008A")))
+        _mutasiBrgRepoMock.Setup(x => x.LoadEntityForUpdate(
+                It.Is<IMutasiBrgKey>(k => k.MutasiBrgId == "MT1000008A"),
+                It.IsAny<IDbConnection>(),
+                It.IsAny<IDbTransaction>()))
             .Returns(MayBe.From(draft));
 
         var bhpBrg = CreateMockBrg("BHP01", "Spuit 3cc", isAktif: true, groupRekDkId: "BHP");
@@ -549,7 +999,10 @@ public class MutasiBrgDraftCommandsTest
         draft.AddItem(item1);
         draft.AddItem(item2);
 
-        _mutasiBrgRepoMock.Setup(x => x.LoadEntity(It.Is<IMutasiBrgKey>(k => k.MutasiBrgId == "MT1000010A")))
+        _mutasiBrgRepoMock.Setup(x => x.LoadEntityForUpdate(
+                It.Is<IMutasiBrgKey>(k => k.MutasiBrgId == "MT1000010A"),
+                It.IsAny<IDbConnection>(),
+                It.IsAny<IDbTransaction>()))
             .Returns(MayBe.From(draft));
 
         var handler = CreateRemoveItemHandler();
@@ -559,18 +1012,24 @@ public class MutasiBrgDraftCommandsTest
         await handler.Handle(command, CancellationToken.None);
 
         // Assert
-        _mutasiBrgRepoMock.Verify(x => x.SaveChanges(It.Is<MutasiBrgModel>(m =>
-            m.ListItem.Count == 1 &&
-            m.ListItem[0].Brg.BrgId == "B02" &&
-            m.ListItem[0].NoUrut == 1 // Reordered to 1
-        )), Times.Once);
+        _sqlDatabaseMock.Verify(x => x.ExecuteTransaction(It.IsAny<Action<SqlConnection, SqlTransaction>>()), Times.Once);
+        _mutasiBrgRepoMock.Verify(x => x.SaveChanges(
+            It.Is<MutasiBrgModel>(m =>
+                m.ListItem.Count == 1 &&
+                m.ListItem[0].Brg.BrgId == "B02" &&
+                m.ListItem[0].NoUrut == 1), // Reordered to 1
+            It.IsAny<IDbConnection>(),
+            It.IsAny<IDbTransaction>()), Times.Once);
     }
 
     [Fact]
     public async Task RemoveItem_WhenMutasiNotFound_ThrowsKeyNotFoundException()
     {
         // Arrange
-        _mutasiBrgRepoMock.Setup(x => x.LoadEntity(It.IsAny<IMutasiBrgKey>()))
+        _mutasiBrgRepoMock.Setup(x => x.LoadEntityForUpdate(
+                It.IsAny<IMutasiBrgKey>(),
+                It.IsAny<IDbConnection>(),
+                It.IsAny<IDbTransaction>()))
             .Returns(MayBe<MutasiBrgModel>.None);
 
         var handler = CreateRemoveItemHandler();
@@ -592,7 +1051,10 @@ public class MutasiBrgDraftCommandsTest
         draft.AddItem(MutasiBrgItemModel.Create(new BrgReff("B01", "Barang"), "", "", 1m, new SatuanType("PCS", "Pcs")));
         draft.Dispatch("USER01"); // State -> Dispatched
 
-        _mutasiBrgRepoMock.Setup(x => x.LoadEntity(It.Is<IMutasiBrgKey>(k => k.MutasiBrgId == "MT1000011A")))
+        _mutasiBrgRepoMock.Setup(x => x.LoadEntityForUpdate(
+                It.Is<IMutasiBrgKey>(k => k.MutasiBrgId == "MT1000011A"),
+                It.IsAny<IDbConnection>(),
+                It.IsAny<IDbTransaction>()))
             .Returns(MayBe.From(draft));
 
         var handler = CreateRemoveItemHandler();
@@ -611,7 +1073,10 @@ public class MutasiBrgDraftCommandsTest
     {
         // Arrange
         var draft = CreateSampleDraft("MT1000012A");
-        _mutasiBrgRepoMock.Setup(x => x.LoadEntity(It.Is<IMutasiBrgKey>(k => k.MutasiBrgId == "MT1000012A")))
+        _mutasiBrgRepoMock.Setup(x => x.LoadEntityForUpdate(
+                It.Is<IMutasiBrgKey>(k => k.MutasiBrgId == "MT1000012A"),
+                It.IsAny<IDbConnection>(),
+                It.IsAny<IDbTransaction>()))
             .Returns(MayBe.From(draft));
 
         var handler = CreateRemoveItemHandler();
@@ -637,6 +1102,542 @@ public class MutasiBrgDraftCommandsTest
 
         // Assert
         await act.Should().ThrowAsync<ArgumentException>();
+    }
+
+    [Fact]
+    public async Task CreateDraft_WithCustomBusinessDate_UsesTglJamProviderNow()
+    {
+        // Arrange
+        var businessNow = new DateTime(2024, 6, 6, 9, 0, 0);
+        var tglJamMock = new Mock<ITglJamProvider>();
+        tglJamMock.Setup(x => x.Now).Returns(businessNow);
+
+        var asal = LayananType.Default with { LayananId = "L01", LayananName = "Gudang Farmasi" };
+        var tujuan = LayananType.Default with { LayananId = "L02", LayananName = "Rawat Inap" };
+        _layananRepoMock.Setup(x => x.LoadEntity(It.Is<ILayananKey>(k => k.LayananId == "L01")))
+            .Returns(MayBe.From(asal));
+        _layananRepoMock.Setup(x => x.LoadEntity(It.Is<ILayananKey>(k => k.LayananId == "L02")))
+            .Returns(MayBe.From(tujuan));
+
+        MutasiBrgModel? savedMutasi = null;
+        _mutasiBrgRepoMock
+            .Setup(x => x.SaveChanges(It.IsAny<MutasiBrgModel>()))
+            .Callback<MutasiBrgModel>(m => savedMutasi = m);
+
+        var handler = new MutasiBrgCreateDraftHandler(
+            _layananRepoMock.Object,
+            _orderMutasiRepoMock.Object,
+            _mutasiBrgRepoMock.Object,
+            tglJamMock.Object);
+
+        // Act
+        await handler.Handle(new MutasiBrgCreateDraftCommand("L01", "L02", UserId: "USER01"), CancellationToken.None);
+
+        // Assert
+        savedMutasi.Should().NotBeNull();
+        savedMutasi!.MutasiBrgDate.Should().Be(businessNow);
+        savedMutasi.AuditTrail.Created.Timestamp.Should().Be(businessNow);
+    }
+
+    #endregion
+
+    #region BATCH AVAILABILITY VALIDATION TESTS (OC-INV-MUTASI-BUG-002)
+
+    private void SetupCreateDraftMasterData(string brgId, string groupRekDkId = "OBT")
+    {
+        var asal = LayananType.Default with { LayananId = "4FM02", LayananName = "Depo Farmasi" };
+        var tujuan = LayananType.Default with { LayananId = "4FM01", LayananName = "Gudang Farmasi" };
+        _layananRepoMock.Setup(x => x.LoadEntity(It.Is<ILayananKey>(k => k.LayananId == "4FM02")))
+            .Returns(MayBe.From(asal));
+        _layananRepoMock.Setup(x => x.LoadEntity(It.Is<ILayananKey>(k => k.LayananId == "4FM01")))
+            .Returns(MayBe.From(tujuan));
+
+        var brg = CreateMockBrg(brgId, $"Barang {brgId}", isAktif: true, groupRekDkId: groupRekDkId);
+        _brgRepoMock.Setup(x => x.LoadEntity(It.Is<IBrgKey>(k => k.BrgId == brgId)))
+            .Returns(MayBe.From(brg));
+
+        var satuan = new SatuanType("PCS", "Pcs");
+        _satuanRepoMock.Setup(x => x.LoadEntity(It.Is<ISatuanKey>(k => k.SatuanId == "PCS")))
+            .Returns(MayBe.From(satuan));
+    }
+
+    [Fact]
+    public async Task CreateDraft_WithValidBatchStock_SavesSuccessfully()
+    {
+        // Arrange
+        SetupCreateDraftMasterData("MED01");
+        _stokLokasiDalMock.Setup(x => x.GetBatchAvailableQty("MED01", "4FM02", "BATCH-A"))
+            .Returns(10m);
+
+        var handler = CreateCreateDraftWithStockHandler();
+        var command = new MutasiBrgCreateDraftCommand(
+            "4FM02", "4FM01",
+            Items: [new MutasiBrgCreateDraftItem("MED01", "BATCH-A", "2027-01-01", 5m, "PCS")]);
+
+        // Act
+        var response = await handler.Handle(command, CancellationToken.None);
+
+        // Assert
+        response.MutasiBrgId.Should().NotBeNullOrWhiteSpace();
+        _mutasiBrgRepoMock.Verify(x => x.SaveChanges(It.IsAny<MutasiBrgModel>(), It.IsAny<IDbConnection>(), It.IsAny<IDbTransaction>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task CreateDraft_WithValidNonBatchStock_SavesSuccessfully()
+    {
+        // Arrange
+        SetupCreateDraftMasterData("6.GELA.H", groupRekDkId: "BHP");
+        _stokLokasiDalMock.Setup(x => x.GetBatchAvailableQty("6.GELA.H", "4FM02", ""))
+            .Returns(12m);
+
+        var handler = CreateCreateDraftWithStockHandler();
+        var command = new MutasiBrgCreateDraftCommand(
+            "4FM02", "4FM01",
+            Items: [new MutasiBrgCreateDraftItem("6.GELA.H", "", "3000-01-01", 4m, "PCS")]);
+
+        // Act
+        var response = await handler.Handle(command, CancellationToken.None);
+
+        // Assert
+        response.MutasiBrgId.Should().NotBeNullOrWhiteSpace();
+        _mutasiBrgRepoMock.Verify(x => x.SaveChanges(It.IsAny<MutasiBrgModel>(), It.IsAny<IDbConnection>(), It.IsAny<IDbTransaction>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task CreateDraft_WhenBatchNotAvailable_ThrowsInvalidOperationException()
+    {
+        // Arrange
+        SetupCreateDraftMasterData("6.GELA.H", groupRekDkId: "BHP");
+        _stokLokasiDalMock.Setup(x => x.GetBatchAvailableQty("6.GELA.H", "4FM02", "e"))
+            .Returns(0m);
+
+        var handler = CreateCreateDraftWithStockHandler();
+        var command = new MutasiBrgCreateDraftCommand(
+            "4FM02", "4FM01",
+            Items: [new MutasiBrgCreateDraftItem("6.GELA.H", "e", "3000-01-01", 2m, "PCS")]);
+
+        // Act
+        var act = () => handler.Handle(command, CancellationToken.None);
+
+        // Assert
+        var ex = await act.Should().ThrowAsync<InvalidOperationException>();
+        ex.WithMessage("*Batch: 'e'*6.GELA.H*4FM02*");
+        _mutasiBrgRepoMock.Verify(x => x.SaveChanges(It.IsAny<MutasiBrgModel>(), It.IsAny<IDbConnection>(), It.IsAny<IDbTransaction>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task CreateDraft_WhenTotalQtyExceedsBatchStock_ThrowsInvalidOperationException()
+    {
+        // Arrange
+        SetupCreateDraftMasterData("MED01");
+        _stokLokasiDalMock.Setup(x => x.GetBatchAvailableQty("MED01", "4FM02", "BATCH-A"))
+            .Returns(10m);
+
+        var handler = CreateCreateDraftWithStockHandler();
+        var command = new MutasiBrgCreateDraftCommand(
+            "4FM02", "4FM01",
+            Items:
+            [
+                new MutasiBrgCreateDraftItem("MED01", "BATCH-A", "2027-01-01", 6m, "PCS"),
+                new MutasiBrgCreateDraftItem("MED01", "BATCH-A", "2027-01-01", 6m, "PCS")
+            ]);
+
+        // Act
+        var act = () => handler.Handle(command, CancellationToken.None);
+
+        // Assert
+        var ex = await act.Should().ThrowAsync<InvalidOperationException>();
+        ex.WithMessage("*MED01*Batch: 'BATCH-A'*4FM02*Tersedia: 10*Dibutuhkan: 12*");
+        _mutasiBrgRepoMock.Verify(x => x.SaveChanges(It.IsAny<MutasiBrgModel>(), It.IsAny<IDbConnection>(), It.IsAny<IDbTransaction>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task AddItem_WithValidBatchStock_AddsItemSuccessfully()
+    {
+        // Arrange
+        var draft = CreateSampleDraft("MT2000001A", asalId: "4FM02", tujuanId: "4FM01");
+        _mutasiBrgRepoMock.Setup(x => x.LoadEntityForUpdate(
+                It.Is<IMutasiBrgKey>(k => k.MutasiBrgId == "MT2000001A"),
+                It.IsAny<IDbConnection>(),
+                It.IsAny<IDbTransaction>()))
+            .Returns(MayBe.From(draft));
+
+        var brg = CreateMockBrg("MED01", "Paracetamol", isAktif: true, groupRekDkId: "OBT");
+        _brgRepoMock.Setup(x => x.LoadEntity(It.Is<IBrgKey>(k => k.BrgId == "MED01")))
+            .Returns(MayBe.From(brg));
+        _satuanRepoMock.Setup(x => x.LoadEntity(It.Is<ISatuanKey>(k => k.SatuanId == "PCS")))
+            .Returns(MayBe.From(new SatuanType("PCS", "Pcs")));
+        _stokLokasiDalMock.Setup(x => x.GetBatchAvailableQty("MED01", "4FM02", "BATCH-A"))
+            .Returns(10m);
+
+        var handler = CreateAddItemWithStockHandler();
+        var command = new MutasiBrgAddItemCommand("MT2000001A", "MED01", "BATCH-A", "2027-01-01", 4m, "PCS");
+
+        // Act
+        await handler.Handle(command, CancellationToken.None);
+
+        // Assert
+        _mutasiBrgRepoMock.Verify(x => x.SaveChanges(
+            It.Is<MutasiBrgModel>(m => m.ListItem.Count == 1 && m.ListItem[0].BatchNo == "BATCH-A"),
+            It.IsAny<IDbConnection>(),
+            It.IsAny<IDbTransaction>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task AddItem_WithValidNonBatchStock_AddsItemSuccessfully()
+    {
+        // Arrange
+        var draft = CreateSampleDraft("MT2000002A", asalId: "4FM02", tujuanId: "4FM01");
+        _mutasiBrgRepoMock.Setup(x => x.LoadEntityForUpdate(
+                It.Is<IMutasiBrgKey>(k => k.MutasiBrgId == "MT2000002A"),
+                It.IsAny<IDbConnection>(),
+                It.IsAny<IDbTransaction>()))
+            .Returns(MayBe.From(draft));
+
+        var brg = CreateMockBrg("6.GELA.H", "Gelang Pasien", isAktif: true, groupRekDkId: "BHP");
+        _brgRepoMock.Setup(x => x.LoadEntity(It.Is<IBrgKey>(k => k.BrgId == "6.GELA.H")))
+            .Returns(MayBe.From(brg));
+        _satuanRepoMock.Setup(x => x.LoadEntity(It.Is<ISatuanKey>(k => k.SatuanId == "PCS")))
+            .Returns(MayBe.From(new SatuanType("PCS", "Pcs")));
+        _stokLokasiDalMock.Setup(x => x.GetBatchAvailableQty("6.GELA.H", "4FM02", ""))
+            .Returns(8m);
+
+        var handler = CreateAddItemWithStockHandler();
+        var command = new MutasiBrgAddItemCommand("MT2000002A", "6.GELA.H", "", "3000-01-01", 3m, "PCS");
+
+        // Act
+        await handler.Handle(command, CancellationToken.None);
+
+        // Assert
+        _mutasiBrgRepoMock.Verify(x => x.SaveChanges(
+            It.Is<MutasiBrgModel>(m => m.ListItem.Count == 1 && m.ListItem[0].BatchNo == ""),
+            It.IsAny<IDbConnection>(),
+            It.IsAny<IDbTransaction>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task AddItem_WhenBatchNotAvailable_ThrowsInvalidOperationException()
+    {
+        // Arrange
+        var draft = CreateSampleDraft("MT2000003A", asalId: "4FM02", tujuanId: "4FM01");
+        _mutasiBrgRepoMock.Setup(x => x.LoadEntityForUpdate(
+                It.Is<IMutasiBrgKey>(k => k.MutasiBrgId == "MT2000003A"),
+                It.IsAny<IDbConnection>(),
+                It.IsAny<IDbTransaction>()))
+            .Returns(MayBe.From(draft));
+
+        var brg = CreateMockBrg("6.GELA.H", "Gelang Pasien", isAktif: true, groupRekDkId: "BHP");
+        _brgRepoMock.Setup(x => x.LoadEntity(It.Is<IBrgKey>(k => k.BrgId == "6.GELA.H")))
+            .Returns(MayBe.From(brg));
+        _satuanRepoMock.Setup(x => x.LoadEntity(It.Is<ISatuanKey>(k => k.SatuanId == "PCS")))
+            .Returns(MayBe.From(new SatuanType("PCS", "Pcs")));
+        _stokLokasiDalMock.Setup(x => x.GetBatchAvailableQty("6.GELA.H", "4FM02", "e"))
+            .Returns(0m);
+
+        var handler = CreateAddItemWithStockHandler();
+        var command = new MutasiBrgAddItemCommand("MT2000003A", "6.GELA.H", "e", "3000-01-01", 1m, "PCS");
+
+        // Act
+        var act = () => handler.Handle(command, CancellationToken.None);
+
+        // Assert
+        var ex = await act.Should().ThrowAsync<InvalidOperationException>();
+        ex.WithMessage("*Batch: 'e'*6.GELA.H*4FM02*");
+        _mutasiBrgRepoMock.Verify(x => x.SaveChanges(It.IsAny<MutasiBrgModel>(), It.IsAny<IDbConnection>(), It.IsAny<IDbTransaction>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task AddItem_WhenNonBatchStockEmpty_ThrowsInvalidOperationExceptionWithNonBatchContext()
+    {
+        // Arrange
+        var draft = CreateSampleDraft("MT2000004A", asalId: "4FM02", tujuanId: "4FM01");
+        _mutasiBrgRepoMock.Setup(x => x.LoadEntityForUpdate(
+                It.Is<IMutasiBrgKey>(k => k.MutasiBrgId == "MT2000004A"),
+                It.IsAny<IDbConnection>(),
+                It.IsAny<IDbTransaction>()))
+            .Returns(MayBe.From(draft));
+
+        var brg = CreateMockBrg("6.GELA.H", "Gelang Pasien", isAktif: true, groupRekDkId: "BHP");
+        _brgRepoMock.Setup(x => x.LoadEntity(It.Is<IBrgKey>(k => k.BrgId == "6.GELA.H")))
+            .Returns(MayBe.From(brg));
+        _satuanRepoMock.Setup(x => x.LoadEntity(It.Is<ISatuanKey>(k => k.SatuanId == "PCS")))
+            .Returns(MayBe.From(new SatuanType("PCS", "Pcs")));
+        _stokLokasiDalMock.Setup(x => x.GetBatchAvailableQty("6.GELA.H", "4FM02", ""))
+            .Returns(0m);
+
+        var handler = CreateAddItemWithStockHandler();
+        var command = new MutasiBrgAddItemCommand("MT2000004A", "6.GELA.H", "", "3000-01-01", 1m, "PCS");
+
+        // Act
+        var act = () => handler.Handle(command, CancellationToken.None);
+
+        // Assert
+        var ex = await act.Should().ThrowAsync<InvalidOperationException>();
+        ex.WithMessage("*Non-Batch*6.GELA.H*4FM02*");
+        _mutasiBrgRepoMock.Verify(x => x.SaveChanges(It.IsAny<MutasiBrgModel>(), It.IsAny<IDbConnection>(), It.IsAny<IDbTransaction>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task AddItem_WhenAccumulatedDraftQtyExceedsBatchStock_ThrowsInvalidOperationException()
+    {
+        // Arrange
+        var draft = CreateSampleDraft("MT2000005A", asalId: "4FM02", tujuanId: "4FM01");
+        var satuan = new SatuanType("PCS", "Pcs");
+        draft.AddItem(MutasiBrgItemModel.Create(new BrgReff("MED01", "Paracetamol"), "BATCH-A", "2027-01-01", 7m, satuan));
+
+        _mutasiBrgRepoMock.Setup(x => x.LoadEntityForUpdate(
+                It.Is<IMutasiBrgKey>(k => k.MutasiBrgId == "MT2000005A"),
+                It.IsAny<IDbConnection>(),
+                It.IsAny<IDbTransaction>()))
+            .Returns(MayBe.From(draft));
+
+        var brg = CreateMockBrg("MED01", "Paracetamol", isAktif: true, groupRekDkId: "OBT");
+        _brgRepoMock.Setup(x => x.LoadEntity(It.Is<IBrgKey>(k => k.BrgId == "MED01")))
+            .Returns(MayBe.From(brg));
+        _satuanRepoMock.Setup(x => x.LoadEntity(It.Is<ISatuanKey>(k => k.SatuanId == "PCS")))
+            .Returns(MayBe.From(satuan));
+        _stokLokasiDalMock.Setup(x => x.GetBatchAvailableQty("MED01", "4FM02", "BATCH-A"))
+            .Returns(10m);
+
+        var handler = CreateAddItemWithStockHandler();
+        var command = new MutasiBrgAddItemCommand("MT2000005A", "MED01", "BATCH-A", "2027-01-01", 4m, "PCS");
+
+        // Act
+        var act = () => handler.Handle(command, CancellationToken.None);
+
+        // Assert
+        var ex = await act.Should().ThrowAsync<InvalidOperationException>();
+        ex.WithMessage("*MED01*Batch: 'BATCH-A'*4FM02*Tersedia: 10*Dibutuhkan: 11*");
+        _mutasiBrgRepoMock.Verify(x => x.SaveChanges(It.IsAny<MutasiBrgModel>(), It.IsAny<IDbConnection>(), It.IsAny<IDbTransaction>()), Times.Never);
+    }
+
+    [Theory]
+    [InlineData("BHP", "")]
+    [InlineData("OBT", "3000-01-01")]
+    public async Task CreateDraft_PharmacyWithEmptyOrSentinelExpiredDate_WhenNoEdStockExists_SavesWithEmptyExpiredDate(
+        string groupRekDkId,
+        string inputExpiredDate)
+    {
+        // Arrange
+        SetupCreateDraftMasterData("6.GELA.H", groupRekDkId: groupRekDkId);
+        _stokLokasiDalMock.Setup(x => x.GetBatchAvailableQty("6.GELA.H", "4FM02", ""))
+            .Returns(12m);
+        _stokLokasiDalMock.Setup(x => x.GetBatchLotAvailableQty("6.GELA.H", "4FM02", "", "3000-01-01"))
+            .Returns(5m);
+        _stokLokasiDalMock.Setup(x => x.GetBatchLotAvailableQty("6.GELA.H", "4FM02", "", ""))
+            .Returns(5m);
+
+        MutasiBrgModel? saved = null;
+        _mutasiBrgRepoMock
+            .Setup(x => x.SaveChanges(It.IsAny<MutasiBrgModel>(), It.IsAny<IDbConnection>(), It.IsAny<IDbTransaction>()))
+            .Callback<MutasiBrgModel, IDbConnection, IDbTransaction>((m, _, _) => saved = m);
+
+        var handler = CreateCreateDraftWithStockHandler();
+        var command = new MutasiBrgCreateDraftCommand(
+            "4FM02", "4FM01",
+            Items: [new MutasiBrgCreateDraftItem("6.GELA.H", "", inputExpiredDate, 4m, "PCS")]);
+
+        // Act
+        var response = await handler.Handle(command, CancellationToken.None);
+
+        // Assert
+        response.MutasiBrgId.Should().NotBeNullOrWhiteSpace();
+        saved.Should().NotBeNull();
+        saved!.ListItem.Should().ContainSingle();
+        saved.ListItem[0].ExpiredDate.Should().Be(string.Empty);
+    }
+
+    [Fact]
+    public async Task CreateDraft_PharmacyWithEmptyExpiredDate_WhenOnlyDatedStockExists_ThrowsArgumentException()
+    {
+        // Arrange
+        SetupCreateDraftMasterData("1.FURO", groupRekDkId: "OBT");
+        _stokLokasiDalMock.Setup(x => x.GetBatchAvailableQty("1.FURO", "4FM02", ""))
+            .Returns(50m);
+        _stokLokasiDalMock.Setup(x => x.GetBatchLotAvailableQty("1.FURO", "4FM02", "", "3000-01-01"))
+            .Returns(0m);
+
+        var handler = CreateCreateDraftWithStockHandler();
+        var command = new MutasiBrgCreateDraftCommand(
+            "4FM02", "4FM01",
+            Items: [new MutasiBrgCreateDraftItem("1.FURO", "", "", 5m, "PCS")]);
+
+        // Act
+        var act = () => handler.Handle(command, CancellationToken.None);
+
+        // Assert
+        var ex = await act.Should().ThrowAsync<ArgumentException>();
+        ex.WithMessage("*ExpiredDate wajib diisi dengan format tanggal yang valid untuk barang farmasi (OBT)*");
+        _mutasiBrgRepoMock.Verify(x => x.SaveChanges(It.IsAny<MutasiBrgModel>(), It.IsAny<IDbConnection>(), It.IsAny<IDbTransaction>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task CreateDraft_PharmacyWithInvalidExpiredDate_EvenWhenNoEdStockExists_ThrowsArgumentException()
+    {
+        // Arrange
+        SetupCreateDraftMasterData("6.GELA.H", groupRekDkId: "BHP");
+        _stokLokasiDalMock.Setup(x => x.GetBatchLotAvailableQty("6.GELA.H", "4FM02", "", "3000-01-01"))
+            .Returns(5m);
+
+        var handler = CreateCreateDraftWithStockHandler();
+        var command = new MutasiBrgCreateDraftCommand(
+            "4FM02", "4FM01",
+            Items: [new MutasiBrgCreateDraftItem("6.GELA.H", "", "invalid-date", 2m, "PCS")]);
+
+        // Act
+        var act = () => handler.Handle(command, CancellationToken.None);
+
+        // Assert
+        var ex = await act.Should().ThrowAsync<ArgumentException>();
+        ex.WithMessage("*ExpiredDate wajib diisi dengan format tanggal yang valid untuk barang farmasi (BHP)*");
+    }
+
+    [Fact]
+    public async Task CreateDraft_MultiLotNonBatchDifferentEd_WhenSelectedLotQtyExceeded_ThrowsInvalidOperationException()
+    {
+        // Arrange
+        SetupCreateDraftMasterData("1.FURO", groupRekDkId: "OBT");
+        _stokLokasiDalMock.Setup(x => x.GetBatchAvailableQty("1.FURO", "4FM02", ""))
+            .Returns(70m);
+        _stokLokasiDalMock.Setup(x => x.GetBatchLotAvailableQty("1.FURO", "4FM02", "", "2029-04-01"))
+            .Returns(50m);
+
+        var handler = CreateCreateDraftWithStockHandler();
+        var command = new MutasiBrgCreateDraftCommand(
+            "4FM02", "4FM01",
+            Items: [new MutasiBrgCreateDraftItem("1.FURO", "", "2029-04-01", 60m, "PCS")]);
+
+        // Act
+        var act = () => handler.Handle(command, CancellationToken.None);
+
+        // Assert
+        var ex = await act.Should().ThrowAsync<InvalidOperationException>();
+        ex.WithMessage("*1.FURO*Non-Batch*2029-04-01*Tersedia: 50*Dibutuhkan: 60*");
+    }
+
+    [Fact]
+    public async Task AddItem_PharmacyWithEmptyExpiredDate_WhenNoEdStockExists_SavesWithEmptyExpiredDate()
+    {
+        // Arrange
+        var draft = CreateSampleDraft("MT2000006A", asalId: "4FM02", tujuanId: "4FM01");
+        _mutasiBrgRepoMock.Setup(x => x.LoadEntityForUpdate(
+                It.Is<IMutasiBrgKey>(k => k.MutasiBrgId == "MT2000006A"),
+                It.IsAny<IDbConnection>(),
+                It.IsAny<IDbTransaction>()))
+            .Returns(MayBe.From(draft));
+
+        var brg = CreateMockBrg("2 CATS 3", "Catgut", isAktif: true, groupRekDkId: "BHP");
+        _brgRepoMock.Setup(x => x.LoadEntity(It.Is<IBrgKey>(k => k.BrgId == "2 CATS 3")))
+            .Returns(MayBe.From(brg));
+        _satuanRepoMock.Setup(x => x.LoadEntity(It.Is<ISatuanKey>(k => k.SatuanId == "PCS")))
+            .Returns(MayBe.From(new SatuanType("PCS", "Pcs")));
+        _stokLokasiDalMock.Setup(x => x.GetBatchAvailableQty("2 CATS 3", "4FM02", ""))
+            .Returns(10m);
+        _stokLokasiDalMock.Setup(x => x.GetBatchLotAvailableQty("2 CATS 3", "4FM02", "", "3000-01-01"))
+            .Returns(10m);
+        _stokLokasiDalMock.Setup(x => x.GetBatchLotAvailableQty("2 CATS 3", "4FM02", "", ""))
+            .Returns(10m);
+
+        var handler = CreateAddItemWithStockHandler();
+        var command = new MutasiBrgAddItemCommand("MT2000006A", "2 CATS 3", "", "", 3m, "PCS");
+
+        // Act
+        await handler.Handle(command, CancellationToken.None);
+
+        // Assert
+        _mutasiBrgRepoMock.Verify(x => x.SaveChanges(
+            It.Is<MutasiBrgModel>(m => m.ListItem.Count == 1 && m.ListItem[0].ExpiredDate == ""),
+            It.IsAny<IDbConnection>(),
+            It.IsAny<IDbTransaction>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task AddItem_PharmacyWithEmptyExpiredDate_WhenOnlyDatedStockExists_ThrowsArgumentException()
+    {
+        // Arrange
+        var draft = CreateSampleDraft("MT2000007A", asalId: "4FM02", tujuanId: "4FM01");
+        _mutasiBrgRepoMock.Setup(x => x.LoadEntityForUpdate(
+                It.Is<IMutasiBrgKey>(k => k.MutasiBrgId == "MT2000007A"),
+                It.IsAny<IDbConnection>(),
+                It.IsAny<IDbTransaction>()))
+            .Returns(MayBe.From(draft));
+
+        var brg = CreateMockBrg("1.FURO", "Furosemide", isAktif: true, groupRekDkId: "OBT");
+        _brgRepoMock.Setup(x => x.LoadEntity(It.Is<IBrgKey>(k => k.BrgId == "1.FURO")))
+            .Returns(MayBe.From(brg));
+        _satuanRepoMock.Setup(x => x.LoadEntity(It.Is<ISatuanKey>(k => k.SatuanId == "PCS")))
+            .Returns(MayBe.From(new SatuanType("PCS", "Pcs")));
+        _stokLokasiDalMock.Setup(x => x.GetBatchAvailableQty("1.FURO", "4FM02", ""))
+            .Returns(50m);
+        _stokLokasiDalMock.Setup(x => x.GetBatchLotAvailableQty("1.FURO", "4FM02", "", "3000-01-01"))
+            .Returns(0m);
+
+        var handler = CreateAddItemWithStockHandler();
+        var command = new MutasiBrgAddItemCommand("MT2000007A", "1.FURO", "", "", 3m, "PCS");
+
+        // Act
+        var act = () => handler.Handle(command, CancellationToken.None);
+
+        // Assert
+        var ex = await act.Should().ThrowAsync<ArgumentException>();
+        ex.WithMessage("*ExpiredDate wajib diisi dengan format tanggal yang valid untuk barang farmasi (OBT)*");
+    }
+
+    [Fact]
+    public async Task CreateDraft_NonPharmacyWithNoEdLotZeroStock_ThrowsInvalidOperationException()
+    {
+        // Arrange
+        SetupCreateDraftMasterData("ATK01", groupRekDkId: "ATK");
+        _stokLokasiDalMock.Setup(x => x.GetBatchAvailableQty("ATK01", "4FM02", ""))
+            .Returns(10m);
+        _stokLokasiDalMock.Setup(x => x.GetBatchLotAvailableQty("ATK01", "4FM02", "", ""))
+            .Returns(0m);
+
+        var handler = CreateCreateDraftWithStockHandler();
+        var command = new MutasiBrgCreateDraftCommand(
+            "4FM02", "4FM01",
+            Items: [new MutasiBrgCreateDraftItem("ATK01", "", "", 2m, "PCS")]);
+
+        // Act
+        var act = () => handler.Handle(command, CancellationToken.None);
+
+        // Assert
+        var ex = await act.Should().ThrowAsync<InvalidOperationException>();
+        ex.WithMessage("*Non-Batch*tanpa ED*ATK01*4FM02*");
+        _mutasiBrgRepoMock.Verify(x => x.SaveChanges(It.IsAny<MutasiBrgModel>(), It.IsAny<IDbConnection>(), It.IsAny<IDbTransaction>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task AddItem_NonPharmacyWithNoEdLotZeroStock_ThrowsInvalidOperationException()
+    {
+        // Arrange
+        var draft = CreateSampleDraft("MT2000008A", asalId: "4FM02", tujuanId: "4FM01");
+        _mutasiBrgRepoMock.Setup(x => x.LoadEntityForUpdate(
+                It.Is<IMutasiBrgKey>(k => k.MutasiBrgId == "MT2000008A"),
+                It.IsAny<IDbConnection>(),
+                It.IsAny<IDbTransaction>()))
+            .Returns(MayBe.From(draft));
+
+        var brg = CreateMockBrg("ATK01", "Kertas HVS", isAktif: true, groupRekDkId: "ATK");
+        _brgRepoMock.Setup(x => x.LoadEntity(It.Is<IBrgKey>(k => k.BrgId == "ATK01")))
+            .Returns(MayBe.From(brg));
+        _satuanRepoMock.Setup(x => x.LoadEntity(It.Is<ISatuanKey>(k => k.SatuanId == "PCS")))
+            .Returns(MayBe.From(new SatuanType("PCS", "Pcs")));
+        _stokLokasiDalMock.Setup(x => x.GetBatchAvailableQty("ATK01", "4FM02", "BATCH-X"))
+            .Returns(5m);
+        _stokLokasiDalMock.Setup(x => x.GetBatchLotAvailableQty("ATK01", "4FM02", "BATCH-X", ""))
+            .Returns(0m);
+
+        var handler = CreateAddItemWithStockHandler();
+        var command = new MutasiBrgAddItemCommand("MT2000008A", "ATK01", "BATCH-X", "", 1m, "PCS");
+
+        // Act
+        var act = () => handler.Handle(command, CancellationToken.None);
+
+        // Assert
+        var ex = await act.Should().ThrowAsync<InvalidOperationException>();
+        ex.WithMessage("*Batch: 'BATCH-X'*tanpa ED*ATK01*4FM02*");
+        _mutasiBrgRepoMock.Verify(x => x.SaveChanges(It.IsAny<MutasiBrgModel>(), It.IsAny<IDbConnection>(), It.IsAny<IDbTransaction>()), Times.Never);
     }
 
     #endregion

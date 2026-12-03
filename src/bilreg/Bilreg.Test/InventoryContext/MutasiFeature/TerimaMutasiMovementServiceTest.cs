@@ -107,7 +107,7 @@ public class TerimaMutasiMovementServiceTest
                 6m,
                 new SatuanType("TAB", "Tablet")));
 
-            _dispatchMovement.DeductStock(mutasi, conn, trans);
+            _dispatchMovement.DeductStockAutoFefo(mutasi, conn, trans);
 
             var terima = TerimaMutasiModel.CreateConfirmed(
                 mutasiId,
@@ -200,7 +200,7 @@ public class TerimaMutasiMovementServiceTest
                 8m,
                 new SatuanType("TAB", "Tablet")));
 
-            _dispatchMovement.DeductStock(mutasi, conn, trans);
+            _dispatchMovement.DeductStockAutoFefo(mutasi, conn, trans);
 
             var terima = TerimaMutasiModel.CreateConfirmed(
                 mutasiId,

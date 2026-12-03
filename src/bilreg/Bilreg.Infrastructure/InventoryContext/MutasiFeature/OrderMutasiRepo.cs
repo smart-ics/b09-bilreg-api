@@ -1,3 +1,4 @@
+using System.Data;
 using Bilreg.Application.InventoryContext.MutasiFeature;
 using Bilreg.Domain.AdmisiContext.LayananFeature;
 using Bilreg.Domain.InventoryContext.MutasiFeature;
@@ -28,27 +29,13 @@ public class OrderMutasiRepo : IOrderMutasiRepo
     public IEnumerable<OrderMutasiHeaderView> ListData(Periode filter)
     {
         var listDto = _orderMutasiDal.ListData(filter) ?? [];
-        var result = listDto.Select(x => 
-            new OrderMutasiHeaderView(
-                x.OrderMutasiId, x.OrderMutasiDate, x.State, 
-                new LayananReff(x.LayananOrderId, x.LayananOrderName),
-                new LayananReff(x.LayananTujuanId, x.LayananTujuanName),
-                x.Priority,
-                x.OrderNote));
-        return result;
+        return listDto.Select(MapToHeaderView);
     }
 
     public IEnumerable<OrderMutasiHeaderView> ListData(ILayananKey layananOrder, Periode filter)
     {
         var listDto = _orderMutasiDal.ListData(layananOrder, filter) ?? [];
-        var result = listDto.Select(x =>
-            new OrderMutasiHeaderView(
-                x.OrderMutasiId, x.OrderMutasiDate, x.State,
-                new LayananReff(x.LayananOrderId, x.LayananOrderName),
-                new LayananReff(x.LayananTujuanId, x.LayananTujuanName),
-                x.Priority,
-                x.OrderNote));
-        return result;
+        return listDto.Select(MapToHeaderView);
     }
 
     public IEnumerable<OrderMutasiHeaderView> ListByLayananOrder(ILayananKey layananOrder, Periode filter)
@@ -57,27 +44,16 @@ public class OrderMutasiRepo : IOrderMutasiRepo
     public IEnumerable<OrderMutasiHeaderView> ListDraftState()
     {
         var listDto = _orderMutasiDal.ListDraftState() ?? [];
-        var result = listDto.Select(x =>
-            new OrderMutasiHeaderView(
-                x.OrderMutasiId, x.OrderMutasiDate, x.State,
-                new LayananReff(x.LayananOrderId, x.LayananOrderName),
-                new LayananReff(x.LayananTujuanId, x.LayananTujuanName),
-                x.Priority,
-                x.OrderNote));
-        return result;
+        return listDto.Select(MapToHeaderView);
     }
 
     public IEnumerable<OrderMutasiHeaderView> ListApprovedState(Periode filter)
+        => ListApprovedState(filter, null);
+
+    public IEnumerable<OrderMutasiHeaderView> ListApprovedState(Periode filter, string? layananTujuanId)
     {
-        var listDto = _orderMutasiDal.ListApprovedState(filter) ?? [];
-        var result = listDto.Select(x =>
-            new OrderMutasiHeaderView(
-                x.OrderMutasiId, x.OrderMutasiDate, x.State,
-                new LayananReff(x.LayananOrderId, x.LayananOrderName),
-                new LayananReff(x.LayananTujuanId, x.LayananTujuanName),
-                x.Priority,
-                x.OrderNote));
-        return result;
+        var listDto = _orderMutasiDal.ListApprovedState(filter, layananTujuanId) ?? [];
+        return listDto.Select(MapToHeaderView);
     }
 
     public MayBe<OrderMutasiModel> LoadEntity(IOrderMutasiKey key)
@@ -102,5 +78,33 @@ public class OrderMutasiRepo : IOrderMutasiRepo
             .Select(x => OrderMutasiItemDto.FromModel(model.OrderMutasiId, x));
         _orderMutasiItemDal.Delete(model);
         _orderMutasiItemDal.Insert(listBrgDto);
+    }
+
+    public void SaveChanges(OrderMutasiModel model, IDbConnection conn, IDbTransaction trans)
+    {
+        var dto = OrderMutasiDto.FromModel(model);
+        var existing = _orderMutasiDal.GetData(model, conn, trans);
+        if (existing is not null)
+            _orderMutasiDal.Update(dto, conn, trans);
+        else
+            _orderMutasiDal.Insert(dto, conn, trans);
+
+        var listBrgDto = model.ListItem
+            .Select(x => OrderMutasiItemDto.FromModel(model.OrderMutasiId, x));
+        _orderMutasiItemDal.Delete(model, conn, trans);
+        _orderMutasiItemDal.Insert(listBrgDto, conn, trans);
+    }
+
+    private static OrderMutasiHeaderView MapToHeaderView(OrderMutasiDto dto)
+    {
+        return new OrderMutasiHeaderView(
+            dto.OrderMutasiId,
+            dto.OrderMutasiDate,
+            dto.State,
+            new LayananReff(dto.LayananOrderId, dto.LayananOrderName),
+            new LayananReff(dto.LayananTujuanId, dto.LayananTujuanName),
+            dto.Priority,
+            dto.OrderNote,
+            dto.DecisionReason);
     }
 }

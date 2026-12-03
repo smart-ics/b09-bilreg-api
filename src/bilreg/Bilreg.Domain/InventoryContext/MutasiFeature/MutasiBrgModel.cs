@@ -186,7 +186,7 @@ public class MutasiBrgModel : IMutasiBrgKey
         AuditTrail.Modif(issuerUserId, MutasiBrgDate);
     }
 
-    public void Cancel(string reason, string userId)
+    public void Cancel(string reason, string userId, DateTime? cancelDate = null)
     {
         if (State != MutasiBrgStateEnum.Dispatched)
             throw new InvalidOperationException($"Pembatalan hanya diizinkan jika status Dispatched. Status saat ini: {State}");
@@ -199,7 +199,7 @@ public class MutasiBrgModel : IMutasiBrgKey
 
         CancelReason = reason.Trim();
         State = MutasiBrgStateEnum.Cancelled;
-        AuditTrail.Batal(userId.Trim(), DateTime.Now);
+        AuditTrail.Batal(userId.Trim(), cancelDate ?? DateTime.Now);
     }
 
     [Obsolete("Use Cancel(reason, userId) instead.")]
@@ -227,6 +227,32 @@ public class MutasiBrgModel : IMutasiBrgKey
     {
         GuardDraft();
         OrderMutasiId = orderMutasiId?.Trim() ?? string.Empty;
+    }
+
+    public void ClearItems()
+    {
+        GuardDraft();
+        _listItem.Clear();
+    }
+
+    public void ReplaceItems(IEnumerable<MutasiBrgItemModel> items)
+    {
+        GuardDraft();
+        Guard.Against.Null(items, nameof(items));
+
+        var snapshot = _listItem.ToList();
+        try
+        {
+            _listItem.Clear();
+            foreach (var item in items)
+                AddItem(item);
+        }
+        catch
+        {
+            _listItem.Clear();
+            _listItem.AddRange(snapshot);
+            throw;
+        }
     }
 
     private void Reorder()

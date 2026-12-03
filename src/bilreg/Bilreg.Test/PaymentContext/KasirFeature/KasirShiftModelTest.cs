@@ -25,6 +25,7 @@ public class KasirShiftModelTest
         sut.ShiftId.Length.Should().Be(10);
         sut.KodeShift.Should().Be("1");
         sut.KasirId.Should().Be("KASIR-01");
+        sut.KasirName.Should().Be(string.Empty);
         sut.Loket.Should().Be("Loket 01");
         sut.SaldoAwal.Should().Be(500_000m);
         sut.TglShift.Should().Be("2026-11-07");

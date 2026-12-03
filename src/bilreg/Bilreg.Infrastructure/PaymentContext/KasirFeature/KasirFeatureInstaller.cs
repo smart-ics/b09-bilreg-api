@@ -19,7 +19,7 @@ public static class KasirFeatureInstaller
         services.AddScoped<ITrsJenisPaymentDal, TrsJenisPaymentDal>();
         services.AddScoped<ITrsKasirItemDal, TrsKasirItemDal>();
         services.AddScoped<ITrsKasirLegacyDal, TrsKasirLegacyDal>();
-        services.AddScoped<IKasirSupervisorAuthDal, KasirSupervisorAuthDal>();
+        services.AddScoped<IKasirReceiptContextDal, KasirReceiptContextDal>();
         return services;
     }
 }

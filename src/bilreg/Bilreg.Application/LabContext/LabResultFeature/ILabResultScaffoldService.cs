@@ -10,13 +10,14 @@ public interface ILabResultScaffoldService
     IReadOnlyList<LabResultItemCapture> BuildCaptures(
         IReadOnlyList<LabResultScaffoldLine> scaffold,
         IEnumerable<LabResultRecordValueDto> values,
-        IEnumerable<LabResultRecordItemInputDto>? explicitItems = null);
+        IEnumerable<LabResultRecordItemInputDto>? explicitItems = null,
+        LaboratoryServiceType serviceType = LaboratoryServiceType.ClinicalPathology);
 
     IReadOnlyList<LabResultItemModel> BuildStructureOnlyItems(
         IReadOnlyList<LabResultScaffoldLine> scaffold);
 }
 
-public record LabResultRecordValueDto(string ComponentId, string Value);
+public record LabResultRecordValueDto(string ComponentId, string Value, int? FlagStatus = null);
 
 public record LabResultRecordItemInputDto(
     string? TestId = null,
@@ -30,4 +31,5 @@ public record LabResultRecordItemInputDto(
     string? NarrativeValue = null,
     string? Unit = null,
     string? ReferenceRangeText = null,
-    string? Value = null);
+    string? Value = null,
+    int? FlagStatus = null);

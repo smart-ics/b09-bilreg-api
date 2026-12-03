@@ -1,6 +1,8 @@
 using Ardalis.GuardClauses;
+using Bilreg.Domain.BrgContext.BrgFeature;
 using Bilreg.Domain.InventoryContext.MutasiFeature;
 using MediatR;
+using Nuna.Lib.ValidationHelper;
 
 namespace Bilreg.Application.InventoryContext.MutasiFeature.UseCases;
 
@@ -12,17 +14,30 @@ public class MutasiBrgDispatchHandler : IRequestHandler<MutasiBrgDispatchCommand
     private readonly IMutasiBrgMovementService _movementService;
     private readonly ISqlDatabase _sqlDatabase;
     private readonly IOrderMutasiRepo? _orderMutasiRepo;
+    private readonly ITglJamProvider? _tglJamProvider;
 
     public MutasiBrgDispatchHandler(
         IMutasiBrgRepo mutasiBrgRepo,
         IMutasiBrgMovementService movementService,
         ISqlDatabase sqlDatabase,
-        IOrderMutasiRepo? orderMutasiRepo = null)
+        IOrderMutasiRepo? orderMutasiRepo = null,
+        ITglJamProvider? tglJamProvider = null)
     {
         _mutasiBrgRepo = mutasiBrgRepo;
         _movementService = movementService;
         _sqlDatabase = sqlDatabase;
         _orderMutasiRepo = orderMutasiRepo;
+        _tglJamProvider = tglJamProvider;
+    }
+
+    public MutasiBrgDispatchHandler(
+        IMutasiBrgRepo mutasiBrgRepo,
+        IMutasiBrgMovementService movementService,
+        ISqlDatabase sqlDatabase,
+        ITglJamProvider tglJamProvider,
+        IOrderMutasiRepo? orderMutasiRepo = null)
+        : this(mutasiBrgRepo, movementService, sqlDatabase, orderMutasiRepo, tglJamProvider)
+    {
     }
 
     public Task Handle(MutasiBrgDispatchCommand request, CancellationToken cancellationToken)
@@ -47,35 +62,47 @@ public class MutasiBrgDispatchHandler : IRequestHandler<MutasiBrgDispatchCommand
             throw new InvalidOperationException("Mutasi barang harus memiliki minimal 1 item untuk di-dispatch.");
 
         // 4. Atomic transaction
+        var now = _tglJamProvider?.Now ?? DateTime.Now;
         _sqlDatabase.ExecuteTransaction((conn, trans) =>
         {
-            mutasi.Dispatch(request.UserId);
+            mutasi.Dispatch(request.UserId, now);
             _movementService.DeductStock(mutasi, conn, trans);
 
-            if (!string.IsNullOrWhiteSpace(mutasi.OrderMutasiId) && _orderMutasiRepo is not null)
+            if (!string.IsNullOrWhiteSpace(mutasi.OrderMutasiId) && mutasi.OrderMutasiId != "-" && _orderMutasiRepo is not null)
             {
                 var orderKey = OrderMutasiModel.Key(mutasi.OrderMutasiId);
                 var orderMaybe = _orderMutasiRepo.LoadEntity(orderKey);
-                if (orderMaybe.HasValue)
-                {
-                    var orderMutasi = orderMaybe.Value;
-                    if (orderMutasi.State == OrderMutasiStateEnum.Approved)
-                    {
-                        var isFulfilled = orderMutasi.ListItem.Count > 0 && orderMutasi.ListItem.All(orderItem =>
-                        {
-                            var dispatchedQty = mutasi.ListItem
-                                .Where(x => x.Brg.BrgId == orderItem.Brg.BrgId)
-                                .Sum(x => x.QtyKirim);
-                            return dispatchedQty >= orderItem.Qty;
-                        });
+                if (!orderMaybe.HasValue)
+                    throw new KeyNotFoundException($"OrderMutasi '{mutasi.OrderMutasiId}' not found.");
 
-                        if (isFulfilled)
-                        {
-                            orderMutasi.Complete();
-                            _orderMutasiRepo.SaveChanges(orderMutasi);
-                        }
-                    }
+                var orderMutasi = orderMaybe.Value;
+                if (orderMutasi.State is not (OrderMutasiStateEnum.Approved or OrderMutasiStateEnum.PartiallyFulfilled))
+                    throw new InvalidOperationException(
+                        $"OrderMutasi '{mutasi.OrderMutasiId}' harus berstatus Approved atau PartiallyFulfilled (Status saat ini: {orderMutasi.State}).");
+
+                if (!string.IsNullOrWhiteSpace(orderMutasi.LayananTujuan.LayananId) && orderMutasi.LayananTujuan.LayananId != "-"
+                    && !orderMutasi.LayananTujuan.LayananId.Equals(mutasi.LayananAsal.LayananId, StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new InvalidOperationException(
+                        $"LayananAsal '{mutasi.LayananAsal.LayananId}' tidak sesuai dengan LayananTujuan OrderMutasi '{orderMutasi.LayananTujuan.LayananId}'.");
                 }
+
+                if (!string.IsNullOrWhiteSpace(orderMutasi.LayananOrder.LayananId) && orderMutasi.LayananOrder.LayananId != "-"
+                    && !orderMutasi.LayananOrder.LayananId.Equals(mutasi.LayananTujuan.LayananId, StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new InvalidOperationException(
+                        $"LayananTujuan '{mutasi.LayananTujuan.LayananId}' tidak sesuai dengan LayananOrder OrderMutasi '{orderMutasi.LayananOrder.LayananId}'.");
+                }
+
+                var groupedByBrg = mutasi.ListItem
+                    .GroupBy(x => x.Brg.BrgId, StringComparer.OrdinalIgnoreCase);
+                foreach (var group in groupedByBrg)
+                {
+                    var totalQtyKirim = group.Sum(x => x.QtyKirim);
+                    orderMutasi.RecordFulfillment(new BrgKey(group.Key), totalQtyKirim, request.UserId, now);
+                }
+
+                _orderMutasiRepo.SaveChanges(orderMutasi, conn, trans);
             }
 
             _mutasiBrgRepo.SaveChanges(mutasi);

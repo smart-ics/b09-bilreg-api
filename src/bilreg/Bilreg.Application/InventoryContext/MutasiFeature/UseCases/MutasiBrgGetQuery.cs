@@ -77,7 +77,7 @@ public class MutasiBrgGetHandler : IRequestHandler<MutasiBrgGetQuery, MutasiBrgG
                 x.Brg.BrgId,
                 x.Brg.BrgName,
                 x.BatchNo,
-                x.ExpiredDate,
+                NormalizeExpiredDate(x.ExpiredDate),
                 x.QtyKirim,
                 x.Satuan.SatuanId,
                 x.Satuan.SatuanName
@@ -100,5 +100,13 @@ public class MutasiBrgGetHandler : IRequestHandler<MutasiBrgGetQuery, MutasiBrgG
             model.CancelReason,
             items
         );
+    }
+
+    private static string NormalizeExpiredDate(string? expiredDate)
+    {
+        var trimmed = expiredDate?.Trim() ?? string.Empty;
+        return string.Equals(trimmed, "3000-01-01", StringComparison.Ordinal)
+            ? string.Empty
+            : trimmed;
     }
 }

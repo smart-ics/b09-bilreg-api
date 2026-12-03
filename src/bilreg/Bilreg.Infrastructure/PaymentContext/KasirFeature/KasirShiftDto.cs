@@ -31,7 +31,8 @@ public record KasirShiftDto(
     string TglVoid = "3000-01-01",
     string JamVoid = "00:00:00",
     string PetugasVoid = "",
-    string AlasanVoid = "")
+    string AlasanVoid = "",
+    string KasirName = "")
 {
     public static KasirShiftDto FromModel(KasirShiftModel model)
     {
@@ -62,7 +63,8 @@ public record KasirShiftDto(
             TglVoid: string.IsNullOrWhiteSpace(model.TglVoid) ? "3000-01-01" : model.TglVoid,
             JamVoid: string.IsNullOrWhiteSpace(model.JamVoid) ? "00:00:00" : model.JamVoid,
             PetugasVoid: model.PetugasVoid,
-            AlasanVoid: model.AlasanVoid);
+            AlasanVoid: model.AlasanVoid,
+            KasirName: model.KasirName);
     }
 
     public KasirShiftModel ToModel()
@@ -99,6 +101,7 @@ public record KasirShiftDto(
             tglVoid: string.IsNullOrWhiteSpace(TglVoid) ? "3000-01-01" : TglVoid,
             jamVoid: string.IsNullOrWhiteSpace(JamVoid) ? "00:00:00" : JamVoid,
             petugasVoid: PetugasVoid ?? string.Empty,
-            alasanVoid: AlasanVoid ?? string.Empty);
+            alasanVoid: AlasanVoid ?? string.Empty,
+            kasirName: KasirName ?? string.Empty);
     }
 }

@@ -26,22 +26,25 @@ public class LabOrderChargeHandler : IRequestHandler<LabOrderChargeCmd, LabOrder
     private readonly ITglJamProvider _tglJamProvider;
     private readonly ILabOwareOutboundQueueRepo _queueRepo;
     private readonly ILabOwareIntegration? _owareIntegration;
+    private readonly ILabOrderBomProcessor? _labOrderBomProcessor;
 
     public LabOrderChargeHandler(
         ILabOrderRepo labOrderRepo,
         ILabBillingIntegration labBillingIntegration,
         ITglJamProvider tglJamProvider,
         ILabOwareOutboundQueueRepo queueRepo,
-        ILabOwareIntegration? owareIntegration = null)
+        ILabOwareIntegration? owareIntegration = null,
+        ILabOrderBomProcessor? labOrderBomProcessor = null)
     {
         _labOrderRepo = labOrderRepo;
         _labBillingIntegration = labBillingIntegration;
         _tglJamProvider = tglJamProvider;
         _queueRepo = queueRepo;
         _owareIntegration = owareIntegration;
+        _labOrderBomProcessor = labOrderBomProcessor;
     }
 
-    public Task<LabOrderChargeResponse> Handle(LabOrderChargeCmd request, CancellationToken cancellationToken)
+    public async Task<LabOrderChargeResponse> Handle(LabOrderChargeCmd request, CancellationToken cancellationToken)
     {
         // GUARD
         Guard.Against.Null(request, nameof(request));
@@ -52,35 +55,61 @@ public class LabOrderChargeHandler : IRequestHandler<LabOrderChargeCmd, LabOrder
         var occurredAt = _tglJamProvider.Now;
         order.Charge(request.UserId);
 
+        const string layananLabId = "4LB01";
         var success = false;
-        try
-        {
-            var billingRefId = _labBillingIntegration.ChargeOrder(order, request.UserId, occurredAt);
-            order.MarkCharged(billingRefId, request.UserId, occurredAt);
-            success = true;
-        }
-        catch (LabBillingChargeException ex)
-        {
-            order.RecordBillingError(ex.Message, request.UserId, occurredAt);
-        }
-
-        LabOwareOutboundQueueModel? queue = null;
+        string? bomError = null;
         var isOwareActive = _owareIntegration == null || _owareIntegration.IsActive;
-        if (success && isOwareActive)
-        {
-            var payloadJson = $"{{\"orderId\":\"{order.OrderId}\"}}";
-            queue = LabOwareOutboundQueueModel.CreatePending(order.OrderId, payloadJson, occurredAt);
-            order.MarkOwarePending(request.UserId, occurredAt);
-        }
 
         using (var trans = TransHelper.NewScope())
         {
-            if (queue != null)
+            if (_labOrderBomProcessor != null)
             {
-                _queueRepo.SaveChanges(queue);
+                try
+                {
+                    var bomResult = await _labOrderBomProcessor.ValidateAndDeductOnCharge(
+                        order, layananLabId, request.UserId, cancellationToken);
+                    if (!bomResult.IsSuccess)
+                    {
+                        bomError = bomResult.ShortfallMessage;
+                    }
+                }
+                catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
+                {
+                    bomError = ex.Message;
+                }
             }
+
+            if (bomError == null)
+            {
+                try
+                {
+                    var billingRefId = _labBillingIntegration.ChargeOrder(order, request.UserId, occurredAt);
+                    order.MarkCharged(billingRefId, request.UserId, occurredAt);
+                    success = true;
+                }
+                catch (LabBillingChargeException ex)
+                {
+                    order.RecordBillingError(ex.Message, request.UserId, occurredAt);
+                }
+
+                if (success && isOwareActive)
+                {
+                    var payloadJson = $"{{\"orderId\":\"{order.OrderId}\"}}";
+                    var queue = LabOwareOutboundQueueModel.CreatePending(order.OrderId, payloadJson, occurredAt);
+                    order.MarkOwarePending(request.UserId, occurredAt);
+                    _queueRepo.SaveChanges(queue);
+                }
+
+                _labOrderRepo.SaveChanges(order);
+                trans.Complete();
+            }
+        }
+
+        if (bomError != null)
+        {
+            order.RecordBillingError(bomError, request.UserId, occurredAt);
             _labOrderRepo.SaveChanges(order);
-            trans.Complete();
+            return new LabOrderChargeResponse(false, null, bomError);
         }
 
         var response = new LabOrderChargeResponse(
@@ -88,6 +117,6 @@ public class LabOrderChargeHandler : IRequestHandler<LabOrderChargeCmd, LabOrder
             string.IsNullOrWhiteSpace(order.BillingTindakanId) ? null : order.BillingTindakanId,
             string.IsNullOrWhiteSpace(order.BillingLastError) ? null : order.BillingLastError);
 
-        return Task.FromResult(response);
+        return response;
     }
 }

@@ -12,7 +12,8 @@ public record CloseKasirShiftCommand(
     string KasirId,
     string? KeteranganSelisih = null,
     string? SupervisorId = null,
-    string? SupervisorPassword = null) : IRequest<CloseKasirShiftResponse>, IKasirShiftKey;
+    string? SupervisorPassword = null,
+    string KasirName = "") : IRequest<CloseKasirShiftResponse>, IKasirShiftKey;
 
 public record CloseKasirShiftResponse(
     string ShiftId,
@@ -33,7 +34,10 @@ public record CloseKasirShiftResponse(
     bool IsLapKasKosong = false,
     string KeteranganSelisih = "",
     string SupervisorId = "",
-    IReadOnlyList<KasirPaymentMethodSummaryDto>? RingkasanMetodeBayar = null);
+    IReadOnlyList<KasirPaymentMethodSummaryDto>? RingkasanMetodeBayar = null,
+    string NamaKasir = "",
+    string NamaLoket = "",
+    string NamaShift = "");
 
 public class CloseKasirShiftHandler : IRequestHandler<CloseKasirShiftCommand, CloseKasirShiftResponse>
 {
@@ -41,17 +45,20 @@ public class CloseKasirShiftHandler : IRequestHandler<CloseKasirShiftCommand, Cl
     private readonly ITrsKasirRepo _trsKasirRepo;
     private readonly ITglJamProvider _tglJamProvider;
     private readonly IKasirSupervisorAuthDal? _supervisorAuthDal;
+    private readonly IKasirReceiptContextDal? _receiptContextDal;
 
     public CloseKasirShiftHandler(
         IKasirShiftRepo kasirShiftRepo,
         ITrsKasirRepo trsKasirRepo,
         ITglJamProvider tglJamProvider,
-        IKasirSupervisorAuthDal? supervisorAuthDal = null)
+        IKasirSupervisorAuthDal? supervisorAuthDal = null,
+        IKasirReceiptContextDal? receiptContextDal = null)
     {
         _kasirShiftRepo = kasirShiftRepo;
         _trsKasirRepo = trsKasirRepo;
         _tglJamProvider = tglJamProvider;
         _supervisorAuthDal = supervisorAuthDal;
+        _receiptContextDal = receiptContextDal;
     }
 
     public Task<CloseKasirShiftResponse> Handle(CloseKasirShiftCommand request, CancellationToken cancellationToken)
@@ -137,6 +144,12 @@ public class CloseKasirShiftHandler : IRequestHandler<CloseKasirShiftCommand, Cl
             isLapKasKosong: isLapKasKosong);
         _kasirShiftRepo.Save(shift);
 
+        var namaKasir = !string.IsNullOrWhiteSpace(shift.KasirName)
+            ? shift.KasirName
+            : (!string.IsNullOrWhiteSpace(request.KasirName) ? request.KasirName.Trim() : shift.KasirId);
+        var namaLoket = _receiptContextDal.GetNamaLoket(shift.Loket);
+        var namaShift = _receiptContextDal.GetNamaShift(shift.KodeShift);
+
         var response = new CloseKasirShiftResponse(
             ShiftId: shift.ShiftId,
             TglShift: shift.TglShift,
@@ -156,7 +169,10 @@ public class CloseKasirShiftHandler : IRequestHandler<CloseKasirShiftCommand, Cl
             IsLapKasKosong: shift.IsLapKasKosong,
             KeteranganSelisih: shift.KeteranganSelisih,
             SupervisorId: shift.SupervisorId,
-            RingkasanMetodeBayar: ringkasanMetodeBayar);
+            RingkasanMetodeBayar: ringkasanMetodeBayar,
+            NamaKasir: namaKasir,
+            NamaLoket: namaLoket,
+            NamaShift: namaShift);
 
         return Task.FromResult(response);
     }

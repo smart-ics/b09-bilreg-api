@@ -216,8 +216,6 @@ public class PostStockTransferConsequenceHandler
 
         _uow.Commit(draft);
 
-        await PendingSettleTrigger.TryDrain(_sender, _logger, request.UserId, [(request.BrgId, request.DestLayananId)], cancellationToken);
-
         return new PostStockTransferConsequenceResult(
             PostStockTransferOutcomeEnum.Success,
             lineResults,

@@ -312,4 +312,157 @@ public class LabResultPdfHandlerTest
         capturedView.HospitalAddress.Should().BeEmpty();
         capturedView.HospitalCity.Should().BeEmpty();
     }
+
+    [Fact]
+    public async Task Handle_MapsNotFilledItemToHasilMenyusulAndIsPendingTrue_WhileFilledZeroStaysZero()
+    {
+        var snapshot = new PatientSnapshotType(
+            "REG123", "MR123", "Pasien Uji", new DateTime(1990, 5, 10), "L", 35);
+        var order = LabOrderTestSupport.CreateEmrOrder(
+            "LAB12346",
+            lines: [LabOrderTestSupport.ResolvedLine()],
+            snapshot: snapshot,
+            audit: new AuditInfoType("U1", DateTime.Now));
+
+        var audit = new AuditInfoType("USR01", new DateTime(2026, 11, 7, 10, 0, 0));
+        var document = LabResultDocumentModel.CreateInitial(order.OrderId, audit);
+
+        var pendingCapture = new LabResultItemCapture(
+            ComponentId: "MLC-01",
+            TestId: "LTD-01",
+            TestName: "Kimia Klinik",
+            ComponentCode: "SGOT",
+            ComponentName: "SGOT",
+            SequenceNo: 1,
+            ResultType: LabResultTypeEnum.Numeric,
+            NumericValue: 0m,
+            TextValue: "",
+            OptionValue: "",
+            NarrativeValue: "",
+            Unit: "U/L",
+            ReferenceRangeText: "10 - 35",
+            IsMandatory: true,
+            IsValueFilled: false);
+
+        var zeroFilledCapture = new LabResultItemCapture(
+            ComponentId: "MLC-02",
+            TestId: "LTD-01",
+            TestName: "Kimia Klinik",
+            ComponentCode: "BIL",
+            ComponentName: "Bilirubin Direk",
+            SequenceNo: 2,
+            ResultType: LabResultTypeEnum.Numeric,
+            NumericValue: 0m,
+            TextValue: "",
+            OptionValue: "",
+            NarrativeValue: "",
+            Unit: "mg/dL",
+            ReferenceRangeText: "0 - 0.3",
+            IsMandatory: true,
+            IsValueFilled: true);
+
+        document.RecordResult(
+            LabResultSourceEnum.Manual,
+            [pendingCapture, zeroFilledCapture],
+            "USR01",
+            DateTime.Now);
+        document.MarkRecorded("USR01", DateTime.Now);
+
+        _labOrderRepoMock.Setup(r => r.LoadEntity(It.IsAny<ILabOrderKey>()))
+            .Returns(MayBe.From(order));
+        _labResultDocumentRepoMock.Setup(r => r.LoadByOrderId(order.OrderId))
+            .Returns(MayBe.From(document));
+
+        LabResultPdfView? capturedView = null;
+        _pdfRendererMock.Setup(r => r.Render(It.IsAny<LabResultPdfView>()))
+            .Callback<LabResultPdfView>(v => capturedView = v)
+            .Returns([0x25, 0x50, 0x44, 0x46]);
+
+        var result = await _sut.Handle(new LabResultPdfQuery(order.OrderId), CancellationToken.None);
+
+        result.Should().NotBeNull();
+        capturedView.Should().NotBeNull();
+        capturedView!.ResultStatus.Should().Be((int)LabResultStatusEnum.Recorded);
+
+        var items = capturedView.Items.ToList();
+        items.Should().HaveCount(2);
+
+        items[0].ComponentName.Should().Be("SGOT");
+        items[0].DisplayValue.Should().Be("Hasil Menyusul");
+        items[0].IsPending.Should().BeTrue();
+        items[0].FlagLabel.Should().BeEmpty();
+
+        items[1].ComponentName.Should().Be("Bilirubin Direk");
+        items[1].DisplayValue.Should().Be("0");
+        items[1].IsPending.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Handle_NonNumericAbnormalFlag_MapsFlagLabelToAsterisk()
+    {
+        var snapshot = new PatientSnapshotType(
+            "REG123", "MR123", "Pasien Uji", new DateTime(1990, 5, 10), "L", 35);
+        var order = LabOrderTestSupport.CreateEmrOrder(
+            "LAB12347",
+            lines: [LabOrderTestSupport.ResolvedLine()],
+            snapshot: snapshot,
+            audit: new AuditInfoType("U1", DateTime.Now));
+
+        var audit = new AuditInfoType("USR01", new DateTime(2026, 11, 7, 10, 0, 0));
+        var document = LabResultDocumentModel.CreateInitial(order.OrderId, audit);
+
+        var nonNumericHigh = new LabResultItemCapture(
+            ComponentId: "MLC-01",
+            TestId: "LTD-01",
+            TestName: "Urinalisa",
+            ComponentCode: "PROT",
+            ComponentName: "Protein Urine",
+            SequenceNo: 1,
+            ResultType: LabResultTypeEnum.Option,
+            NumericValue: 0m,
+            TextValue: "",
+            OptionValue: "Positif",
+            NarrativeValue: "",
+            Unit: "",
+            ReferenceRangeText: "Negatif",
+            IsMandatory: true,
+            IsValueFilled: true);
+
+        var nonNumericCritical = new LabResultItemCapture(
+            ComponentId: "MLC-02",
+            TestId: "LTD-01",
+            TestName: "Serologi",
+            ComponentCode: "HBSAG",
+            ComponentName: "HBsAg",
+            SequenceNo: 2,
+            ResultType: LabResultTypeEnum.Text,
+            NumericValue: 0m,
+            TextValue: "Reaktif",
+            OptionValue: "",
+            NarrativeValue: "",
+            Unit: "",
+            ReferenceRangeText: "Non-Reaktif",
+            IsMandatory: true,
+            IsValueFilled: true,
+            FlagStatusOverride: LabResultFlagEnum.Critical);
+
+        document.RecordResult(LabResultSourceEnum.Manual, [nonNumericHigh, nonNumericCritical], "USR01", DateTime.Now);
+        document.MarkRecorded("USR01", DateTime.Now);
+
+        _labOrderRepoMock.Setup(r => r.LoadEntity(It.IsAny<ILabOrderKey>()))
+            .Returns(MayBe.From(order));
+        _labResultDocumentRepoMock.Setup(r => r.LoadByOrderId(order.OrderId))
+            .Returns(MayBe.From(document));
+
+        LabResultPdfView? capturedView = null;
+        _pdfRendererMock.Setup(r => r.Render(It.IsAny<LabResultPdfView>()))
+            .Callback<LabResultPdfView>(v => capturedView = v)
+            .Returns([0x25, 0x50, 0x44, 0x46]);
+
+        await _sut.Handle(new LabResultPdfQuery(order.OrderId), CancellationToken.None);
+
+        var items = capturedView!.Items.ToList();
+        items[0].FlagLabel.Should().Be("*");
+        items[1].FlagLabel.Should().Be("C");
+    }
 }

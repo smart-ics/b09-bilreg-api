@@ -22,6 +22,7 @@ CREATE TABLE BILRG_Tindakan
     Total            DECIMAL(18,2) NOT NULL CONSTRAINT DF_BILRG_Tindakan_Total DEFAULT(0),
     IsDiskonDokter   BIT           NOT NULL CONSTRAINT DF_BILRG_Tindakan_IsDiskonDokter DEFAULT(0),
     DiskonDokter     DECIMAL(18,2) NOT NULL CONSTRAINT DF_BILRG_Tindakan_DiskonDokter DEFAULT(0),
+    EmrLabelId       VARCHAR(30)   NOT NULL CONSTRAINT DF_BILRG_Tindakan_EmrLabelId DEFAULT(''),
     
     CrtUser          VARCHAR(50)   NOT NULL CONSTRAINT DF_BILRG_Tindakan_CrtUser DEFAULT(''),
     CrtDate          DATETIME      NOT NULL CONSTRAINT DF_BILRG_Tindakan_CrtDate DEFAULT('3000-01-01'),

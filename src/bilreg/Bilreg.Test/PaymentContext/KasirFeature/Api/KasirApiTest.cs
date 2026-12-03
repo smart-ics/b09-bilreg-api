@@ -782,4 +782,89 @@ public class KasirApiTest
             && q.KasirId == "KAS01"
             && q.StatusShift == "TUTUP"), It.IsAny<CancellationToken>()), Times.Once);
     }
+
+    [Theory]
+    [InlineData("userName")]
+    [InlineData(ClaimTypes.Name)]
+    [InlineData("name")]
+    public async Task OpenShift_GivenEmptyKasirNameAndClaimPresent_PopulatesKasirNameFromClaim(string claimType)
+    {
+        // ARRANGE
+        SetUserContext("Petugas Usman", claimType);
+        var cmd = new OpenKasirShiftCommand("1", "KAS01", "LOKET-01", 100000m);
+        _mediatorMock
+            .Setup(x => x.Send(It.IsAny<OpenKasirShiftCommand>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new OpenKasirShiftResponse("SH01", "2026-12-02", "1", "KAS01", "LOKET-01", "2026-12-02 08:00:00", 100000m, "BUKA", "Petugas Usman"));
+
+        // ACT
+        var result = await _sut.OpenShift(cmd);
+
+        // ASSERT
+        result.Should().BeOfType<OkObjectResult>();
+        _mediatorMock.Verify(
+            x => x.Send(It.Is<OpenKasirShiftCommand>(c => c.KasirName == "Petugas Usman"), It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task TerimaKas_GivenEmptyKasirNameAndUserNameClaim_PopulatesKasirNameFromClaim()
+    {
+        // ARRANGE
+        SetUserContext("Petugas Usman", "userName");
+        var payments = new List<PaymentItemInput> { new("TUNAI", 100000m, 0m) };
+        var cmd = new CreateTerimaKasCommand("SH01", "KAS01", "REG01", "PAS01", "Pasien A", "ORD01", "Ket", 100000m, payments);
+        _mediatorMock
+            .Setup(x => x.Send(It.IsAny<CreateTerimaKasCommand>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new CreateTerimaKasResponse("DX01", "2026-12-02", "08:00:00", "2026-12-02 08:00:00", "TERIMA", "SH01", "KAS01", "REG01", "PAS01", "Pasien A", "ORD01", "Ket", 100000m, "BERHASIL", Array.Empty<PaymentItemResponse>()));
+
+        // ACT
+        var result = await _sut.TerimaKas(cmd);
+
+        // ASSERT
+        result.Should().BeOfType<OkObjectResult>();
+        _mediatorMock.Verify(
+            x => x.Send(It.Is<CreateTerimaKasCommand>(c => c.KasirName == "Petugas Usman"), It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task KeluarKas_GivenEmptyKasirNameAndUserNameClaim_PopulatesKasirNameFromClaim()
+    {
+        // ARRANGE
+        SetUserContext("Petugas Usman", "userName");
+        var payments = new List<PaymentItemInput> { new("TUNAI", 50000m, 0m) };
+        var cmd = new CreateKeluarKasCommand("SH01", "KAS01", "REG01", "PAS01", "Pasien A", "ORD01", "Ket", 50000m, payments);
+        _mediatorMock
+            .Setup(x => x.Send(It.IsAny<CreateKeluarKasCommand>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new CreateKeluarKasResponse("DX01", "2026-12-02", "08:00:00", "2026-12-02 08:00:00", "KELUAR", "SH01", "KAS01", "REG01", "PAS01", "Pasien A", "ORD01", "Ket", 50000m, "BERHASIL", Array.Empty<PaymentItemResponse>()));
+
+        // ACT
+        var result = await _sut.KeluarKas(cmd);
+
+        // ASSERT
+        result.Should().BeOfType<OkObjectResult>();
+        _mediatorMock.Verify(
+            x => x.Send(It.Is<CreateKeluarKasCommand>(c => c.KasirName == "Petugas Usman"), It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task CloseShift_GivenEmptyKasirNameAndUserNameClaim_PopulatesKasirNameFromClaim()
+    {
+        // ARRANGE
+        SetUserContext("Petugas Usman", "userName");
+        var cmd = new CloseKasirShiftCommand("SH01", 100000m, "KAS01");
+        _mediatorMock
+            .Setup(x => x.Send(It.IsAny<CloseKasirShiftCommand>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new CloseKasirShiftResponse("SH01", "2026-12-02", "1", "KAS01", "LOKET-01", "2026-12-02 08:00:00", 100000m, "2026-12-02 15:00:00", 100000m, 0m, 0m, 100000m, 0m, "TUTUP"));
+
+        // ACT
+        var result = await _sut.CloseShift(cmd);
+
+        // ASSERT
+        result.Should().BeOfType<OkObjectResult>();
+        _mediatorMock.Verify(
+            x => x.Send(It.Is<CloseKasirShiftCommand>(c => c.KasirName == "Petugas Usman"), It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
 }

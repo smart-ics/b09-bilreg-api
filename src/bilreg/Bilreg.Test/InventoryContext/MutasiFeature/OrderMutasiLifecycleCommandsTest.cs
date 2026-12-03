@@ -7,6 +7,7 @@ using Bilreg.Domain.InventoryContext.MutasiFeature;
 using FluentAssertions;
 using Moq;
 using Nuna.Lib.PatternHelper;
+using Nuna.Lib.ValidationHelper;
 
 namespace Bilreg.Test.InventoryContext.MutasiFeature;
 
@@ -262,7 +263,8 @@ public class OrderMutasiLifecycleCommandsTest
 
         // Assert
         order.State.Should().Be(OrderMutasiStateEnum.Cancelled);
-        order.OrderNote.Should().Be("Alasan pembatalan");
+        order.DecisionReason.Should().Be("Alasan pembatalan");
+        order.OrderNote.Should().Be("Note");
         _orderMutasiRepoMock.Verify(x => x.SaveChanges(order), Times.Once);
     }
 
@@ -303,7 +305,8 @@ public class OrderMutasiLifecycleCommandsTest
 
         // Assert
         order.State.Should().Be(OrderMutasiStateEnum.ForceClosed);
-        order.OrderNote.Should().Be("Stok distributor kosong, sisa backorder ditutup");
+        order.DecisionReason.Should().Be("Stok distributor kosong, sisa backorder ditutup");
+        order.OrderNote.Should().Be("Note");
         _orderMutasiRepoMock.Verify(x => x.SaveChanges(order), Times.Once);
     }
 
@@ -342,6 +345,136 @@ public class OrderMutasiLifecycleCommandsTest
 
         // Assert
         await act.Should().ThrowAsync<ArgumentException>();
+    }
+
+    [Fact]
+    public async Task LifecycleHandlers_WithCustomBusinessDate_UseTglJamProviderNow()
+    {
+        var businessNow = new DateTime(2024, 6, 6, 16, 0, 0);
+        var tglJamMock = new Mock<ITglJamProvider>();
+        tglJamMock.Setup(x => x.Now).Returns(businessNow);
+
+        // Submit
+        var draftOrder = CreateTestOrder("OM001", OrderMutasiStateEnum.Draft);
+        _orderMutasiRepoMock.Setup(x => x.LoadEntity(It.Is<IOrderMutasiKey>(k => k.OrderMutasiId == "OM001")))
+            .Returns(MayBe.From(draftOrder));
+        _layananRepoMock.Setup(x => x.LoadEntity(It.Is<ILayananKey>(k => k.LayananId == UnitTujuan.LayananId)))
+            .Returns(MayBe.From(UnitTujuan));
+
+        var submitSut = new OrderMutasiSubmitHandler(_orderMutasiRepoMock.Object, _layananRepoMock.Object, tglJamMock.Object);
+        await submitSut.Handle(new OrderMutasiSubmitCommand("OM001", UnitTujuan.LayananId, "USER01"), CancellationToken.None);
+        draftOrder.OrderMutasiDate.Should().Be(businessNow);
+        draftOrder.AuditTrail.Modified.Timestamp.Should().Be(businessNow);
+
+        // Cancel
+        var submittedOrder = CreateTestOrder("OM002", OrderMutasiStateEnum.Submitted);
+        _orderMutasiRepoMock.Setup(x => x.LoadEntity(It.Is<IOrderMutasiKey>(k => k.OrderMutasiId == "OM002")))
+            .Returns(MayBe.From(submittedOrder));
+
+        var cancelSut = new OrderMutasiCancelHandler(_orderMutasiRepoMock.Object, tglJamMock.Object);
+        await cancelSut.Handle(new OrderMutasiCancelCommand("OM002", "Batal", "USER01"), CancellationToken.None);
+        submittedOrder.AuditTrail.Voided.Timestamp.Should().Be(businessNow);
+
+        // ForceClose
+        var partialOrder = CreateTestOrder("OM003", OrderMutasiStateEnum.PartiallyFulfilled, initialQty: 10m, fulfilledQty: 3m);
+        _orderMutasiRepoMock.Setup(x => x.LoadEntity(It.Is<IOrderMutasiKey>(k => k.OrderMutasiId == "OM003")))
+            .Returns(MayBe.From(partialOrder));
+
+        var forceCloseSut = new OrderMutasiForceCloseHandler(_orderMutasiRepoMock.Object, tglJamMock.Object);
+        await forceCloseSut.Handle(new OrderMutasiForceCloseCommand("OM003", "Tutup paksa", "USER01"), CancellationToken.None);
+        partialOrder.AuditTrail.Modified.Timestamp.Should().Be(businessNow);
+    }
+
+    [Fact]
+    public async Task ForceClose_WithUnauthorizedActingLayananId_ThrowsInvalidOperationException()
+    {
+        var order = CreateTestOrder("OM001", OrderMutasiStateEnum.Approved);
+        _orderMutasiRepoMock.Setup(x => x.LoadEntity(It.Is<IOrderMutasiKey>(k => k.OrderMutasiId == "OM001")))
+            .Returns(MayBe.From(order));
+
+        var sut = new OrderMutasiForceCloseHandler(_orderMutasiRepoMock.Object);
+        var cmd = new OrderMutasiForceCloseCommand("OM001", "Alasan cukup panjang", "USER01", ActingLayananId: "LAY99");
+
+        var act = () => sut.Handle(cmd, CancellationToken.None);
+
+        await act.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("*tidak berwenang*");
+    }
+
+    [Fact]
+    public async Task AllFiveOrderMutasiHandlers_WithCustomBusinessDate_UseTglJamProviderNow()
+    {
+        var businessNow = new DateTime(2024, 7, 10, 9, 30, 0);
+        var tglJamMock = new Mock<ITglJamProvider>();
+        tglJamMock.Setup(x => x.Now).Returns(businessNow);
+
+        // 1. Approve
+        var toApprove = CreateTestOrder("OM-APP", OrderMutasiStateEnum.Submitted);
+        _orderMutasiRepoMock.Setup(x => x.LoadEntity(It.Is<IOrderMutasiKey>(k => k.OrderMutasiId == "OM-APP")))
+            .Returns(MayBe.From(toApprove));
+        await new OrderMutasiApproveHandler(_orderMutasiRepoMock.Object, tglJamMock.Object)
+            .Handle(new OrderMutasiApproveCommand("OM-APP", "APPROVER01"), CancellationToken.None);
+        toApprove.Approval.Timestamp.Should().Be(businessNow);
+        toApprove.AuditTrail.Modified.Timestamp.Should().Be(businessNow);
+
+        // 2. Reject
+        var toReject = CreateTestOrder("OM-REJ", OrderMutasiStateEnum.Submitted);
+        _orderMutasiRepoMock.Setup(x => x.LoadEntity(It.Is<IOrderMutasiKey>(k => k.OrderMutasiId == "OM-REJ")))
+            .Returns(MayBe.From(toReject));
+        await new OrderMutasiRejectHandler(_orderMutasiRepoMock.Object, tglJamMock.Object)
+            .Handle(new OrderMutasiRejectCommand("OM-REJ", "Stok unit sudah mencukupi", "APPROVER01"), CancellationToken.None);
+        toReject.Rejection.Timestamp.Should().Be(businessNow);
+        toReject.DecisionReason.Should().Be("Stok unit sudah mencukupi");
+        toReject.OrderNote.Should().Be("Note");
+        toReject.AuditTrail.Modified.Timestamp.Should().Be(businessNow);
+
+        // 3. UpdateItemQty
+        var toUpdate = CreateTestOrder("OM-UPD", OrderMutasiStateEnum.Draft);
+        _orderMutasiRepoMock.Setup(x => x.LoadEntity(It.Is<IOrderMutasiKey>(k => k.OrderMutasiId == "OM-UPD")))
+            .Returns(MayBe.From(toUpdate));
+        await new OrderMutasiUpdateItemQtyHandler(_orderMutasiRepoMock.Object, tglJamMock.Object)
+            .Handle(new OrderMutasiUpdateItemQtyCommand("OM-UPD", "BRG01", 15m, "USER02"), CancellationToken.None);
+        toUpdate.AuditTrail.Modified.Timestamp.Should().Be(businessNow);
+
+        // 4. RemoveItem
+        var toRemove = CreateTestOrder("OM-REM", OrderMutasiStateEnum.Draft);
+        _orderMutasiRepoMock.Setup(x => x.LoadEntity(It.Is<IOrderMutasiKey>(k => k.OrderMutasiId == "OM-REM")))
+            .Returns(MayBe.From(toRemove));
+        await new OrderMutasiRemoveItemHandler(_orderMutasiRepoMock.Object, tglJamMock.Object)
+            .Handle(new OrderMutasiRemoveItemCommand("OM-REM", "BRG01", "USER02"), CancellationToken.None);
+        toRemove.AuditTrail.Modified.Timestamp.Should().Be(businessNow);
+
+        // 5. AddItem (creates new draft with businessNow)
+        var brgRepoMock = new Mock<Bilreg.Application.BrgContext.BrgFeature.IBrgRepo>();
+        var satuanRepoMock = new Mock<Bilreg.Application.BrgContext.BrgFeature.ISatuanRepo>();
+        var mockBrg = new Mock<IBrg>();
+        mockBrg.Setup(x => x.BrgId).Returns("BRG01");
+        mockBrg.Setup(x => x.BrgName).Returns("Paracetamol");
+        mockBrg.Setup(x => x.IsAktif).Returns(true);
+        mockBrg.Setup(x => x.ToReff()).Returns(new BrgReff("BRG01", "Paracetamol"));
+        brgRepoMock.Setup(x => x.LoadEntity(It.IsAny<IBrgKey>()))
+            .Returns(MayBe.From(mockBrg.Object));
+        satuanRepoMock.Setup(x => x.LoadEntity(It.IsAny<ISatuanKey>()))
+            .Returns(MayBe.From(new SatuanType("TAB", "Tablet")));
+        _layananRepoMock.Setup(x => x.LoadEntity(It.Is<ILayananKey>(k => k.LayananId == UnitPeminta.LayananId)))
+            .Returns(MayBe.From(UnitPeminta));
+        _orderMutasiRepoMock.Setup(x => x.ListDraftState()).Returns([]);
+
+        OrderMutasiModel? savedDraft = null;
+        _orderMutasiRepoMock.Setup(x => x.SaveChanges(It.IsAny<OrderMutasiModel>()))
+            .Callback<OrderMutasiModel>(m => savedDraft = m);
+
+        await new OrderMutasiAddItemHandler(
+                _orderMutasiRepoMock.Object,
+                brgRepoMock.Object,
+                satuanRepoMock.Object,
+                _layananRepoMock.Object,
+                tglJamProvider: tglJamMock.Object)
+            .Handle(new OrderMutasiAddItemCommand("BRG01", 5m, "TAB", UnitPeminta.LayananId, "USER01"), CancellationToken.None);
+
+        savedDraft.Should().NotBeNull();
+        savedDraft!.OrderMutasiDate.Should().Be(businessNow);
+        savedDraft.AuditTrail.Created.Timestamp.Should().Be(businessNow);
     }
     #endregion
 }

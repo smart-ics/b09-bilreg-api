@@ -16,4 +16,5 @@ public record LabResultItemModel(
     string Unit,
     string ReferenceRangeText,
     bool IsMandatory,
-    LabResultFlagEnum FlagStatus);
+    LabResultFlagEnum FlagStatus,
+    bool IsValueFilled = true);

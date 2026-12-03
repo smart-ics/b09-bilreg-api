@@ -14,6 +14,7 @@ public class CloseKasirShiftCommandTest
     private readonly Mock<ITrsKasirRepo> _trsKasirRepoMock;
     private readonly Mock<ITglJamProvider> _tglJamProviderMock;
     private readonly Mock<IKasirSupervisorAuthDal> _supervisorAuthDalMock;
+    private readonly Mock<IKasirReceiptContextDal> _receiptContextDalMock;
     private readonly CloseKasirShiftHandler _sut;
     private readonly CloseKasirShiftValidator _validator;
 
@@ -26,13 +27,17 @@ public class CloseKasirShiftCommandTest
         _trsKasirRepoMock = new Mock<ITrsKasirRepo>();
         _tglJamProviderMock = new Mock<ITglJamProvider>();
         _supervisorAuthDalMock = new Mock<IKasirSupervisorAuthDal>();
+        _receiptContextDalMock = new Mock<IKasirReceiptContextDal>();
         _tglJamProviderMock.Setup(x => x.Now).Returns(CloseTime);
+        _receiptContextDalMock.Setup(x => x.GetNamaLoket(It.IsAny<string>())).Returns("Loket Kasir 01");
+        _receiptContextDalMock.Setup(x => x.GetNamaShift(It.IsAny<string>())).Returns("Shift 1 - Pagi");
 
         _sut = new CloseKasirShiftHandler(
             _kasirShiftRepoMock.Object,
             _trsKasirRepoMock.Object,
             _tglJamProviderMock.Object,
-            _supervisorAuthDalMock.Object);
+            _supervisorAuthDalMock.Object,
+            _receiptContextDalMock.Object);
         _validator = new CloseKasirShiftValidator();
     }
 
@@ -45,7 +50,8 @@ public class CloseKasirShiftCommandTest
             kasirId: "KASIR-01",
             loket: "Loket 01",
             saldoAwal: 100_000m,
-            openTime: OpenTime);
+            openTime: OpenTime,
+            kasirName: "Petugas Kasir 01");
 
         _kasirShiftRepoMock
             .Setup(x => x.GetKey(shift.ShiftId))
@@ -109,6 +115,9 @@ public class CloseKasirShiftCommandTest
         response.IsLapKasKosong.Should().BeFalse();
         response.RingkasanMetodeBayar.Should().NotBeNull();
         response.RingkasanMetodeBayar!.Should().HaveCount(KasirConst.AllowedMetodeBayar.Length);
+        response.NamaKasir.Should().Be("Petugas Kasir 01");
+        response.NamaLoket.Should().Be("Loket Kasir 01");
+        response.NamaShift.Should().Be("Shift 1 - Pagi");
 
         _kasirShiftRepoMock.Verify(x => x.Save(It.Is<KasirShiftModel>(s =>
             s.ShiftId == shift.ShiftId

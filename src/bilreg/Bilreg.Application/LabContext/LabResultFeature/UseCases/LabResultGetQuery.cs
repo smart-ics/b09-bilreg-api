@@ -27,7 +27,10 @@ public record LabResultView(
     string AmendmentReason = "",
     string PreviousVersionId = "",
     DateTime? AmendedDate = null,
-    string AmendedUserId = "");
+    string AmendedUserId = "",
+    int FilledItemCount = 0,
+    int TotalItemCount = 0,
+    bool HasPendingMandatory = false);
 
 public record LabResultItemView(
     int ItemNo,
@@ -45,7 +48,8 @@ public record LabResultItemView(
     string Unit,
     string ReferenceRangeText,
     bool IsMandatory,
-    int FlagStatus);
+    int FlagStatus,
+    bool IsValueFilled = true);
 
 public class LabResultGetHandler : IRequestHandler<LabResultGetQuery, LabResultView>
 {
@@ -83,7 +87,10 @@ public class LabResultGetHandler : IRequestHandler<LabResultGetQuery, LabResultV
             AmendmentReason: "",
             PreviousVersionId: "",
             AmendedDate: null,
-            AmendedUserId: "");
+            AmendedUserId: "",
+            FilledItemCount: 0,
+            TotalItemCount: 0,
+            HasPendingMandatory: false);
 
         return Task.FromResult(
             _labResultDocumentRepo.LoadByOrderId(request.OrderId).Match(
@@ -115,13 +122,17 @@ public class LabResultGetHandler : IRequestHandler<LabResultGetQuery, LabResultV
                         x.Unit,
                         x.ReferenceRangeText,
                         x.IsMandatory,
-                        (int)x.FlagStatus)).ToList(),
+                        (int)x.FlagStatus,
+                        x.IsValueFilled)).ToList(),
                     m.ExpertiseNote ?? string.Empty,
                     m.CriticalNote ?? string.Empty,
                     m.AmendmentReason ?? string.Empty,
                     m.PreviousVersionId ?? string.Empty,
                     m.AmendedDate == default || m.AmendedDate == new DateTime(3000, 1, 1) || m.AmendedDate.Year >= 3000 ? null : m.AmendedDate,
-                    m.AmendedUserId ?? string.Empty),
+                    m.AmendedUserId ?? string.Empty,
+                    m.FilledItemCount,
+                    m.TotalItemCount,
+                    m.HasPendingMandatory),
                 onNone: () => empty));
     }
 
