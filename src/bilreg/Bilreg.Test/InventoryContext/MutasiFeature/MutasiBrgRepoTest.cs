@@ -1,4 +1,5 @@
 using System.Data;
+using System.Data.SqlClient;
 using Bilreg.Application.InventoryContext.MutasiFeature;
 using Bilreg.Domain.AdmisiContext.LayananFeature;
 using Bilreg.Domain.BrgContext.BrgFeature;
@@ -16,9 +17,17 @@ public class MutasiBrgRepoTest
 {
     private readonly Mock<IMutasiBrgDal> _mutasiBrgDalMock = new();
     private readonly Mock<IMutasiBrgItemDal> _mutasiBrgItemDalMock = new();
+    private readonly Mock<ISqlDatabase> _sqlDatabaseMock = new();
+
+    public MutasiBrgRepoTest()
+    {
+        _sqlDatabaseMock
+            .Setup(x => x.ExecuteTransaction(It.IsAny<Action<SqlConnection, SqlTransaction>>()))
+            .Callback<Action<SqlConnection, SqlTransaction>>(action => action(null!, null!));
+    }
 
     private MutasiBrgRepo CreateSut() =>
-        new(_mutasiBrgDalMock.Object, _mutasiBrgItemDalMock.Object);
+        new(_mutasiBrgDalMock.Object, _mutasiBrgItemDalMock.Object, _sqlDatabaseMock.Object);
 
     private static MutasiBrgModel CreateSampleModel(
         string id = "MT2600001A",
@@ -93,12 +102,12 @@ public class MutasiBrgRepoTest
     }
 
     [Fact]
-    public void SaveChanges_WhenEntityDoesNotExist_ShouldCallInsertHeaderAndInsertItems()
+    public void SaveChanges_WhenEntityDoesNotExist_ShouldCallInsertHeaderAndInsertItemsInsideTransaction()
     {
         // Arrange
         var model = CreateSampleModel("MT2600001A", 2);
         _mutasiBrgDalMock
-            .Setup(x => x.GetData(It.Is<IMutasiBrgKey>(k => k.MutasiBrgId == "MT2600001A")))
+            .Setup(x => x.GetData(It.Is<IMutasiBrgKey>(k => k.MutasiBrgId == "MT2600001A"), It.IsAny<IDbConnection>(), It.IsAny<IDbTransaction>()))
             .Returns((MutasiBrgDto?)null);
 
         var sut = CreateSut();
@@ -107,35 +116,42 @@ public class MutasiBrgRepoTest
         sut.SaveChanges(model);
 
         // Assert
-        _mutasiBrgDalMock.Verify(x => x.Insert(It.Is<MutasiBrgDto>(d =>
-            d.MutasiBrgId == "MT2600001A" &&
-            d.LayananAsalId == "L01" &&
-            d.LayananTujuanId == "L02" &&
-            d.OrderMutasiId == "OM001")), Times.Once);
+        _sqlDatabaseMock.Verify(x => x.ExecuteTransaction(It.IsAny<Action<SqlConnection, SqlTransaction>>()), Times.Once);
 
-        _mutasiBrgDalMock.Verify(x => x.Update(It.IsAny<MutasiBrgDto>()), Times.Never);
+        _mutasiBrgDalMock.Verify(x => x.Insert(
+            It.Is<MutasiBrgDto>(d =>
+                d.MutasiBrgId == "MT2600001A" &&
+                d.LayananAsalId == "L01" &&
+                d.LayananTujuanId == "L02" &&
+                d.OrderMutasiId == "OM001"),
+            It.IsAny<IDbConnection>(),
+            It.IsAny<IDbTransaction>()), Times.Once);
 
-        _mutasiBrgItemDalMock.Verify(x => x.Delete(It.Is<IMutasiBrgKey>(k => k.MutasiBrgId == "MT2600001A")), Times.Once);
+        _mutasiBrgDalMock.Verify(x => x.Update(It.IsAny<MutasiBrgDto>(), It.IsAny<IDbConnection>(), It.IsAny<IDbTransaction>()), Times.Never);
 
-        _mutasiBrgItemDalMock.Verify(x => x.Insert(It.Is<IEnumerable<MutasiBrgItemDto>>(items =>
-            items.Count() == 2 &&
-            items.First().BrgId == "B001" &&
-            items.Last().BrgId == "B002")), Times.Once);
+        _mutasiBrgItemDalMock.Verify(x => x.Delete(
+            It.Is<IMutasiBrgKey>(k => k.MutasiBrgId == "MT2600001A"),
+            It.IsAny<IDbConnection>(),
+            It.IsAny<IDbTransaction>()), Times.Once);
+
+        _mutasiBrgItemDalMock.Verify(x => x.Insert(
+            It.Is<IEnumerable<MutasiBrgItemDto>>(items =>
+                items.Count() == 2 &&
+                items.First().BrgId == "B001" &&
+                items.Last().BrgId == "B002"),
+            It.IsAny<IDbConnection>(),
+            It.IsAny<IDbTransaction>()), Times.Once);
     }
 
     [Fact]
-    public void SaveChanges_WhenEntityAlreadyExists_ShouldCallUpdateHeaderAndReplaceItems()
+    public void SaveChanges_WhenEntityAlreadyExists_ShouldCallUpdateHeaderAndReplaceItemsInsideTransaction()
     {
         // Arrange
         var model = CreateSampleModel("MT2600001A", 1);
         var existingHeader = CreateSampleDto("MT2600001A");
         _mutasiBrgDalMock
-            .Setup(x => x.GetData(It.Is<IMutasiBrgKey>(k => k.MutasiBrgId == "MT2600001A")))
+            .Setup(x => x.GetData(It.Is<IMutasiBrgKey>(k => k.MutasiBrgId == "MT2600001A"), It.IsAny<IDbConnection>(), It.IsAny<IDbTransaction>()))
             .Returns(existingHeader);
-
-        _mutasiBrgItemDalMock
-            .Setup(x => x.ListData(It.Is<IMutasiBrgKey>(k => k.MutasiBrgId == "MT2600001A")))
-            .Returns([CreateSampleItemDto("MT2600001A", 1)]);
 
         var sut = CreateSut();
 
@@ -143,17 +159,28 @@ public class MutasiBrgRepoTest
         sut.SaveChanges(model);
 
         // Assert
-        _mutasiBrgDalMock.Verify(x => x.Update(It.Is<MutasiBrgDto>(d =>
-            d.MutasiBrgId == "MT2600001A" &&
-            d.LayananAsalId == "L01")), Times.Once);
+        _sqlDatabaseMock.Verify(x => x.ExecuteTransaction(It.IsAny<Action<SqlConnection, SqlTransaction>>()), Times.Once);
 
-        _mutasiBrgDalMock.Verify(x => x.Insert(It.IsAny<MutasiBrgDto>()), Times.Never);
+        _mutasiBrgDalMock.Verify(x => x.Update(
+            It.Is<MutasiBrgDto>(d =>
+                d.MutasiBrgId == "MT2600001A" &&
+                d.LayananAsalId == "L01"),
+            It.IsAny<IDbConnection>(),
+            It.IsAny<IDbTransaction>()), Times.Once);
 
-        _mutasiBrgItemDalMock.Verify(x => x.Delete(It.Is<IMutasiBrgKey>(k => k.MutasiBrgId == "MT2600001A")), Times.Once);
+        _mutasiBrgDalMock.Verify(x => x.Insert(It.IsAny<MutasiBrgDto>(), It.IsAny<IDbConnection>(), It.IsAny<IDbTransaction>()), Times.Never);
 
-        _mutasiBrgItemDalMock.Verify(x => x.Insert(It.Is<IEnumerable<MutasiBrgItemDto>>(items =>
-            items.Count() == 1 &&
-            items.First().BrgId == "B001")), Times.Once);
+        _mutasiBrgItemDalMock.Verify(x => x.Delete(
+            It.Is<IMutasiBrgKey>(k => k.MutasiBrgId == "MT2600001A"),
+            It.IsAny<IDbConnection>(),
+            It.IsAny<IDbTransaction>()), Times.Once);
+
+        _mutasiBrgItemDalMock.Verify(x => x.Insert(
+            It.Is<IEnumerable<MutasiBrgItemDto>>(items =>
+                items.Count() == 1 &&
+                items.First().BrgId == "B001"),
+            It.IsAny<IDbConnection>(),
+            It.IsAny<IDbTransaction>()), Times.Once);
     }
 
     [Fact]
@@ -286,7 +313,7 @@ public class MutasiBrgRepoTest
         // Arrange
         var model = CreateSampleModel("MT2600001A", 1, MutasiBrgStateEnum.Cancelled, "Alasan pembatalan barang rusak");
         _mutasiBrgDalMock
-            .Setup(x => x.GetData(It.Is<IMutasiBrgKey>(k => k.MutasiBrgId == "MT2600001A")))
+            .Setup(x => x.GetData(It.Is<IMutasiBrgKey>(k => k.MutasiBrgId == "MT2600001A"), It.IsAny<IDbConnection>(), It.IsAny<IDbTransaction>()))
             .Returns(CreateSampleDto("MT2600001A"));
 
         var sut = CreateSut();
@@ -295,11 +322,13 @@ public class MutasiBrgRepoTest
         sut.SaveChanges(model);
 
         // Assert
-        _mutasiBrgDalMock.Verify(x => x.Update(It.Is<MutasiBrgDto>(d =>
-            d.MutasiBrgId == "MT2600001A" &&
-            d.State == MutasiBrgStateEnum.Cancelled &&
-            d.CancelReason == "Alasan pembatalan barang rusak"
-        )), Times.Once);
+        _mutasiBrgDalMock.Verify(x => x.Update(
+            It.Is<MutasiBrgDto>(d =>
+                d.MutasiBrgId == "MT2600001A" &&
+                d.State == MutasiBrgStateEnum.Cancelled &&
+                d.CancelReason == "Alasan pembatalan barang rusak"),
+            It.IsAny<IDbConnection>(),
+            It.IsAny<IDbTransaction>()), Times.Once);
     }
 
     [Fact]

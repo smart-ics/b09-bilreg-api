@@ -1,5 +1,6 @@
 using System.Data;
 using System.Data.SqlClient;
+using System.Globalization;
 using Ardalis.GuardClauses;
 using Bilreg.Application.InventoryContext.MutasiFeature;
 using Bilreg.Domain.InventoryContext;
@@ -16,6 +17,16 @@ public class MutasiBrgMovementService : IMutasiBrgMovementService
     }
 
     public void DeductStock(MutasiBrgModel mutasi, SqlConnection conn, SqlTransaction trans)
+        => DeductStockCore(mutasi, conn, trans, strictLotMatch: true);
+
+    public void DeductStockAutoFefo(MutasiBrgModel mutasi, SqlConnection conn, SqlTransaction trans)
+        => DeductStockCore(mutasi, conn, trans, strictLotMatch: false);
+
+    private static void DeductStockCore(
+        MutasiBrgModel mutasi,
+        SqlConnection conn,
+        SqlTransaction trans,
+        bool strictLotMatch)
     {
         Guard.Against.Null(mutasi, nameof(mutasi));
         Guard.Against.Null(conn, nameof(conn));
@@ -39,33 +50,91 @@ public class MutasiBrgMovementService : IMutasiBrgMovementService
                 continue;
 
             var batchFilter = item.BatchNo?.Trim() ?? string.Empty;
+            List<StokRow> stockRows;
+            string lotContext;
 
-            const string selectStokSql = """
-                SELECT fs_kd_trs, fs_kd_barang, fs_kd_layanan,
-                       fs_kd_po, fs_kd_do, fd_tgl_ed, fs_no_batch,
-                       fn_qty, fn_qty_in, fn_hpp,
-                       fd_tgl_do, fs_jam_do,
-                       fs_kd_mutasi, fd_tgl_mutasi, fs_jam_mutasi,
-                       fs_kd_satuan
-                FROM tb_stok
-                WHERE fs_kd_barang = @BrgId
-                  AND fs_kd_layanan = @LayananId
-                  AND fn_qty > 0
-                  AND (@BatchFilter = '' OR fs_no_batch = @BatchFilter)
-                ORDER BY fd_tgl_ed ASC, fs_kd_trs ASC
-                """;
+            if (strictLotMatch)
+            {
+                var (isNoEdTarget, targetExpiredDate) = ResolveStrictExpiredDateTarget(item.ExpiredDate, brgId);
+                const string selectStrictStokSql = """
+                    SELECT fs_kd_trs, fs_kd_barang, fs_kd_layanan,
+                           fs_kd_po, fs_kd_do, fd_tgl_ed, fs_no_batch,
+                           fn_qty, fn_qty_in, fn_hpp,
+                           fd_tgl_do, fs_jam_do,
+                           fs_kd_mutasi, fd_tgl_mutasi, fs_jam_mutasi,
+                           fs_kd_satuan
+                    FROM tb_stok
+                    WHERE fs_kd_barang = @BrgId
+                      AND fs_kd_layanan = @LayananId
+                      AND fn_qty > 0
+                      AND LTRIM(RTRIM(ISNULL(fs_no_batch, ''))) = @BatchFilter
+                      AND (
+                          (@IsNoEdTarget = 1 AND (LTRIM(RTRIM(ISNULL(fd_tgl_ed, ''))) = '' OR LTRIM(RTRIM(fd_tgl_ed)) = '3000-01-01'))
+                          OR (@IsNoEdTarget = 0 AND LTRIM(RTRIM(ISNULL(fd_tgl_ed, ''))) = @TargetExpiredDate)
+                      )
+                    ORDER BY fs_kd_trs ASC
+                    """;
 
-            var stockRows = conn.Query<StokRow>(
-                selectStokSql,
-                new { BrgId = brgId, LayananId = layananId, BatchFilter = batchFilter },
-                transaction: trans
-            ).ToList();
+                stockRows = conn.Query<StokRow>(
+                    selectStrictStokSql,
+                    new
+                    {
+                        BrgId = brgId,
+                        LayananId = layananId,
+                        BatchFilter = batchFilter,
+                        IsNoEdTarget = isNoEdTarget ? 1 : 0,
+                        TargetExpiredDate = targetExpiredDate
+                    },
+                    transaction: trans
+                ).ToList();
+
+                var batchContext = string.IsNullOrEmpty(batchFilter)
+                    ? "Non-Batch"
+                    : $"Batch: '{batchFilter}'";
+                var edContext = isNoEdTarget
+                    ? "Tanpa ED"
+                    : $"ED: '{targetExpiredDate}'";
+                lotContext = $"({batchContext}) ({edContext})";
+            }
+            else
+            {
+                var preferredEd = ResolvePreferredExpiredDate(item.ExpiredDate);
+                const string selectFefoStokSql = """
+                    SELECT fs_kd_trs, fs_kd_barang, fs_kd_layanan,
+                           fs_kd_po, fs_kd_do, fd_tgl_ed, fs_no_batch,
+                           fn_qty, fn_qty_in, fn_hpp,
+                           fd_tgl_do, fs_jam_do,
+                           fs_kd_mutasi, fd_tgl_mutasi, fs_jam_mutasi,
+                           fs_kd_satuan
+                    FROM tb_stok
+                    WHERE fs_kd_barang = @BrgId
+                      AND fs_kd_layanan = @LayananId
+                      AND fn_qty > 0
+                      AND (@BatchFilter = '' OR LTRIM(RTRIM(ISNULL(fs_no_batch, ''))) = @BatchFilter)
+                    ORDER BY
+                        CASE WHEN @PreferredEd <> '' AND LTRIM(RTRIM(fd_tgl_ed)) = @PreferredEd THEN 0 ELSE 1 END ASC,
+                        CASE WHEN @PreferredEd <> '' AND @BatchFilter = '' AND LTRIM(RTRIM(fd_tgl_ed)) = @PreferredEd AND LTRIM(RTRIM(ISNULL(fs_no_batch, ''))) = '' THEN 0 ELSE 1 END ASC,
+                        CASE WHEN NULLIF(LTRIM(RTRIM(fd_tgl_ed)), '') IS NULL THEN '3000-01-01' ELSE LTRIM(RTRIM(fd_tgl_ed)) END ASC,
+                        fs_kd_trs ASC
+                    """;
+
+                stockRows = conn.Query<StokRow>(
+                    selectFefoStokSql,
+                    new { BrgId = brgId, LayananId = layananId, BatchFilter = batchFilter, PreferredEd = preferredEd },
+                    transaction: trans
+                ).ToList();
+
+                var batchContext = string.IsNullOrEmpty(batchFilter)
+                    ? "Non-Batch"
+                    : $"Batch: '{batchFilter}'";
+                lotContext = $"({batchContext})";
+            }
 
             var totalAvailable = stockRows.Sum(x => x.fn_qty);
             if (totalAvailable < qtyNeeded)
             {
                 throw new InvalidOperationException(
-                    $"Stok tidak mencukupi untuk barang '{brgId}' di unit '{layananId}'. Tersedia: {totalAvailable}, Dibutuhkan: {qtyNeeded}");
+                    $"Stok tidak mencukupi untuk barang '{brgId}' {lotContext} di unit '{layananId}'. Tersedia: {totalAvailable}, Dibutuhkan: {qtyNeeded}");
             }
 
             var remaining = qtyNeeded;
@@ -333,6 +402,8 @@ public class MutasiBrgMovementService : IMutasiBrgMovementService
         string jamMutasi,
         string tglJamMutasi)
     {
+        var (normalizedBatchNo, isNoEdTarget, targetExpiredDate) = ResolveRestoreLotFilter(batchNo, expiredDate);
+
         const string findTransitStokSql = """
             SELECT TOP 1 fs_kd_trs, fs_kd_barang, fs_kd_layanan,
                    fs_kd_po, fs_kd_do, fd_tgl_ed, fs_no_batch,
@@ -343,13 +414,24 @@ public class MutasiBrgMovementService : IMutasiBrgMovementService
             FROM tb_stok
             WHERE fs_kd_layanan = @TransitLayananId
               AND fs_kd_barang = @BrgId
-              AND (@BatchNo = '' OR fs_no_batch = @BatchNo)
+              AND LTRIM(RTRIM(ISNULL(fs_no_batch, ''))) = @NormalizedBatchNo
+              AND (
+                  (@IsNoEdTarget = 1 AND (LTRIM(RTRIM(ISNULL(fd_tgl_ed, ''))) = '' OR LTRIM(RTRIM(fd_tgl_ed)) = '3000-01-01'))
+                  OR (@IsNoEdTarget = 0 AND LTRIM(RTRIM(ISNULL(fd_tgl_ed, ''))) = @TargetExpiredDate)
+              )
             ORDER BY fs_kd_trs DESC
             """;
 
         var existingTransitStok = conn.QueryFirstOrDefault<StokRow>(
             findTransitStokSql,
-            new { TransitLayananId = transitLayananId, BrgId = brgId, BatchNo = batchNo },
+            new
+            {
+                TransitLayananId = transitLayananId,
+                BrgId = brgId,
+                NormalizedBatchNo = normalizedBatchNo,
+                IsNoEdTarget = isNoEdTarget ? 1 : 0,
+                TargetExpiredDate = targetExpiredDate
+            },
             transaction: trans
         );
 
@@ -424,6 +506,8 @@ public class MutasiBrgMovementService : IMutasiBrgMovementService
         string jamMutasi,
         string tglJamMutasi)
     {
+        var (normalizedBatchNo, isNoEdTarget, targetExpiredDate) = ResolveRestoreLotFilter(batchNo, expiredDate);
+
         const string findStokSql = """
             SELECT TOP 1 fs_kd_trs, fs_kd_barang, fs_kd_layanan,
                    fs_kd_po, fs_kd_do, fd_tgl_ed, fs_no_batch,
@@ -434,13 +518,24 @@ public class MutasiBrgMovementService : IMutasiBrgMovementService
             FROM tb_stok
             WHERE fs_kd_barang = @BrgId
               AND fs_kd_layanan = @LayananId
-              AND (@BatchNo = '' OR fs_no_batch = @BatchNo)
+              AND LTRIM(RTRIM(ISNULL(fs_no_batch, ''))) = @NormalizedBatchNo
+              AND (
+                  (@IsNoEdTarget = 1 AND (LTRIM(RTRIM(ISNULL(fd_tgl_ed, ''))) = '' OR LTRIM(RTRIM(fd_tgl_ed)) = '3000-01-01'))
+                  OR (@IsNoEdTarget = 0 AND LTRIM(RTRIM(ISNULL(fd_tgl_ed, ''))) = @TargetExpiredDate)
+              )
             ORDER BY fs_kd_trs DESC
             """;
 
         var existingStok = conn.QueryFirstOrDefault<StokRow>(
             findStokSql,
-            new { BrgId = brgId, LayananId = layananId, BatchNo = batchNo },
+            new
+            {
+                BrgId = brgId,
+                LayananId = layananId,
+                NormalizedBatchNo = normalizedBatchNo,
+                IsNoEdTarget = isNoEdTarget ? 1 : 0,
+                TargetExpiredDate = targetExpiredDate
+            },
             transaction: trans
         );
 
@@ -536,6 +631,65 @@ public class MutasiBrgMovementService : IMutasiBrgMovementService
         revDp.AddParam("@fs_kd_satuan", SafeSubstring(satuanId, 3), SqlDbType.VarChar);
 
         conn.Execute(insertBukuRevSql, revDp, transaction: trans);
+    }
+
+    private static (bool IsNoEdTarget, string TargetExpiredDate) ResolveStrictExpiredDateTarget(
+        string? expiredDate,
+        string brgId)
+    {
+        if (string.IsNullOrWhiteSpace(expiredDate))
+            return (true, "3000-01-01");
+
+        var trimmed = expiredDate.Trim();
+        if (string.Equals(trimmed, "3000-01-01", StringComparison.Ordinal))
+            return (true, "3000-01-01");
+
+        if (!DateTime.TryParse(trimmed, CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed))
+            throw new InvalidOperationException(
+                $"Tanggal kedaluwarsa '{trimmed}' tidak valid untuk barang '{brgId}'.");
+
+        var normalized = parsed.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        return string.Equals(normalized, "3000-01-01", StringComparison.Ordinal)
+            ? (true, "3000-01-01")
+            : (false, normalized);
+    }
+
+    private static (string NormalizedBatchNo, bool IsNoEdTarget, string TargetExpiredDate) ResolveRestoreLotFilter(
+        string? batchNo,
+        string? expiredDate)
+    {
+        var normalizedBatchNo = batchNo?.Trim() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(expiredDate))
+            return (normalizedBatchNo, true, "3000-01-01");
+
+        var trimmedEd = expiredDate.Trim();
+        if (string.Equals(trimmedEd, "3000-01-01", StringComparison.Ordinal))
+            return (normalizedBatchNo, true, "3000-01-01");
+
+        if (DateTime.TryParse(trimmedEd, CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed))
+        {
+            var normalizedEd = parsed.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            return string.Equals(normalizedEd, "3000-01-01", StringComparison.Ordinal)
+                ? (normalizedBatchNo, true, "3000-01-01")
+                : (normalizedBatchNo, false, normalizedEd);
+        }
+
+        return (normalizedBatchNo, false, trimmedEd);
+    }
+
+    private static string ResolvePreferredExpiredDate(string? expiredDate)
+    {
+        if (string.IsNullOrWhiteSpace(expiredDate))
+            return string.Empty;
+
+        var trimmed = expiredDate.Trim();
+        if (!DateTime.TryParse(trimmed, CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed))
+            return string.Empty;
+
+        var normalized = parsed.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        return string.Equals(normalized, "3000-01-01", StringComparison.Ordinal)
+            ? string.Empty
+            : normalized;
     }
 
     private static string SafeSubstring(string? value, int maxLength)

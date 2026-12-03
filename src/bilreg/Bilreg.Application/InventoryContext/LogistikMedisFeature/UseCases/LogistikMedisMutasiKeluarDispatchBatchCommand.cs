@@ -133,10 +133,14 @@ public class LogistikMedisMutasiKeluarDispatchBatchHandler
                     foreach (var fefoBatch in batches)
                     {
                         var take = Math.Min(remaining, fefoBatch.QtySisa);
+                        var fefoEd = (fefoBatch.TglEd ?? string.Empty).Trim();
+                        if (string.Equals(fefoEd, "3000-01-01", StringComparison.Ordinal))
+                            fefoEd = string.Empty;
+
                         preparedItems.Add(MutasiBrgItemModel.Create(
                             brg: brg.ToReff(),
                             batchNo: fefoBatch.NoBatch ?? string.Empty,
-                            expiredDate: fefoBatch.TglEd ?? string.Empty,
+                            expiredDate: fefoEd,
                             qtyKirim: take,
                             satuan: satuan));
                         remaining -= take;
@@ -147,10 +151,40 @@ public class LogistikMedisMutasiKeluarDispatchBatchHandler
                 }
             }
 
-            if (isPharmacy && (string.IsNullOrWhiteSpace(expiredDate) || !DateTime.TryParse(expiredDate, out _)))
-                throw new ArgumentException(
-                    $"ExpiredDate wajib diisi atau tersedia dari batch stok untuk barang farmasi '{brg.BrgName}' ({groupRekDkId}).",
-                    nameof(item.ExpiredDate));
+            if (isPharmacy)
+            {
+                var isSentinel = string.Equals(expiredDate, "3000-01-01", StringComparison.Ordinal);
+                var isEmptyOrSentinel = string.IsNullOrWhiteSpace(expiredDate) || isSentinel;
+
+                if (!isEmptyOrSentinel)
+                {
+                    if (!DateTime.TryParse(expiredDate, out _))
+                        throw new ArgumentException(
+                            $"ExpiredDate wajib diisi atau tersedia dari batch stok untuk barang farmasi '{brg.BrgName}' ({groupRekDkId}).",
+                            nameof(item.ExpiredDate));
+                }
+                else
+                {
+                    stokBatchesByBrg ??= (_bffDal.ListStokBatch(layananAsalId) ?? [])
+                        .Where(x => x.QtySisa > 0m)
+                        .ToLookup(x => x.BrgId, StringComparer.OrdinalIgnoreCase);
+
+                    var hasNoEdLot = stokBatchesByBrg[brg.BrgId].Any(x =>
+                        string.Equals((x.NoBatch ?? string.Empty).Trim(), batchNo, StringComparison.OrdinalIgnoreCase)
+                        && (string.IsNullOrWhiteSpace(x.TglEd) || string.Equals(x.TglEd.Trim(), "3000-01-01", StringComparison.Ordinal)));
+
+                    if (!hasNoEdLot)
+                        throw new ArgumentException(
+                            $"ExpiredDate wajib diisi atau tersedia dari batch stok untuk barang farmasi '{brg.BrgName}' ({groupRekDkId}).",
+                            nameof(item.ExpiredDate));
+
+                    expiredDate = string.Empty;
+                }
+            }
+            else if (string.Equals(expiredDate, "3000-01-01", StringComparison.Ordinal))
+            {
+                expiredDate = string.Empty;
+            }
 
             preparedItems.Add(MutasiBrgItemModel.Create(
                 brg: brg.ToReff(),

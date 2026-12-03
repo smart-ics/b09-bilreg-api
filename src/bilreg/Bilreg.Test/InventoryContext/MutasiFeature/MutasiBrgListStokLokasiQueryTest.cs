@@ -302,4 +302,87 @@ public class MutasiBrgListStokLokasiQueryTest
         item.Batches[1].QtySisa.Should().Be(25m);
         item.Batches[1].Hpp.Should().Be(25500m);
     }
+
+    [Fact]
+    public async Task Handle_WhenMultipleNonBatchRowsWithoutEdExist_AggregatesIntoSingleLot()
+    {
+        // ARRANGE
+        const string layananId = "4FM02";
+        var views = new List<MutasiBrgStokLokasiView>
+        {
+            new("6.GELA.H", "GELAFUSAL INFUS", 1943m, "PCS", "Pcs", "REK01", 15000m, new List<MutasiBrgStokBatchView>
+            {
+                new("", new DateTime(3000, 1, 1), 612m, 0m),
+                new("", new DateTime(3000, 1, 1), 1m, 15200m),
+                new("", new DateTime(3000, 1, 1), 10m, 15500m),
+                new("", new DateTime(3000, 1, 1), 1320m, 15000m)
+            })
+        };
+
+        _stokLokasiDalMock
+            .Setup(x => x.ListStokLokasi(layananId))
+            .Returns(views);
+
+        var query = new MutasiBrgListStokLokasiQuery(layananId);
+
+        // ACT
+        var result = (await _sut.Handle(query, CancellationToken.None)).ToList();
+
+        // ASSERT
+        result.Should().HaveCount(1);
+        var item = result.Single();
+        item.BrgId.Should().Be("6.GELA.H");
+        item.TotalStok.Should().Be(1943m);
+        item.Batches.Should().HaveCount(1);
+        item.Batches[0].NoBatch.Should().BeEmpty();
+        item.Batches[0].TglEd.Should().BeEmpty();
+        item.Batches[0].QtySisa.Should().Be(1943m);
+        item.Batches[0].Hpp.Should().Be(15200m);
+    }
+
+    [Fact]
+    public async Task Handle_GroupsIdenticalNoBatchAndTglEd_FallsBackToHppDefaultAndSortsTglEdAsc()
+    {
+        // ARRANGE
+        const string layananId = "L01";
+        var views = new List<MutasiBrgStokLokasiView>
+        {
+            new("B01", "Obat A", 100m, "S01", "Tablet", "R01", 2000m, new List<MutasiBrgStokBatchView>
+            {
+                new("BATCH-A", new DateTime(2027, 12, 31), 30m, 0m),
+                new("BATCH-A", new DateTime(2027, 6, 30), 20m, 0m),
+                new("BATCH-A", new DateTime(2027, 6, 30), 15m, 0m),
+                new("", default, 25m, 0m),
+                new("", default, 10m, 0m)
+            })
+        };
+
+        _stokLokasiDalMock
+            .Setup(x => x.ListStokLokasi(layananId))
+            .Returns(views);
+
+        var query = new MutasiBrgListStokLokasiQuery(layananId);
+
+        // ACT
+        var result = (await _sut.Handle(query, CancellationToken.None)).ToList();
+
+        // ASSERT
+        var batches = result.Single().Batches;
+        batches.Should().HaveCount(3);
+
+        batches[0].NoBatch.Should().BeEmpty();
+        batches[0].TglEd.Should().BeEmpty();
+        batches[0].QtySisa.Should().Be(35m);
+        batches[0].Hpp.Should().Be(2000m);
+
+        batches[1].NoBatch.Should().Be("BATCH-A");
+        batches[1].TglEd.Should().Be("2027-06-30");
+        batches[1].QtySisa.Should().Be(35m);
+        batches[1].Hpp.Should().Be(2000m);
+
+        batches[2].NoBatch.Should().Be("BATCH-A");
+        batches[2].TglEd.Should().Be("2027-12-31");
+        batches[2].QtySisa.Should().Be(30m);
+        batches[2].Hpp.Should().Be(2000m);
+    }
 }

@@ -295,7 +295,7 @@ public class MutasiBrgDispatchCommandTest
 
         _movementServiceMock
             .Setup(x => x.DeductStock(It.IsAny<MutasiBrgModel>(), It.IsAny<SqlConnection>(), It.IsAny<SqlTransaction>()))
-            .Throws(new InvalidOperationException("Stok tidak mencukupi untuk barang 'B001'"));
+            .Throws(new InvalidOperationException("Stok tidak mencukupi untuk barang 'B001' (Batch: 'BATCH-01') di unit 'L01'. Tersedia: 0, Dibutuhkan: 10"));
 
         var sut = CreateSut();
         var command = new MutasiBrgDispatchCommand("MT2600001A", "USER01");
@@ -305,7 +305,7 @@ public class MutasiBrgDispatchCommandTest
 
         // Assert
         await act.Should().ThrowAsync<InvalidOperationException>()
-            .WithMessage("Stok tidak mencukupi*");
+            .WithMessage("Stok tidak mencukupi*Batch: 'BATCH-01'*");
 
         _mutasiBrgRepoMock.Verify(x => x.SaveChanges(It.IsAny<MutasiBrgModel>()), Times.Never);
     }

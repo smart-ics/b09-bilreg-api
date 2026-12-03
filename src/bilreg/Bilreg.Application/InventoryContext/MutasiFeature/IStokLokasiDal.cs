@@ -4,6 +4,8 @@ public interface IStokLokasiDal
 {
     IEnumerable<IStokLokasiCandidate> ListAllocationCandidates(string brgId, string layananId);
     IEnumerable<MutasiBrgStokLokasiView> ListStokLokasi(string layananId);
+    decimal GetBatchAvailableQty(string brgId, string layananId, string batchNo);
+    decimal? GetBatchLotAvailableQty(string brgId, string layananId, string batchNo, string expiredDate) => null;
 }
 
 public interface IStokLokasiCandidate

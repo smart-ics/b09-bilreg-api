@@ -250,6 +250,44 @@ public class MutasiBrgQueriesTest
         var act = () => handler.Handle(null!, CancellationToken.None);
         await act.Should().ThrowAsync<ArgumentNullException>();
     }
+
+    [Fact]
+    public async Task GetQuery_GivenSentinelExpiredDate30000101_NormalizesToEmptyString()
+    {
+        // ARRANGE
+        var items = new List<MutasiBrgItemModel>
+        {
+            new(1, new BrgReff("B001", "Obat Tanpa ED"), "", "3000-01-01", 5m, new SatuanType("TAB", "Tablet")),
+            new(2, new BrgReff("B002", "Obat Dengan ED"), "", "2029-04-01", 10m, new SatuanType("TAB", "Tablet"))
+        };
+        var model = new MutasiBrgModel(
+            "MT2600001A",
+            new DateTime(2026, 11, 10, 9, 15, 30),
+            MutasiBrgStateEnum.Draft,
+            new LayananReff("L01", "Gudang Farmasi Sentral"),
+            new LayananReff("L02", "Depo Farmasi Rawat Inap"),
+            "OM202611001",
+            "Catatan",
+            "USR01",
+            AuditTrailType.Default,
+            items
+        );
+        _mutasiBrgRepoMock
+            .Setup(x => x.LoadEntity(It.Is<IMutasiBrgKey>(k => k.MutasiBrgId == "MT2600001A")))
+            .Returns(MayBe.From(model));
+
+        var handler = new MutasiBrgGetHandler(_mutasiBrgRepoMock.Object);
+        var query = new MutasiBrgGetQuery("MT2600001A");
+
+        // ACT
+        var result = await handler.Handle(query, CancellationToken.None);
+
+        // ASSERT
+        var resultItems = result.ListItem.ToList();
+        resultItems.Should().HaveCount(2);
+        resultItems[0].ExpiredDate.Should().BeEmpty();
+        resultItems[1].ExpiredDate.Should().Be("2029-04-01");
+    }
     #endregion
 
     #region LIST QUERY TESTS

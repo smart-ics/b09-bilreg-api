@@ -229,6 +229,32 @@ public class MutasiBrgModel : IMutasiBrgKey
         OrderMutasiId = orderMutasiId?.Trim() ?? string.Empty;
     }
 
+    public void ClearItems()
+    {
+        GuardDraft();
+        _listItem.Clear();
+    }
+
+    public void ReplaceItems(IEnumerable<MutasiBrgItemModel> items)
+    {
+        GuardDraft();
+        Guard.Against.Null(items, nameof(items));
+
+        var snapshot = _listItem.ToList();
+        try
+        {
+            _listItem.Clear();
+            foreach (var item in items)
+                AddItem(item);
+        }
+        catch
+        {
+            _listItem.Clear();
+            _listItem.AddRange(snapshot);
+            throw;
+        }
+    }
+
     private void Reorder()
     {
         var i = 1;

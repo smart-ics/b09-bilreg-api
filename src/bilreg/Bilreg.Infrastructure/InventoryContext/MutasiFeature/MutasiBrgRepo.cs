@@ -11,13 +11,16 @@ public class MutasiBrgRepo : IMutasiBrgRepo
 {
     private readonly IMutasiBrgDal _mutasiBrgDal;
     private readonly IMutasiBrgItemDal _mutasiBrgItemDal;
+    private readonly ISqlDatabase? _sqlDatabase;
 
     public MutasiBrgRepo(
         IMutasiBrgDal mutasiBrgDal,
-        IMutasiBrgItemDal mutasiBrgItemDal)
+        IMutasiBrgItemDal mutasiBrgItemDal,
+        ISqlDatabase? sqlDatabase = null)
     {
         _mutasiBrgDal = mutasiBrgDal;
         _mutasiBrgItemDal = mutasiBrgItemDal;
+        _sqlDatabase = sqlDatabase;
     }
 
     public void DeleteEntity(IMutasiBrgKey key)
@@ -64,6 +67,12 @@ public class MutasiBrgRepo : IMutasiBrgRepo
 
     public void SaveChanges(MutasiBrgModel model)
     {
+        if (_sqlDatabase is not null)
+        {
+            _sqlDatabase.ExecuteTransaction((conn, trans) => SaveChanges(model, conn, trans));
+            return;
+        }
+
         var dto = MutasiBrgDto.FromModel(model);
         LoadEntity(model)
             .Match(
