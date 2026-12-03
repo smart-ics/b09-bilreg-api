@@ -9,6 +9,7 @@ using Bilreg.Application.BedUsageContext.WardCockpitFeature;
 using Bilreg.Application.ChargeContext.TindakanFeature;
 using Bilreg.Application.InventoryContext.PakaiBrgFeature;
 using Bilreg.Application.LabContext.LabOrderFeature;
+using Bilreg.Application.LabContext.LabResultFeature;
 using Bilreg.Application.IgdContext;
 using Bilreg.Application.IgdContext.IgdVisitFeature;
 using Bilreg.Application.IgdContext.IgdVisitFeature.TriageEngine;
@@ -50,6 +51,7 @@ public static class ApplicationService
             .AddScoped<ITindakanBomProcessor, TindakanBomProcessor>()
             .AddScoped<ITindakanEmrLabelPayloadBuilder, TindakanEmrLabelPayloadBuilder>()
             .AddScoped<IEmrLabelDeliveredHandler, TindakanEmrLabelDeliveredHandler>()
+            .AddScoped<IEmrLabelDeliveredHandler, LabEmrLabelDeliveredHandler>()
             .AddScoped<ILabOrderBomProcessor, LabOrderBomProcessor>()
             .AddScoped<IIgdBillingPostingOrchestrator, IgdBillingPostingOrchestrator>()
             .AddScoped<IIgdStockService, IgdStockService>();

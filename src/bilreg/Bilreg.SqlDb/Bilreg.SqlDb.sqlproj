@@ -361,6 +361,7 @@
     <Content Include="LabContext\LabOwareFeature\BILRG_LabOwareOutboundQueue.sql" />
     <Content Include="LabContext\LabResultFeature\BILRG_LabEmrLabelOutboundQueue.sql" />
     <Content Include="LabContext\LabResultFeature\BILRG_LabResultDocument.sql" />
+    <Content Include="LabContext\LabResultFeature\BILRG_LabResultDocument_EmrLabelId_Alter.sql" />
     <Content Include="LabContext\LabResultFeature\BILRG_LabResultDocument_M10_Alter.sql" />
     <Content Include="LabContext\LabResultFeature\BILRG_LabResultDocument_M12_Alter.sql" />
     <Content Include="LabContext\LabResultFeature\BILRG_LabResultItem.sql" />
