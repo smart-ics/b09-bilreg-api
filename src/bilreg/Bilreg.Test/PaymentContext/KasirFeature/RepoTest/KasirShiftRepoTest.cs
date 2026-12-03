@@ -269,4 +269,166 @@ public class KasirShiftRepoTest
         result[0].ShiftId.Should().Be("SH12345678");
         result[0].TglShift.Should().Be(tglShift);
     }
+
+    [Fact]
+    public void GivenModelWithClosingAndVoidFields_WhenSaveChanges_ThenPersistsAllNewFieldsToDto()
+    {
+        // Arrange
+        var audit = new AuditTrailType(
+            new AuditInfoType("KASIR01", "2026-11-07", "07:00:00"),
+            new AuditInfoType("SPV01", "2026-11-07", "15:00:00"),
+            new AuditInfoType(string.Empty, "3000-01-01", "00:00:00"));
+
+        var model = new KasirShiftModel(
+            shiftId: "SH99990001",
+            tglShift: "2026-11-07",
+            kodeShift: "1",
+            kasirId: "KASIR01",
+            loket: "LOKET-1",
+            tglJamBuka: "2026-11-07 07:00:00",
+            saldoAwal: 100_000m,
+            tglJamTutup: "2026-11-07 14:00:00",
+            saldoAkhirFisik: 95_000m,
+            totalTerimaSistem: 0m,
+            totalKeluarSistem: 0m,
+            statusShift: KasirConst.StatusShiftTutup,
+            audit: audit,
+            noLapKas: "LK26110001",
+            isLapKasKosong: false,
+            keteranganSelisih: "Uang receh kurang 5rb",
+            supervisorId: "SPV01",
+            lastVoidedLapKas: "LK26110000",
+            tglVoid: "2026-11-07",
+            jamVoid: "13:30:00",
+            petugasVoid: "SPV01",
+            alasanVoid: "Reopen sebelumnya");
+
+        _kasirShiftDalMock
+            .Setup(x => x.GetData(It.Is<IKasirShiftKey>(k => k.ShiftId == model.ShiftId)))
+            .Returns((KasirShiftDto)null!);
+
+        KasirShiftDto? capturedDto = null;
+        _kasirShiftDalMock
+            .Setup(x => x.Insert(It.IsAny<KasirShiftDto>()))
+            .Callback<KasirShiftDto>(d => capturedDto = d);
+
+        // Act
+        _sut.SaveChanges(model);
+
+        // Assert
+        capturedDto.Should().NotBeNull();
+        capturedDto!.NoLapKas.Should().Be("LK26110001");
+        capturedDto.IsLapKasKosong.Should().BeFalse();
+        capturedDto.KeteranganSelisih.Should().Be("Uang receh kurang 5rb");
+        capturedDto.SupervisorId.Should().Be("SPV01");
+        capturedDto.LastVoidedLapKas.Should().Be("LK26110000");
+        capturedDto.TglVoid.Should().Be("2026-11-07");
+        capturedDto.JamVoid.Should().Be("13:30:00");
+        capturedDto.PetugasVoid.Should().Be("SPV01");
+        capturedDto.AlasanVoid.Should().Be("Reopen sebelumnya");
+    }
+
+    [Fact]
+    public void GivenDtoWithClosingAndVoidFields_WhenLoadEntity_ThenMapsAllNewFieldsToModel()
+    {
+        // Arrange
+        var key = new KasirShiftKey("SH99990002");
+        var dto = new KasirShiftDto(
+            ShiftId: "SH99990002",
+            TglShift: "2026-11-07",
+            KodeShift: "2",
+            KasirId: "KASIR02",
+            Loket: "LOKET-2",
+            TglJamBuka: "2026-11-07 14:00:00",
+            SaldoAwal: 0m,
+            TglJamTutup: "2026-11-07 21:00:00",
+            SaldoAkhirFisik: 0m,
+            TotalTerimaSistem: 0m,
+            TotalKeluarSistem: 0m,
+            StatusShift: KasirConst.StatusShiftTutup,
+            crttgl: "2026-11-07",
+            crtjam: "14:00:00",
+            crtusr: "KASIR02",
+            updtgl: "2026-11-07",
+            updjam: "21:00:00",
+            updusr: "SPV02",
+            NoLapKas: "LK26110002",
+            IsLapKasKosong: true,
+            KeteranganSelisih: "Shift kosong",
+            SupervisorId: "SPV02",
+            LastVoidedLapKas: "LK26110001",
+            TglVoid: "2026-11-07",
+            JamVoid: "20:00:00",
+            PetugasVoid: "SPV02",
+            AlasanVoid: "Cek ulang");
+
+        _kasirShiftDalMock.Setup(x => x.GetData(key)).Returns(dto);
+
+        // Act
+        var result = _sut.LoadEntity(key);
+
+        // Assert
+        result.HasValue.Should().BeTrue();
+        result.Value.NoLapKas.Should().Be("LK26110002");
+        result.Value.IsLapKasKosong.Should().BeTrue();
+        result.Value.KeteranganSelisih.Should().Be("Shift kosong");
+        result.Value.SupervisorId.Should().Be("SPV02");
+        result.Value.LastVoidedLapKas.Should().Be("LK26110001");
+        result.Value.TglVoid.Should().Be("2026-11-07");
+        result.Value.JamVoid.Should().Be("20:00:00");
+        result.Value.PetugasVoid.Should().Be("SPV02");
+        result.Value.AlasanVoid.Should().Be("Cek ulang");
+    }
+
+    [Fact]
+    public void GivenFilters_WhenListHistory_ThenDelegatesToDalAndMapsAllModels()
+    {
+        // Arrange
+        var dto1 = CreateFakeDto("SH00000002", "KASIR01", KasirConst.StatusShiftTutup) with
+        {
+            NoLapKas = "LK26110002",
+            IsLapKasKosong = true,
+            SupervisorId = "SPV01"
+        };
+        var dto2 = CreateFakeDto("SH00000001", "KASIR01", KasirConst.StatusShiftBuka) with
+        {
+            LastVoidedLapKas = "LK26110001",
+            PetugasVoid = "SPV01",
+            AlasanVoid = "Void closing"
+        };
+
+        _kasirShiftDalMock
+            .Setup(x => x.ListHistory("2026-11-01", "2026-11-30", "KASIR01", KasirConst.StatusShiftTutup))
+            .Returns(new[] { dto1, dto2 });
+
+        // Act
+        var result = _sut.ListHistory("2026-11-01", "2026-11-30", "KASIR01", KasirConst.StatusShiftTutup).ToList();
+
+        // Assert
+        result.Should().HaveCount(2);
+        result[0].ShiftId.Should().Be("SH00000002");
+        result[0].NoLapKas.Should().Be("LK26110002");
+        result[0].IsLapKasKosong.Should().BeTrue();
+        result[0].SupervisorId.Should().Be("SPV01");
+        result[1].ShiftId.Should().Be("SH00000001");
+        result[1].LastVoidedLapKas.Should().Be("LK26110001");
+        result[1].PetugasVoid.Should().Be("SPV01");
+        result[1].AlasanVoid.Should().Be("Void closing");
+        _kasirShiftDalMock.Verify(x => x.ListHistory("2026-11-01", "2026-11-30", "KASIR01", KasirConst.StatusShiftTutup), Times.Once);
+    }
+
+    [Fact]
+    public void GivenDalReturnsEmpty_WhenListHistory_ThenReturnsEmpty()
+    {
+        // Arrange
+        _kasirShiftDalMock
+            .Setup(x => x.ListHistory(null, null, null, null))
+            .Returns(Array.Empty<KasirShiftDto>());
+
+        // Act
+        var result = _sut.ListHistory(null, null, null, null).ToList();
+
+        // Assert
+        result.Should().BeEmpty();
+    }
 }

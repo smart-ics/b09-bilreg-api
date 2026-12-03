@@ -58,4 +58,14 @@ public class KasirShiftRepo : IKasirShiftRepo
         var listDto = _kasirShiftDal.ListByTgl(tglShift)?.ToList() ?? [];
         return listDto.Select(x => x.ToModel());
     }
+
+    public IEnumerable<KasirShiftModel> ListHistory(
+        string? tglDari,
+        string? tglSampai,
+        string? kasirId,
+        string? statusShift)
+    {
+        var listDto = _kasirShiftDal.ListHistory(tglDari, tglSampai, kasirId, statusShift)?.ToList() ?? [];
+        return listDto.Select(x => x.ToModel());
+    }
 }

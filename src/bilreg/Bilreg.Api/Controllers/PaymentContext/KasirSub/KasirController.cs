@@ -213,6 +213,51 @@ public class KasirController : Controller
         return Ok(new JSendOk(result));
     }
 
+    [HttpPost]
+    [Route("shift/reopen")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public async Task<IActionResult> ReopenShift(
+        [FromBody] ReopenKasirShiftCommand cmd,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await _mediator.Send(cmd, cancellationToken);
+        return Ok(new JSendOk(result));
+    }
+
+    [HttpGet("shift/{shiftId}/closing-report")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public async Task<IActionResult> GetShiftClosingReport(
+        string shiftId,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(shiftId))
+        {
+            return BadRequest(new JSend(StatusCodes.Status400BadRequest, "Bad Request", "ShiftId wajib diisi."));
+        }
+
+        var query = new GetKasirShiftClosingReportQuery(shiftId);
+        var result = await _mediator.Send(query, cancellationToken);
+        return Ok(new JSendOk(result));
+    }
+
+    [HttpGet]
+    [Route("shift/history")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public async Task<IActionResult> GetShiftHistory(
+        [FromQuery] string? tglDari = null,
+        [FromQuery] string? tglSampai = null,
+        [FromQuery] string? kasirId = null,
+        [FromQuery] string? statusShift = null,
+        CancellationToken cancellationToken = default)
+    {
+        var query = new ListKasirShiftHistoryQuery(tglDari, tglSampai, kasirId, statusShift);
+        var result = await _mediator.Send(query, cancellationToken);
+        return Ok(new JSendOk(result));
+    }
+
     private string GetCurrentUserId()
     {
         return User?.FindFirst(ClaimTypes.NameIdentifier)?.Value

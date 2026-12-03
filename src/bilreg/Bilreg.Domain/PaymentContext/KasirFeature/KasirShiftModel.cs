@@ -26,7 +26,16 @@ public class KasirShiftModel : IKasirShiftKey
         decimal totalTerimaSistem,
         decimal totalKeluarSistem,
         string statusShift,
-        AuditTrailType audit)
+        AuditTrailType audit,
+        string noLapKas = "",
+        bool isLapKasKosong = false,
+        string keteranganSelisih = "",
+        string supervisorId = "",
+        string lastVoidedLapKas = "",
+        string tglVoid = "3000-01-01",
+        string jamVoid = "00:00:00",
+        string petugasVoid = "",
+        string alasanVoid = "")
     {
         ShiftId = shiftId?.Trim() ?? string.Empty;
         TglShift = tglShift?.Trim() ?? string.Empty;
@@ -41,6 +50,15 @@ public class KasirShiftModel : IKasirShiftKey
         TotalKeluarSistem = totalKeluarSistem;
         StatusShift = (statusShift ?? string.Empty).Trim().ToUpperInvariant();
         Audit = audit ?? AuditTrailType.Default;
+        NoLapKas = noLapKas?.Trim() ?? string.Empty;
+        IsLapKasKosong = isLapKasKosong;
+        KeteranganSelisih = keteranganSelisih?.Trim() ?? string.Empty;
+        SupervisorId = supervisorId?.Trim() ?? string.Empty;
+        LastVoidedLapKas = lastVoidedLapKas?.Trim() ?? string.Empty;
+        TglVoid = string.IsNullOrWhiteSpace(tglVoid) ? "3000-01-01" : tglVoid.Trim();
+        JamVoid = string.IsNullOrWhiteSpace(jamVoid) ? "00:00:00" : jamVoid.Trim();
+        PetugasVoid = petugasVoid?.Trim() ?? string.Empty;
+        AlasanVoid = alasanVoid?.Trim() ?? string.Empty;
 
         ValidateInvariants();
     }
@@ -58,6 +76,15 @@ public class KasirShiftModel : IKasirShiftKey
     public decimal TotalKeluarSistem { get; private set; }
     public string StatusShift { get; private set; }
     public AuditTrailType Audit { get; private set; }
+    public string NoLapKas { get; private set; }
+    public bool IsLapKasKosong { get; private set; }
+    public string KeteranganSelisih { get; private set; }
+    public string SupervisorId { get; private set; }
+    public string LastVoidedLapKas { get; private set; }
+    public string TglVoid { get; private set; }
+    public string JamVoid { get; private set; }
+    public string PetugasVoid { get; private set; }
+    public string AlasanVoid { get; private set; }
 
     public bool IsOpen => StatusShift == KasirConst.StatusShiftBuka;
     public bool IsClosed => StatusShift == KasirConst.StatusShiftTutup;
@@ -101,7 +128,14 @@ public class KasirShiftModel : IKasirShiftKey
             audit: audit);
     }
 
-    public void CloseShift(decimal saldoAkhirFisik, decimal totalTerima, decimal totalKeluar, DateTime closeTime)
+    public void CloseShift(
+        decimal saldoAkhirFisik,
+        decimal totalTerima,
+        decimal totalKeluar,
+        DateTime closeTime,
+        string keteranganSelisih = "",
+        string supervisorId = "",
+        bool isLapKasKosong = false)
     {
         if (StatusShift != KasirConst.StatusShiftBuka)
             throw new BusinessValidationException("Shift kasir sudah berstatus TUTUP dan tidak dapat ditutup kembali");
@@ -120,7 +154,36 @@ public class KasirShiftModel : IKasirShiftKey
         TotalKeluarSistem = totalKeluar;
         TglJamTutup = closeTime.ToString("yyyy-MM-dd HH:mm:ss");
         StatusShift = KasirConst.StatusShiftTutup;
-        Audit.Modif(KasirId, closeTime);
+        NoLapKas = NunaId.NewLegacy("LK", 'A');
+        IsLapKasKosong = isLapKasKosong;
+        KeteranganSelisih = keteranganSelisih?.Trim() ?? string.Empty;
+        SupervisorId = supervisorId?.Trim() ?? string.Empty;
+
+        var modifier = string.IsNullOrWhiteSpace(SupervisorId) ? KasirId : SupervisorId;
+        Audit.Modif(modifier, closeTime);
+    }
+
+    public void ReopenShift(string petugasVoid, string alasanVoid, DateTime voidTime)
+    {
+        if (StatusShift != KasirConst.StatusShiftTutup)
+            throw new BusinessValidationException("Shift kasir harus berstatus TUTUP untuk dapat di-reopen");
+
+        if (string.IsNullOrWhiteSpace(petugasVoid))
+            throw new BusinessValidationException("Petugas void wajib diisi");
+
+        if (string.IsNullOrWhiteSpace(alasanVoid))
+            throw new BusinessValidationException("Alasan void wajib diisi");
+
+        LastVoidedLapKas = NoLapKas;
+        NoLapKas = string.Empty;
+        IsLapKasKosong = false;
+        TglJamTutup = "3000-01-01 00:00:00";
+        StatusShift = KasirConst.StatusShiftBuka;
+        PetugasVoid = petugasVoid.Trim();
+        AlasanVoid = alasanVoid.Trim();
+        TglVoid = voidTime.ToString("yyyy-MM-dd");
+        JamVoid = voidTime.ToString("HH:mm:ss");
+        Audit.Modif(PetugasVoid, voidTime);
     }
 
     public void UpdateRekapSistem(decimal totalTerima, decimal totalKeluar)

@@ -149,4 +149,94 @@ public class KasirShiftModelTest
         act.Should().Throw<BusinessValidationException>()
             .WithMessage("*sudah TUTUP*");
     }
+
+    [Fact]
+    public void CloseShift_WithLapKasAndSupervisorMetadata_ShouldPopulateNewFieldsAndGenerateNoLapKas()
+    {
+        // Arrange
+        var sut = KasirShiftModel.OpenShift("1", "KASIR-01", "Loket 01", 0m, OpenTime);
+        var closeTime = OpenTime.AddHours(7);
+
+        // Act
+        sut.CloseShift(
+            saldoAkhirFisik: 0m,
+            totalTerima: 0m,
+            totalKeluar: 0m,
+            closeTime: closeTime,
+            keteranganSelisih: "  Shift kosong tanpa transaksi  ",
+            supervisorId: "  SPV-01  ",
+            isLapKasKosong: true);
+
+        // Assert
+        sut.StatusShift.Should().Be(KasirConst.StatusShiftTutup);
+        sut.NoLapKas.Should().StartWith("LK");
+        sut.NoLapKas.Length.Should().Be(10);
+        sut.IsLapKasKosong.Should().BeTrue();
+        sut.KeteranganSelisih.Should().Be("Shift kosong tanpa transaksi");
+        sut.SupervisorId.Should().Be("SPV-01");
+        sut.Audit.Modified.UserId.Should().Be("SPV-01");
+    }
+
+    [Fact]
+    public void ReopenShift_WhenShiftIsClosedAndInputsValid_ShouldReopenAndRecordVoidAudit()
+    {
+        // Arrange
+        var sut = KasirShiftModel.OpenShift("1", "KASIR-01", "Loket 01", 500_000m, OpenTime);
+        sut.CloseShift(500_000m, 0m, 0m, OpenTime.AddHours(7), isLapKasKosong: false);
+        var originalLapKas = sut.NoLapKas;
+        var voidTime = new DateTime(2026, 11, 7, 15, 30, 45);
+
+        // Act
+        sut.ReopenShift("  SPV-01  ", "  Salah hitung uang tunai  ", voidTime);
+
+        // Assert
+        sut.StatusShift.Should().Be(KasirConst.StatusShiftBuka);
+        sut.IsOpen.Should().BeTrue();
+        sut.IsClosed.Should().BeFalse();
+        sut.TglJamTutup.Should().Be("3000-01-01 00:00:00");
+        sut.LastVoidedLapKas.Should().Be(originalLapKas);
+        sut.NoLapKas.Should().BeEmpty();
+        sut.IsLapKasKosong.Should().BeFalse();
+        sut.PetugasVoid.Should().Be("SPV-01");
+        sut.AlasanVoid.Should().Be("Salah hitung uang tunai");
+        sut.TglVoid.Should().Be("2026-11-07");
+        sut.JamVoid.Should().Be("15:30:45");
+        sut.Audit.Modified.UserId.Should().Be("SPV-01");
+    }
+
+    [Fact]
+    public void ReopenShift_WhenShiftIsOpen_ShouldThrowBusinessValidationException()
+    {
+        // Arrange
+        var sut = KasirShiftModel.OpenShift("1", "KASIR-01", "Loket 01", 500_000m, OpenTime);
+
+        // Act
+        var act = () => sut.ReopenShift("SPV-01", "Alasan valid", OpenTime.AddHours(1));
+
+        // Assert
+        act.Should().Throw<BusinessValidationException>()
+            .WithMessage("*harus berstatus TUTUP*");
+    }
+
+    [Theory]
+    [InlineData("", "Alasan valid", "*Petugas void wajib diisi*")]
+    [InlineData("   ", "Alasan valid", "*Petugas void wajib diisi*")]
+    [InlineData("SPV-01", "", "*Alasan void wajib diisi*")]
+    [InlineData("SPV-01", "   ", "*Alasan void wajib diisi*")]
+    public void ReopenShift_WithEmptyPetugasOrAlasan_ShouldThrowBusinessValidationException(
+        string petugasVoid,
+        string alasanVoid,
+        string expectedMessagePattern)
+    {
+        // Arrange
+        var sut = KasirShiftModel.OpenShift("1", "KASIR-01", "Loket 01", 500_000m, OpenTime);
+        sut.CloseShift(500_000m, 0m, 0m, OpenTime.AddHours(7));
+
+        // Act
+        var act = () => sut.ReopenShift(petugasVoid, alasanVoid, OpenTime.AddHours(8));
+
+        // Assert
+        act.Should().Throw<BusinessValidationException>()
+            .WithMessage(expectedMessagePattern);
+    }
 }

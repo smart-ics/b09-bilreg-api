@@ -13,6 +13,7 @@ public class CloseKasirShiftCommandTest
     private readonly Mock<IKasirShiftRepo> _kasirShiftRepoMock;
     private readonly Mock<ITrsKasirRepo> _trsKasirRepoMock;
     private readonly Mock<ITglJamProvider> _tglJamProviderMock;
+    private readonly Mock<IKasirSupervisorAuthDal> _supervisorAuthDalMock;
     private readonly CloseKasirShiftHandler _sut;
     private readonly CloseKasirShiftValidator _validator;
 
@@ -24,12 +25,14 @@ public class CloseKasirShiftCommandTest
         _kasirShiftRepoMock = new Mock<IKasirShiftRepo>();
         _trsKasirRepoMock = new Mock<ITrsKasirRepo>();
         _tglJamProviderMock = new Mock<ITglJamProvider>();
+        _supervisorAuthDalMock = new Mock<IKasirSupervisorAuthDal>();
         _tglJamProviderMock.Setup(x => x.Now).Returns(CloseTime);
 
         _sut = new CloseKasirShiftHandler(
             _kasirShiftRepoMock.Object,
             _trsKasirRepoMock.Object,
-            _tglJamProviderMock.Object);
+            _tglJamProviderMock.Object,
+            _supervisorAuthDalMock.Object);
         _validator = new CloseKasirShiftValidator();
     }
 
@@ -102,6 +105,10 @@ public class CloseKasirShiftCommandTest
         response.SaldoAkhirSistem.Should().Be(230_000m);
         response.SaldoAkhirFisik.Should().Be(230_000m);
         response.SelisihKas.Should().Be(0m);
+        response.NoLapKas.Should().StartWith("LK");
+        response.IsLapKasKosong.Should().BeFalse();
+        response.RingkasanMetodeBayar.Should().NotBeNull();
+        response.RingkasanMetodeBayar!.Should().HaveCount(KasirConst.AllowedMetodeBayar.Length);
 
         _kasirShiftRepoMock.Verify(x => x.Save(It.Is<KasirShiftModel>(s =>
             s.ShiftId == shift.ShiftId
@@ -109,11 +116,13 @@ public class CloseKasirShiftCommandTest
             && s.TotalTerimaSistem == 150_000m
             && s.TotalKeluarSistem == 20_000m
             && s.SaldoAkhirFisik == 230_000m
-            && s.SelisihKas == 0m)), Times.Once);
+            && s.SelisihKas == 0m
+            && !string.IsNullOrWhiteSpace(s.NoLapKas)
+            && !s.IsLapKasKosong)), Times.Once);
     }
 
     [Fact]
-    public async Task GivenDiscrepancyInSaldoFisik_WhenHandle_ThenCalculatesSelisihKasCorrectly()
+    public async Task GivenDiscrepancyInSaldoFisikWithValidKeteranganAndSupervisor_WhenHandle_ThenCalculatesSelisihKasCorrectly()
     {
         // Arrange
         var shift = KasirShiftModel.OpenShift("1", "KASIR-01", "Loket 01", 100_000m, OpenTime);
@@ -122,9 +131,16 @@ public class CloseKasirShiftCommandTest
         var pTunai150 = TrsKasirPaymentType.Create(KasirConst.MetodeBayarTunai, 150_000m, 0m);
         var trs = TrsKasirModel.CreateTerimaKas(shift.ShiftId, "KASIR-01", "REG01", "P01", "Pasien A", "ORD01", "Ket", 150_000m, new[] { pTunai150 }, OpenTime);
         _trsKasirRepoMock.Setup(x => x.ListByShift(shift.ShiftId)).Returns(new[] { trs });
+        _supervisorAuthDalMock.Setup(x => x.ValidateSupervisor("SPV-01", "secret")).Returns(true);
 
         // SaldoSistem = 100k + 150k - 0 = 250k. Fisik = 240k => Selisih -10k
-        var cmd = new CloseKasirShiftCommand(shift.ShiftId, 240_000m, "KASIR-01");
+        var cmd = new CloseKasirShiftCommand(
+            shift.ShiftId,
+            240_000m,
+            "KASIR-01",
+            KeteranganSelisih: "Kurang uang kembalian",
+            SupervisorId: "SPV-01",
+            SupervisorPassword: "secret");
 
         // Act
         var response = await _sut.Handle(cmd, CancellationToken.None);
@@ -133,6 +149,10 @@ public class CloseKasirShiftCommandTest
         response.SaldoAkhirSistem.Should().Be(250_000m);
         response.SaldoAkhirFisik.Should().Be(240_000m);
         response.SelisihKas.Should().Be(-10_000m);
+        response.KeteranganSelisih.Should().Be("Kurang uang kembalian");
+        response.SupervisorId.Should().Be("SPV-01");
+        response.NoLapKas.Should().StartWith("LK");
+        _supervisorAuthDalMock.Verify(x => x.ValidateSupervisor("SPV-01", "secret"), Times.Once);
     }
 
     [Fact]
@@ -250,5 +270,230 @@ public class CloseKasirShiftCommandTest
         var result = _validator.Validate(cmd);
         result.IsValid.Should().BeFalse();
         result.Errors.Should().Contain(e => e.PropertyName == nameof(CloseKasirShiftCommand.SaldoAkhirFisik));
+    }
+
+    [Fact]
+    public void Validator_WhenSupervisorIdProvidedWithoutPassword_ShouldFailValidation()
+    {
+        var cmd = new CloseKasirShiftCommand("SH00000001", 100_000m, "KASIR-01", SupervisorId: "SPV-01");
+        var result = _validator.Validate(cmd);
+        result.IsValid.Should().BeFalse();
+        result.Errors.Should().Contain(e => e.PropertyName == nameof(CloseKasirShiftCommand.SupervisorPassword));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task GivenDiscrepancyWithoutKeterangan_WhenHandle_ThenThrowsBusinessValidationException(string? keterangan)
+    {
+        // Arrange
+        var shift = KasirShiftModel.OpenShift("1", "KASIR-01", "Loket 01", 100_000m, OpenTime);
+        _kasirShiftRepoMock.Setup(x => x.GetKey(shift.ShiftId)).Returns(shift);
+        _trsKasirRepoMock.Setup(x => x.ListByShift(shift.ShiftId)).Returns(Array.Empty<TrsKasirModel>());
+
+        var cmd = new CloseKasirShiftCommand(
+            shift.ShiftId,
+            90_000m,
+            "KASIR-01",
+            KeteranganSelisih: keterangan,
+            SupervisorId: "SPV-01",
+            SupervisorPassword: "secret");
+
+        // Act
+        var act = () => _sut.Handle(cmd, CancellationToken.None);
+
+        // Assert
+        await act.Should().ThrowAsync<BusinessValidationException>()
+            .WithMessage("*Keterangan selisih wajib diisi*");
+        _kasirShiftRepoMock.Verify(x => x.Save(It.IsAny<KasirShiftModel>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task GivenDiscrepancyWithoutSupervisorAuth_WhenHandle_ThenThrowsBusinessValidationException()
+    {
+        // Arrange
+        var shift = KasirShiftModel.OpenShift("1", "KASIR-01", "Loket 01", 100_000m, OpenTime);
+        _kasirShiftRepoMock.Setup(x => x.GetKey(shift.ShiftId)).Returns(shift);
+        _trsKasirRepoMock.Setup(x => x.ListByShift(shift.ShiftId)).Returns(Array.Empty<TrsKasirModel>());
+
+        var cmd = new CloseKasirShiftCommand(
+            shift.ShiftId,
+            95_000m,
+            "KASIR-01",
+            KeteranganSelisih: "Selisih 5rb");
+
+        // Act
+        var act = () => _sut.Handle(cmd, CancellationToken.None);
+
+        // Assert
+        await act.Should().ThrowAsync<BusinessValidationException>()
+            .WithMessage("*otorisasi supervisor*");
+        _kasirShiftRepoMock.Verify(x => x.Save(It.IsAny<KasirShiftModel>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task GivenDiscrepancyWithInvalidSupervisorCredentials_WhenHandle_ThenThrowsBusinessValidationException()
+    {
+        // Arrange
+        var shift = KasirShiftModel.OpenShift("1", "KASIR-01", "Loket 01", 100_000m, OpenTime);
+        _kasirShiftRepoMock.Setup(x => x.GetKey(shift.ShiftId)).Returns(shift);
+        _trsKasirRepoMock.Setup(x => x.ListByShift(shift.ShiftId)).Returns(Array.Empty<TrsKasirModel>());
+        _supervisorAuthDalMock.Setup(x => x.ValidateSupervisor("SPV-01", "wrong")).Returns(false);
+
+        var cmd = new CloseKasirShiftCommand(
+            shift.ShiftId,
+            95_000m,
+            "KASIR-01",
+            KeteranganSelisih: "Selisih 5rb",
+            SupervisorId: "SPV-01",
+            SupervisorPassword: "wrong");
+
+        // Act
+        var act = () => _sut.Handle(cmd, CancellationToken.None);
+
+        // Assert
+        await act.Should().ThrowAsync<BusinessValidationException>()
+            .WithMessage("*Kredensial supervisor tidak valid*");
+        _kasirShiftRepoMock.Verify(x => x.Save(It.IsAny<KasirShiftModel>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task GivenClosingBySupervisorForOtherKasir_WhenValidSupervisor_ThenClosesShiftSuccessfully()
+    {
+        // Arrange
+        var shift = KasirShiftModel.OpenShift("1", "KASIR-01", "Loket 01", 100_000m, OpenTime);
+        _kasirShiftRepoMock.Setup(x => x.GetKey(shift.ShiftId)).Returns(shift);
+        _trsKasirRepoMock.Setup(x => x.ListByShift(shift.ShiftId)).Returns(Array.Empty<TrsKasirModel>());
+        _supervisorAuthDalMock.Setup(x => x.ValidateSupervisor("SPV-01", "validpass")).Returns(true);
+
+        var cmd = new CloseKasirShiftCommand(
+            shift.ShiftId,
+            100_000m,
+            "SPV-01",
+            SupervisorId: "SPV-01",
+            SupervisorPassword: "validpass");
+
+        // Act
+        var response = await _sut.Handle(cmd, CancellationToken.None);
+
+        // Assert
+        response.StatusShift.Should().Be(KasirConst.StatusShiftTutup);
+        response.SupervisorId.Should().Be("SPV-01");
+        response.NoLapKas.Should().StartWith("LK");
+        _supervisorAuthDalMock.Verify(x => x.ValidateSupervisor("SPV-01", "validpass"), Times.Once);
+        _kasirShiftRepoMock.Verify(x => x.Save(It.Is<KasirShiftModel>(s => s.IsClosed && s.SupervisorId == "SPV-01")), Times.Once);
+    }
+
+    [Fact]
+    public async Task GivenNonFinalTransactionInShift_WhenHandle_ThenThrowsBusinessValidationException()
+    {
+        // Arrange
+        var shift = KasirShiftModel.OpenShift("1", "KASIR-01", "Loket 01", 100_000m, OpenTime);
+        _kasirShiftRepoMock.Setup(x => x.GetKey(shift.ShiftId)).Returns(shift);
+
+        var pTunai = TrsKasirPaymentType.Create(KasirConst.MetodeBayarTunai, 50_000m, 0m);
+        var nonFinalTrs = TrsKasirModel.CreateTerimaKas(
+            shift.ShiftId, "KASIR-01", "REG01", "P01", "Pasien A", "ORD01", "Ket", 50_000m, new[] { pTunai }, OpenTime);
+        typeof(TrsKasirModel).GetProperty(nameof(TrsKasirModel.StatusTrs))!.SetValue(nonFinalTrs, "PENDING");
+
+        _trsKasirRepoMock.Setup(x => x.ListByShift(shift.ShiftId)).Returns(new[] { nonFinalTrs });
+
+        var cmd = new CloseKasirShiftCommand(shift.ShiftId, 100_000m, "KASIR-01");
+
+        // Act
+        var act = () => _sut.Handle(cmd, CancellationToken.None);
+
+        // Assert
+        await act.Should().ThrowAsync<BusinessValidationException>()
+            .WithMessage($"*non-final*{nonFinalTrs.TrsKasirId}*");
+        _kasirShiftRepoMock.Verify(x => x.Save(It.IsAny<KasirShiftModel>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task GivenEmptyShiftWithZeroSaldoAwal_WhenHandle_ThenClosesWithIsLapKasKosongTrue()
+    {
+        // Arrange
+        var shift = KasirShiftModel.OpenShift("1", "KASIR-01", "Loket 01", 0m, OpenTime);
+        _kasirShiftRepoMock.Setup(x => x.GetKey(shift.ShiftId)).Returns(shift);
+        _trsKasirRepoMock.Setup(x => x.ListByShift(shift.ShiftId)).Returns(Array.Empty<TrsKasirModel>());
+
+        var cmd = new CloseKasirShiftCommand(shift.ShiftId, 0m, "KASIR-01");
+
+        // Act
+        var response = await _sut.Handle(cmd, CancellationToken.None);
+
+        // Assert
+        response.StatusShift.Should().Be(KasirConst.StatusShiftTutup);
+        response.IsLapKasKosong.Should().BeTrue();
+        response.NoLapKas.Should().StartWith("LK");
+        response.SelisihKas.Should().Be(0m);
+        _kasirShiftRepoMock.Verify(x => x.Save(It.Is<KasirShiftModel>(s => s.IsLapKasKosong && !string.IsNullOrWhiteSpace(s.NoLapKas))), Times.Once);
+    }
+
+    [Fact]
+    public async Task GivenEmptyShiftWithNonZeroSaldoAwal_WhenHandle_ThenClosesWithIsLapKasKosongFalse()
+    {
+        // Arrange
+        var shift = KasirShiftModel.OpenShift("1", "KASIR-01", "Loket 01", 250_000m, OpenTime);
+        _kasirShiftRepoMock.Setup(x => x.GetKey(shift.ShiftId)).Returns(shift);
+        _trsKasirRepoMock.Setup(x => x.ListByShift(shift.ShiftId)).Returns(Array.Empty<TrsKasirModel>());
+
+        var cmd = new CloseKasirShiftCommand(shift.ShiftId, 250_000m, "KASIR-01");
+
+        // Act
+        var response = await _sut.Handle(cmd, CancellationToken.None);
+
+        // Assert
+        response.IsLapKasKosong.Should().BeFalse();
+        response.NoLapKas.Should().StartWith("LK");
+    }
+
+    [Fact]
+    public async Task GivenAllPaymentMethods_WhenHandle_ThenReturnsAccurateRingkasanMetodeBayar()
+    {
+        // Arrange
+        var shift = KasirShiftModel.OpenShift("1", "KASIR-01", "Loket 01", 100_000m, OpenTime);
+        _kasirShiftRepoMock.Setup(x => x.GetKey(shift.ShiftId)).Returns(shift);
+
+        var trsTunai = TrsKasirModel.CreateTerimaKas(shift.ShiftId, "KASIR-01", "REG01", "P01", "A", "O1", "Ket", 100_000m,
+            new[] { TrsKasirPaymentType.Create(KasirConst.MetodeBayarTunai, 120_000m, 20_000m) }, OpenTime);
+        var trsDebit = TrsKasirModel.CreateTerimaKas(shift.ShiftId, "KASIR-01", "REG02", "P02", "B", "O2", "Ket", 200_000m,
+            new[] { TrsKasirPaymentType.Create(KasirConst.MetodeBayarDebit, 200_000m, 0m) }, OpenTime);
+        var trsKredit = TrsKasirModel.CreateTerimaKas(shift.ShiftId, "KASIR-01", "REG03", "P03", "C", "O3", "Ket", 300_000m,
+            new[] { TrsKasirPaymentType.Create(KasirConst.MetodeBayarKredit, 300_000m, 0m) }, OpenTime);
+        var trsTransfer = TrsKasirModel.CreateTerimaKas(shift.ShiftId, "KASIR-01", "REG04", "P04", "D", "O4", "Ket", 400_000m,
+            new[] { TrsKasirPaymentType.Create(KasirConst.MetodeBayarTransfer, 400_000m, 0m) }, OpenTime);
+        var trsQris = TrsKasirModel.CreateTerimaKas(shift.ShiftId, "KASIR-01", "REG05", "P05", "E", "O5", "Ket", 50_000m,
+            new[] { TrsKasirPaymentType.Create(KasirConst.MetodeBayarQris, 50_000m, 0m) }, OpenTime);
+        var trsKeluarTunai = TrsKasirModel.CreateKeluarKas(shift.ShiftId, "KASIR-01", "REG06", "P06", "F", "O6", "Refund", 30_000m,
+            new[] { TrsKasirPaymentType.Create(KasirConst.MetodeBayarTunai, 30_000m, 0m) }, OpenTime);
+        var trsVoidQris = TrsKasirModel.CreateTerimaKas(shift.ShiftId, "KASIR-01", "REG07", "P07", "G", "O7", "Void", 99_000m,
+            new[] { TrsKasirPaymentType.Create(KasirConst.MetodeBayarQris, 99_000m, 0m) }, OpenTime);
+        trsVoidQris.Void("KASIR-01", "Batal", OpenTime.AddMinutes(5));
+
+        _trsKasirRepoMock.Setup(x => x.ListByShift(shift.ShiftId))
+            .Returns(new[] { trsTunai, trsDebit, trsKredit, trsTransfer, trsQris, trsKeluarTunai, trsVoidQris });
+
+        // Tunai: SaldoAwal 100k + Terima 100k - Keluar 30k = 170k
+        var cmd = new CloseKasirShiftCommand(shift.ShiftId, 170_000m, "KASIR-01");
+
+        // Act
+        var response = await _sut.Handle(cmd, CancellationToken.None);
+
+        // Assert
+        var ringkasan = response.RingkasanMetodeBayar!;
+        ringkasan.Should().HaveCount(5);
+
+        ringkasan.Single(x => x.MetodeBayar == KasirConst.MetodeBayarTunai)
+            .Should().Be(new KasirPaymentMethodSummaryDto(KasirConst.MetodeBayarTunai, 100_000m, 1, 30_000m, 1));
+        ringkasan.Single(x => x.MetodeBayar == KasirConst.MetodeBayarDebit)
+            .Should().Be(new KasirPaymentMethodSummaryDto(KasirConst.MetodeBayarDebit, 200_000m, 1, 0m, 0));
+        ringkasan.Single(x => x.MetodeBayar == KasirConst.MetodeBayarKredit)
+            .Should().Be(new KasirPaymentMethodSummaryDto(KasirConst.MetodeBayarKredit, 300_000m, 1, 0m, 0));
+        ringkasan.Single(x => x.MetodeBayar == KasirConst.MetodeBayarTransfer)
+            .Should().Be(new KasirPaymentMethodSummaryDto(KasirConst.MetodeBayarTransfer, 400_000m, 1, 0m, 0));
+        ringkasan.Single(x => x.MetodeBayar == KasirConst.MetodeBayarQris)
+            .Should().Be(new KasirPaymentMethodSummaryDto(KasirConst.MetodeBayarQris, 50_000m, 1, 0m, 0));
     }
 }

@@ -22,7 +22,16 @@ public record KasirShiftDto(
     string crtusr,
     string updtgl,
     string updjam,
-    string updusr)
+    string updusr,
+    string NoLapKas = "",
+    bool IsLapKasKosong = false,
+    string KeteranganSelisih = "",
+    string SupervisorId = "",
+    string LastVoidedLapKas = "",
+    string TglVoid = "3000-01-01",
+    string JamVoid = "00:00:00",
+    string PetugasVoid = "",
+    string AlasanVoid = "")
 {
     public static KasirShiftDto FromModel(KasirShiftModel model)
     {
@@ -44,7 +53,16 @@ public record KasirShiftDto(
             crtusr: model.Audit.Created.UserId,
             updtgl: model.Audit.Modified.Timestamp.ToString(DateFormatEnum.YMD),
             updjam: model.Audit.Modified.Timestamp.ToString(DateFormatEnum.HMS),
-            updusr: model.Audit.Modified.UserId);
+            updusr: model.Audit.Modified.UserId,
+            NoLapKas: model.NoLapKas,
+            IsLapKasKosong: model.IsLapKasKosong,
+            KeteranganSelisih: model.KeteranganSelisih,
+            SupervisorId: model.SupervisorId,
+            LastVoidedLapKas: model.LastVoidedLapKas,
+            TglVoid: string.IsNullOrWhiteSpace(model.TglVoid) ? "3000-01-01" : model.TglVoid,
+            JamVoid: string.IsNullOrWhiteSpace(model.JamVoid) ? "00:00:00" : model.JamVoid,
+            PetugasVoid: model.PetugasVoid,
+            AlasanVoid: model.AlasanVoid);
     }
 
     public KasirShiftModel ToModel()
@@ -72,6 +90,15 @@ public record KasirShiftDto(
             totalTerimaSistem: TotalTerimaSistem,
             totalKeluarSistem: TotalKeluarSistem,
             statusShift: StatusShift,
-            audit: auditTrail);
+            audit: auditTrail,
+            noLapKas: NoLapKas ?? string.Empty,
+            isLapKasKosong: IsLapKasKosong,
+            keteranganSelisih: KeteranganSelisih ?? string.Empty,
+            supervisorId: SupervisorId ?? string.Empty,
+            lastVoidedLapKas: LastVoidedLapKas ?? string.Empty,
+            tglVoid: string.IsNullOrWhiteSpace(TglVoid) ? "3000-01-01" : TglVoid,
+            jamVoid: string.IsNullOrWhiteSpace(JamVoid) ? "00:00:00" : JamVoid,
+            petugasVoid: PetugasVoid ?? string.Empty,
+            alasanVoid: AlasanVoid ?? string.Empty);
     }
 }

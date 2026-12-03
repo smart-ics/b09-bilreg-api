@@ -388,10 +388,15 @@ public class KasirApiTest
     public async Task CloseShift_GivenCommand_SendsCloseKasirShiftCommandAndReturnsOk()
     {
         // ARRANGE
-        var cmd = new CloseKasirShiftCommand("SH01", 1500000m, "KAS01");
+        var ringkasan = new List<KasirPaymentMethodSummaryDto>
+        {
+            new("TUNAI", 1000000m, 2, 0m, 0)
+        };
+        var cmd = new CloseKasirShiftCommand("SH01", 1490000m, "KAS01", "Selisih 10rb", "SPV01", "spvpass");
         var expectedResponse = new CloseKasirShiftResponse(
             "SH01", "2026-11-07", "1", "KAS01", "LOKET01", "2026-11-07 07:00:00", 500000m,
-            "2026-11-07 14:00:00", 1500000m, 1000000m, 0m, 1500000m, 0m, "TUTUP");
+            "2026-11-07 14:00:00", 1490000m, 1000000m, 0m, 1500000m, -10000m, "TUTUP",
+            "LK26110001", false, "Selisih 10rb", "SPV01", ringkasan);
 
         _mediatorMock
             .Setup(x => x.Send(cmd, It.IsAny<CancellationToken>()))
@@ -671,5 +676,110 @@ public class KasirApiTest
         jsend.code.Should().Be(StatusCodes.Status400BadRequest.ToString());
         jsend.status.Should().Be("Bad Request");
         _mediatorMock.Verify(x => x.Send(It.IsAny<GetTransaksiKasirByShiftQuery>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task ReopenShift_GivenCommand_SendsReopenKasirShiftCommandAndReturnsOk()
+    {
+        // ARRANGE
+        var cmd = new ReopenKasirShiftCommand("SH01", "SPV01", "spvpass", "Salah hitung uang tunai");
+        var expectedResponse = new ReopenKasirShiftResponse(
+            "SH01", "KAS01", "BUKA", "LK26110001", "2026-11-07", "15:00:00", "SPV01", "Salah hitung uang tunai");
+
+        _mediatorMock
+            .Setup(x => x.Send(cmd, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(expectedResponse);
+
+        // ACT
+        var result = await _sut.ReopenShift(cmd);
+
+        // ASSERT
+        var okResult = result.Should().BeOfType<OkObjectResult>().Subject;
+        var jsend = okResult.Value.Should().BeOfType<JSendOk>().Subject;
+        jsend.status.Should().Be("success");
+        jsend.data.Should().Be(expectedResponse);
+        _mediatorMock.Verify(x => x.Send(cmd, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task GetShiftClosingReport_GivenValidShiftId_SendsQueryAndReturnsOk()
+    {
+        // ARRANGE
+        const string shiftId = "SH01";
+        var expectedResponse = new KasirShiftClosingReportResponse(
+            shiftId, "2026-11-07", "1", "KAS01", "LOKET01",
+            "2026-11-07 07:00:00", "2026-11-07 14:00:00", "TUTUP",
+            "LK26110001", false, "", "SPV01",
+            "", "3000-01-01", "00:00:00", "", "",
+            500000m, 1000000m, 0m, 1500000m, 1500000m, 0m,
+            new List<KasirPaymentMethodSummaryDto>(),
+            new List<TransaksiKasirSummaryDto>());
+
+        _mediatorMock
+            .Setup(x => x.Send(It.Is<GetKasirShiftClosingReportQuery>(q => q.ShiftId == shiftId), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(expectedResponse);
+
+        // ACT
+        var result = await _sut.GetShiftClosingReport(shiftId);
+
+        // ASSERT
+        var okResult = result.Should().BeOfType<OkObjectResult>().Subject;
+        var jsend = okResult.Value.Should().BeOfType<JSendOk>().Subject;
+        jsend.status.Should().Be("success");
+        jsend.data.Should().Be(expectedResponse);
+        _mediatorMock.Verify(x => x.Send(It.Is<GetKasirShiftClosingReportQuery>(q => q.ShiftId == shiftId), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData(null)]
+    public async Task GetShiftClosingReport_GivenEmptyOrWhitespaceShiftId_ReturnsBadRequest(string? invalidShiftId)
+    {
+        // ACT
+        var result = await _sut.GetShiftClosingReport(invalidShiftId!);
+
+        // ASSERT
+        var badResult = result.Should().BeOfType<BadRequestObjectResult>().Subject;
+        badResult.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
+        var jsend = badResult.Value.Should().BeOfType<JSend>().Subject;
+        jsend.code.Should().Be(StatusCodes.Status400BadRequest.ToString());
+        jsend.status.Should().Be("Bad Request");
+        _mediatorMock.Verify(x => x.Send(It.IsAny<GetKasirShiftClosingReportQuery>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task GetShiftHistory_GivenFilters_SendsListKasirShiftHistoryQueryAndReturnsOk()
+    {
+        // ARRANGE
+        var expectedItems = new List<KasirShiftHistoryItemDto>
+        {
+            new("SH01", "2026-11-07", "1", "KAS01", "LOKET01",
+                "2026-11-07 07:00:00", "2026-11-07 14:00:00",
+                500000m, 1000000m, 0m, 1500000m, 1500000m, 0m,
+                "TUTUP", "LK26110001", false, "", "", "", "3000-01-01", "00:00:00", "", "")
+        };
+
+        _mediatorMock
+            .Setup(x => x.Send(It.Is<ListKasirShiftHistoryQuery>(q =>
+                q.TglDari == "2026-11-01"
+                && q.TglSampai == "2026-11-30"
+                && q.KasirId == "KAS01"
+                && q.StatusShift == "TUTUP"), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(expectedItems);
+
+        // ACT
+        var result = await _sut.GetShiftHistory("2026-11-01", "2026-11-30", "KAS01", "TUTUP");
+
+        // ASSERT
+        var okResult = result.Should().BeOfType<OkObjectResult>().Subject;
+        var jsend = okResult.Value.Should().BeOfType<JSendOk>().Subject;
+        jsend.status.Should().Be("success");
+        jsend.data.Should().Be(expectedItems);
+        _mediatorMock.Verify(x => x.Send(It.Is<ListKasirShiftHistoryQuery>(q =>
+            q.TglDari == "2026-11-01"
+            && q.TglSampai == "2026-11-30"
+            && q.KasirId == "KAS01"
+            && q.StatusShift == "TUTUP"), It.IsAny<CancellationToken>()), Times.Once);
     }
 }
