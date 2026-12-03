@@ -228,6 +228,7 @@ public static class InfrastructureService
             .AddScoped<EmrLabelQueueProcessor>()
             .AddScoped<ITindakanEmrLabelUpdater, TindakanEmrLabelUpdater>()
             .AddScoped<ILabResultEmrLabelUpdater, LabResultEmrLabelUpdater>()
+            .AddScoped<ILabOrderItemEmrLabelUpdater, LabOrderItemEmrLabelUpdater>()
             .AddScoped<ILabResultPdfRenderer, LabResultPdfRenderer>()
             .AddScoped<ILabResultScaffoldService, LabResultScaffoldService>()
             .AddScoped<ITarifPublishLogRepo, TarifPublishLogRepo>()

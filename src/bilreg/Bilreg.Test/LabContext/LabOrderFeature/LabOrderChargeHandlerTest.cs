@@ -3,8 +3,10 @@ using Bilreg.Application.LabContext.LabOrderFeature.Integration;
 using Bilreg.Application.LabContext.LabOrderFeature.UseCases;
 using Bilreg.Application.LabContext.LabOwareFeature;
 using Bilreg.Application.LabContext.LabOwareFeature.Integration;
+using Bilreg.Application.Shared.EmrLabelFeature;
 using Bilreg.Domain.LabContext.LabOwareFeature;
 using Bilreg.Domain.LabContext.LabOrderFeature;
+using Bilreg.Domain.Shared.EmrLabelFeature;
 using Bilreg.Domain.Shared.Helpers.CommonValueObjects;
 using FluentAssertions;
 using Moq;
@@ -349,5 +351,245 @@ public class LabOrderChargeHandlerTest
         order.BillingLastError.Should().Be("Stok habis saat race condition");
         _billingIntegration.Verify(i => i.ChargeOrder(It.IsAny<LabOrderModel>(), It.IsAny<string>(), It.IsAny<DateTime>()), Times.Never);
         _repo.Verify(r => r.SaveChanges(order), Times.Once);
+    }
+
+    private static LabOrderModel MultiItemInternalOrder(string regId = "REG001")
+    {
+        var snapshot = new PatientSnapshotType(
+            regId, "MR0001", "Pasien Multi", new DateTime(1990, 1, 1), "L", 36);
+        var item1 = LabOrderTestSupport.SampleItem(
+            testDefinitionId: "LTD0001", labTestCode: "HB", labTestName: "Hemoglobin",
+            tarifId: "TR1", tarifCode: "T-HB", tarifName: "Tarif HB");
+        var item2 = LabOrderTestSupport.SampleItem(
+            testDefinitionId: "LTD0002", labTestCode: "LEU", labTestName: "Leukosit",
+            tarifId: "TR2", tarifCode: "T-LEU", tarifName: "Tarif Leukosit");
+        return LabOrderTestSupport.CreateEmrOrder(
+            "LAB00000010",
+            lines: [LabOrderTestSupport.ResolvedLine(item1), LabOrderTestSupport.ResolvedLine(item2)],
+            snapshot: snapshot,
+            audit: new AuditInfoType("U1", DateTime.Now));
+    }
+
+    [Fact]
+    public async Task Handle_InternalMultiItemOrder_OwareActive_EnqueuesEmrLabelPerItem()
+    {
+        var mockEnqueue = new Mock<IEmrLabelOutboundEnqueueService>();
+        var builder = new LabOrderEmrLabelPayloadBuilder();
+        var order = MultiItemInternalOrder();
+        _repo.Setup(r => r.LoadEntity(It.IsAny<ILabOrderKey>())).Returns(MayBe.From(order));
+        _billingIntegration.Setup(i => i.ChargeOrder(order, "U3", It.IsAny<DateTime>())).Returns("TDK-MULTI-01");
+
+        var handler = new LabOrderChargeHandler(
+            _repo.Object,
+            _billingIntegration.Object,
+            TestTglJamProvider.Instance,
+            _queueRepo.Object,
+            emrLabelEnqueueService: mockEnqueue.Object,
+            emrLabelPayloadBuilder: builder);
+
+        var response = await handler.Handle(new LabOrderChargeCmd(order.OrderId, "U3"), CancellationToken.None);
+
+        response.Success.Should().BeTrue();
+        var expectedReff1 = $"{order.OrderId}-01";
+        var expectedReff2 = $"{order.OrderId}-02";
+        mockEnqueue.Verify(e => e.EnqueueOrUpdate(
+            "REG001",
+            expectedReff1,
+            "09",
+            "Lab.OrderCharge",
+            It.Is<string>(p => p.Contains("\"labelTypeId\":\"09\"") && p.Contains($"\"tindakanId\":\"{expectedReff1}\"") && p.Contains("\"layananId\":\"4LB01\"") && p.Contains("\"layananName\":\"Laboratorium\"")),
+            "api/Label/genLabelFromBilreg",
+            TestTglJamProvider.Instance.Now), Times.Once);
+        mockEnqueue.Verify(e => e.EnqueueOrUpdate(
+            "REG001",
+            expectedReff2,
+            "09",
+            "Lab.OrderCharge",
+            It.Is<string>(p => p.Contains("\"labelTypeId\":\"09\"") && p.Contains($"\"tindakanId\":\"{expectedReff2}\"") && p.Contains("\"layananId\":\"4LB01\"") && p.Contains("\"layananName\":\"Laboratorium\"")),
+            "api/Label/genLabelFromBilreg",
+            TestTglJamProvider.Instance.Now), Times.Once);
+        mockEnqueue.Verify(e => e.EnqueueOrUpdate(
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+            It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<DateTime>()), Times.Exactly(2));
+    }
+
+    [Fact]
+    public async Task Handle_InternalMultiItemOrder_OwareInactive_StillEnqueuesEmrLabelPerItem()
+    {
+        var mockOware = new Mock<ILabOwareIntegration>();
+        mockOware.Setup(o => o.IsActive).Returns(false);
+        var mockEnqueue = new Mock<IEmrLabelOutboundEnqueueService>();
+        var builder = new LabOrderEmrLabelPayloadBuilder();
+        var order = MultiItemInternalOrder();
+        _repo.Setup(r => r.LoadEntity(It.IsAny<ILabOrderKey>())).Returns(MayBe.From(order));
+        _billingIntegration.Setup(i => i.ChargeOrder(order, "U3", It.IsAny<DateTime>())).Returns("TDK-MULTI-02");
+
+        var handler = new LabOrderChargeHandler(
+            _repo.Object,
+            _billingIntegration.Object,
+            TestTglJamProvider.Instance,
+            _queueRepo.Object,
+            owareIntegration: mockOware.Object,
+            emrLabelEnqueueService: mockEnqueue.Object,
+            emrLabelPayloadBuilder: builder);
+
+        var response = await handler.Handle(new LabOrderChargeCmd(order.OrderId, "U3"), CancellationToken.None);
+
+        response.Success.Should().BeTrue();
+        var expectedReff1 = $"{order.OrderId}-01";
+        var expectedReff2 = $"{order.OrderId}-02";
+        _queueRepo.Verify(q => q.SaveChanges(It.IsAny<LabOwareOutboundQueueModel>()), Times.Never);
+        mockEnqueue.Verify(e => e.EnqueueOrUpdate(
+            "REG001",
+            expectedReff1,
+            "09",
+            "Lab.OrderCharge",
+            It.IsAny<string>(),
+            "api/Label/genLabelFromBilreg",
+            TestTglJamProvider.Instance.Now), Times.Once);
+        mockEnqueue.Verify(e => e.EnqueueOrUpdate(
+            "REG001",
+            expectedReff2,
+            "09",
+            "Lab.OrderCharge",
+            It.IsAny<string>(),
+            "api/Label/genLabelFromBilreg",
+            TestTglJamProvider.Instance.Now), Times.Once);
+        mockEnqueue.Verify(e => e.EnqueueOrUpdate(
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+            It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<DateTime>()), Times.Exactly(2));
+    }
+
+    [Fact]
+    public async Task Handle_ExternalPatient_SkipsEmrLabelEnqueue()
+    {
+        var mockEnqueue = new Mock<IEmrLabelOutboundEnqueueService>();
+        var builder = new LabOrderEmrLabelPayloadBuilder();
+        var order = ExternalOrderedOrder();
+        _repo.Setup(r => r.LoadEntity(It.IsAny<ILabOrderKey>())).Returns(MayBe.From(order));
+        _billingIntegration.Setup(i => i.ChargeOrder(order, "U3", It.IsAny<DateTime>())).Returns("TDK-EXT-002");
+
+        var handler = new LabOrderChargeHandler(
+            _repo.Object,
+            _billingIntegration.Object,
+            TestTglJamProvider.Instance,
+            _queueRepo.Object,
+            emrLabelEnqueueService: mockEnqueue.Object,
+            emrLabelPayloadBuilder: builder);
+
+        var response = await handler.Handle(new LabOrderChargeCmd(order.OrderId, "U3"), CancellationToken.None);
+
+        response.Success.Should().BeTrue();
+        mockEnqueue.Verify(e => e.EnqueueOrUpdate(
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+            It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<DateTime>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Handle_InternalOrderWithEmptyRegId_SkipsEmrLabelEnqueue()
+    {
+        var mockEnqueue = new Mock<IEmrLabelOutboundEnqueueService>();
+        var builder = new LabOrderEmrLabelPayloadBuilder();
+        var item = LabOrderTestSupport.SampleItem();
+        var order = LabOrderModel.Load(
+            orderId: "LBO00000099",
+            emrOrderId: "EMR0001",
+            orderNo: "LAB00000099",
+            orderSource: LabOrderSourceEnum.Emr,
+            labOrderStatus: LabOrderStatusEnum.Ordered,
+            lastBillingReleaseStatus: BillingReleaseValidationStatusEnum.NotChecked,
+            owareStatus: OwareStatusEnum.Pending,
+            patient: new PatientSnapshotType("", "MR0001", "Pasien Tanpa Reg", new DateTime(1990, 1, 1), "L", 36),
+            executionRegId: "",
+            deferredInfo: DeferredInfoType.Default,
+            billingTindakanId: "",
+            billingLastError: "",
+            collectionInfo: CollectionInfoType.Default,
+            lastBillingReleaseCheckAt: LabOrderModel.EmptyDate,
+            lastBillingReleaseCheckUserId: "",
+            lastBillingReleaseMessage: "",
+            releasedDate: LabOrderModel.EmptyDate,
+            releasedUserId: "",
+            releaseNote: "",
+            cancelledReason: "",
+            cancelledDate: LabOrderModel.EmptyDate,
+            cancelledUserId: "",
+            terminationReason: "",
+            terminationDate: LabOrderModel.EmptyDate,
+            terminationUserId: "",
+            auditTrail: AuditTrailType.Create("U1", new DateTime(2026, 5, 18, 10, 0, 0)),
+            items: [item with { ItemNo = 1 }],
+            itemComponents: []);
+        _repo.Setup(r => r.LoadEntity(It.IsAny<ILabOrderKey>())).Returns(MayBe.From(order));
+        _billingIntegration.Setup(i => i.ChargeOrder(order, "U3", It.IsAny<DateTime>())).Returns("TDK-NOREG-01");
+
+        var handler = new LabOrderChargeHandler(
+            _repo.Object,
+            _billingIntegration.Object,
+            TestTglJamProvider.Instance,
+            _queueRepo.Object,
+            emrLabelEnqueueService: mockEnqueue.Object,
+            emrLabelPayloadBuilder: builder);
+
+        var response = await handler.Handle(new LabOrderChargeCmd(order.OrderId, "U3"), CancellationToken.None);
+
+        response.Success.Should().BeTrue();
+        mockEnqueue.Verify(e => e.EnqueueOrUpdate(
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+            It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<DateTime>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Handle_BillingFailure_SkipsEmrLabelEnqueue()
+    {
+        var mockEnqueue = new Mock<IEmrLabelOutboundEnqueueService>();
+        var builder = new LabOrderEmrLabelPayloadBuilder();
+        var order = MultiItemInternalOrder();
+        _repo.Setup(r => r.LoadEntity(It.IsAny<ILabOrderKey>())).Returns(MayBe.From(order));
+        _billingIntegration.Setup(i => i.ChargeOrder(order, "U3", It.IsAny<DateTime>()))
+            .Throws(new LabBillingChargeException("Tarif tidak aktif"));
+
+        var handler = new LabOrderChargeHandler(
+            _repo.Object,
+            _billingIntegration.Object,
+            TestTglJamProvider.Instance,
+            _queueRepo.Object,
+            emrLabelEnqueueService: mockEnqueue.Object,
+            emrLabelPayloadBuilder: builder);
+
+        var response = await handler.Handle(new LabOrderChargeCmd(order.OrderId, "U3"), CancellationToken.None);
+
+        response.Success.Should().BeFalse();
+        mockEnqueue.Verify(e => e.EnqueueOrUpdate(
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+            It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<DateTime>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Handle_BomShortfall_SkipsEmrLabelEnqueue()
+    {
+        var mockBom = new Mock<ILabOrderBomProcessor>();
+        var mockEnqueue = new Mock<IEmrLabelOutboundEnqueueService>();
+        var builder = new LabOrderEmrLabelPayloadBuilder();
+        var order = MultiItemInternalOrder();
+        _repo.Setup(r => r.LoadEntity(It.IsAny<ILabOrderKey>())).Returns(MayBe.From(order));
+        mockBom.Setup(b => b.ValidateAndDeductOnCharge(order, "4LB01", "U3", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new LabOrderBomValidationResult(false, "Stok Reagen A kurang", string.Empty, []));
+
+        var handler = new LabOrderChargeHandler(
+            _repo.Object,
+            _billingIntegration.Object,
+            TestTglJamProvider.Instance,
+            _queueRepo.Object,
+            labOrderBomProcessor: mockBom.Object,
+            emrLabelEnqueueService: mockEnqueue.Object,
+            emrLabelPayloadBuilder: builder);
+
+        var response = await handler.Handle(new LabOrderChargeCmd(order.OrderId, "U3"), CancellationToken.None);
+
+        response.Success.Should().BeFalse();
+        mockEnqueue.Verify(e => e.EnqueueOrUpdate(
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+            It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<DateTime>()), Times.Never);
     }
 }

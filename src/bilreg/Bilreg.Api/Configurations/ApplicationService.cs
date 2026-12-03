@@ -50,8 +50,10 @@ public static class ApplicationService
             .AddScoped<IPakaiBrgInternalService, PakaiBrgInternalService>()
             .AddScoped<ITindakanBomProcessor, TindakanBomProcessor>()
             .AddScoped<ITindakanEmrLabelPayloadBuilder, TindakanEmrLabelPayloadBuilder>()
+            .AddScoped<ILabOrderEmrLabelPayloadBuilder, LabOrderEmrLabelPayloadBuilder>()
             .AddScoped<IEmrLabelDeliveredHandler, TindakanEmrLabelDeliveredHandler>()
             .AddScoped<IEmrLabelDeliveredHandler, LabEmrLabelDeliveredHandler>()
+            .AddScoped<IEmrLabelDeliveredHandler, LabOrderChargeEmrLabelDeliveredHandler>()
             .AddScoped<ILabOrderBomProcessor, LabOrderBomProcessor>()
             .AddScoped<IIgdBillingPostingOrchestrator, IgdBillingPostingOrchestrator>()
             .AddScoped<IIgdStockService, IgdStockService>();
