@@ -74,7 +74,10 @@ public record PharmacyQueueWorklistItemResponse(
     string Penjamin,
     bool IsCito,
     bool IsPaymentOverridden,
-    string PaymentOverrideReason);
+    string PaymentOverrideReason,
+    string ClaimedByLoketKey = "",
+    string ClaimedByLoketName = "",
+    LoketClaimStateEnum? ClaimState = null);
 
 /// <summary>
 /// Respons kumpulan antrean worklist per depo farmasi.
@@ -84,7 +87,11 @@ public record PharmacyQueueWorklistResponse(
     IReadOnlyList<PharmacyQueueWorklistItemResponse> Items,
     int TotalCount,
     int WaitingCount,
-    int PreparedCount);
+    int PreparedCount,
+    int WaitingTelaahCount = 0,
+    int SkippedCount = 0,
+    int ReadyForSaleCount = 0,
+    int DoneCount = 0);
 
 #endregion
 

@@ -28,6 +28,7 @@ public class PharmacyQueueWorklistHandler : IRequestHandler<PharmacyQueueWorklis
     private readonly IResepRepo? _resepRepo;
     private readonly IRegRepo? _regRepo;
     private readonly ITelaahResepRepo? _telaahRepo;
+    private readonly IPharmacyQueueOperationRepo? _queueOpRepo;
 
     public PharmacyQueueWorklistHandler(
         IApotekQueueEntryRepo queueEntryRepo,
@@ -35,7 +36,8 @@ public class PharmacyQueueWorklistHandler : IRequestHandler<PharmacyQueueWorklis
         IPharmacyQueueMappingRepo mappingRepo,
         IResepRepo? resepRepo = null,
         IRegRepo? regRepo = null,
-        ITelaahResepRepo? telaahRepo = null)
+        ITelaahResepRepo? telaahRepo = null,
+        IPharmacyQueueOperationRepo? queueOpRepo = null)
     {
         _queueEntryRepo = queueEntryRepo;
         _servicePointRepo = servicePointRepo;
@@ -43,6 +45,7 @@ public class PharmacyQueueWorklistHandler : IRequestHandler<PharmacyQueueWorklis
         _resepRepo = resepRepo;
         _regRepo = regRepo;
         _telaahRepo = telaahRepo;
+        _queueOpRepo = queueOpRepo;
     }
 
     public Task<PharmacyQueueWorklistResponse> Handle(
@@ -64,7 +67,16 @@ public class PharmacyQueueWorklistHandler : IRequestHandler<PharmacyQueueWorklis
         var servicePoints = _servicePointRepo.ListByDepo(request.DepoFarmasiId)
             .ToDictionary(x => x.ServicePointId, StringComparer.OrdinalIgnoreCase);
 
+        var activeClaims = (_queueOpRepo?.ListLoketByDepo(request.DepoFarmasiId) ?? [])
+            .Where(l => l.ClaimState != LoketClaimStateEnum.Idle && !string.IsNullOrWhiteSpace(l.AntrianId))
+            .GroupBy(l => (AntrianId: l.AntrianId.Trim().ToUpperInvariant(), l.NoUrut))
+            .ToDictionary(g => g.Key, g => g.First());
+
         var listItems = new List<PharmacyQueueWorklistItemResponse>();
+        var waitingTelaahCount = 0;
+        var skippedCount = 0;
+        var readyForSaleCount = 0;
+        var doneCount = 0;
 
         foreach (var entry in activeEntries)
         {
@@ -158,9 +170,21 @@ public class PharmacyQueueWorklistHandler : IRequestHandler<PharmacyQueueWorklis
                 }
             }
 
+            if (entry.ApotekPhase == ApotekPhaseEnum.PENERIMAAN && !isTelaahApproved)
+                waitingTelaahCount++;
+            if (entry.ApotekPhase == ApotekPhaseEnum.DILEWATI)
+                skippedCount++;
+            if (isTelaahApproved || (_telaahRepo is null && pasienHadir && entry.ApotekPhase == ApotekPhaseEnum.PENERIMAAN))
+                readyForSaleCount++;
+            if (entry.ApotekPhase == ApotekPhaseEnum.SELESAI)
+                doneCount++;
+
             var matches = MatchesFilter(request, entry, isTelaahApproved, pasienHadir);
             if (!matches)
                 continue;
+
+            var claimKey = (AntrianId: (entry.AntrianId ?? "").Trim().ToUpperInvariant(), entry.NoUrut);
+            var hasClaim = activeClaims.TryGetValue(claimKey, out var claim);
 
             listItems.Add(new PharmacyQueueWorklistItemResponse(
                 AntrianId: entry.AntrianId,
@@ -188,7 +212,10 @@ public class PharmacyQueueWorklistHandler : IRequestHandler<PharmacyQueueWorklis
                 Penjamin: penjamin,
                 IsCito: isCito,
                 IsPaymentOverridden: entry.IsPaymentOverridden,
-                PaymentOverrideReason: entry.PaymentOverrideReason));
+                PaymentOverrideReason: entry.PaymentOverrideReason,
+                ClaimedByLoketKey: hasClaim ? claim!.LoketKey : "",
+                ClaimedByLoketName: hasClaim ? claim!.DisplayName : "",
+                ClaimState: hasClaim ? claim!.ClaimState : null));
         }
 
         var orderedItems = listItems
@@ -206,7 +233,11 @@ public class PharmacyQueueWorklistHandler : IRequestHandler<PharmacyQueueWorklis
             orderedItems,
             totalCount,
             waitingCount,
-            preparedCount);
+            preparedCount,
+            waitingTelaahCount,
+            skippedCount,
+            readyForSaleCount,
+            doneCount);
 
         return Task.FromResult(response);
     }

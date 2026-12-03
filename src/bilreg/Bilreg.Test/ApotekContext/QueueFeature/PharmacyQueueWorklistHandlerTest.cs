@@ -28,10 +28,11 @@ public class PharmacyQueueWorklistHandlerTest
     private readonly Mock<IResepRepo> _resepRepo = new();
     private readonly Mock<IRegRepo> _regRepo = new();
     private readonly Mock<ITelaahResepRepo> _telaahRepo = new();
+    private readonly Mock<IPharmacyQueueOperationRepo> _queueOpRepo = new();
 
     private readonly DateTime _testTime = new(2026, 10, 18, 10, 0, 0);
 
-    private PharmacyQueueWorklistHandler CreateSut(bool includeEnrichment = false)
+    private PharmacyQueueWorklistHandler CreateSut(bool includeEnrichment = false, bool includeQueueOp = false)
     {
         if (includeEnrichment)
         {
@@ -41,13 +42,15 @@ public class PharmacyQueueWorklistHandlerTest
                 _mappingRepo.Object,
                 _resepRepo.Object,
                 _regRepo.Object,
-                _telaahRepo.Object);
+                _telaahRepo.Object,
+                includeQueueOp ? _queueOpRepo.Object : null);
         }
 
         return new PharmacyQueueWorklistHandler(
             _queueEntryRepo.Object,
             _servicePointRepo.Object,
-            _mappingRepo.Object);
+            _mappingRepo.Object,
+            queueOpRepo: includeQueueOp ? _queueOpRepo.Object : null);
     }
 
     [Fact]
@@ -439,5 +442,96 @@ public class PharmacyQueueWorklistHandlerTest
         row.PoliName.Should().BeEmpty();
         row.IsCito.Should().BeFalse();
         row.PasienHadir.Should().BeFalse();
+        row.ClaimedByLoketKey.Should().BeEmpty();
+        row.ClaimedByLoketName.Should().BeEmpty();
+        row.ClaimState.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Handle_Projects_Active_Loket_Claim_Ownership_And_Ignores_Idle_Lokets()
+    {
+        // Arrange
+        var sp = PharmacyServicePointModel.Create("SP-01", "DEPO-RJ", "Non-Racik", "A");
+        _servicePointRepo.Setup(x => x.ListByDepo("DEPO-RJ")).Returns([sp]);
+
+        var claimedItem = ApotekQueueEntryModel.Create("ANT-1", 1, "SP-01", "A", _testTime);
+        var unclaimedItem = ApotekQueueEntryModel.Create("ANT-1", 2, "SP-01", "A", _testTime);
+        _queueEntryRepo.Setup(x => x.ListActiveByDepo("DEPO-RJ")).Returns([claimedItem, unclaimedItem]);
+        _mappingRepo.Setup(x => x.ListByQueue(It.IsAny<string>(), It.IsAny<int>())).Returns([]);
+
+        var activeSession = new PharmacyLoketSession(
+            "LOKET-2", LoketTypeEnum.PenerimaanResep, "Loket 2", "DEPO-RJ",
+            "ANT-1", 1, LoketClaimStateEnum.Called, true, 1, _testTime, DateTime.MinValue, DateTime.MinValue, []);
+        var idleSession = new PharmacyLoketSession(
+            "LOKET-1", LoketTypeEnum.PenerimaanResep, "Loket 1", "DEPO-RJ",
+            "ANT-1", 2, LoketClaimStateEnum.Idle, true, 1, DateTime.MinValue, DateTime.MinValue, _testTime, []);
+        _queueOpRepo.Setup(x => x.ListLoketByDepo("DEPO-RJ")).Returns([activeSession, idleSession]);
+
+        var sut = CreateSut(includeQueueOp: true);
+
+        // Act
+        var result = await sut.Handle(new PharmacyQueueWorklistQry("DEPO-RJ"), CancellationToken.None);
+
+        // Assert
+        result.Items.Should().HaveCount(2);
+        var first = result.Items.Single(x => x.NoUrut == 1);
+        first.ClaimedByLoketKey.Should().Be("LOKET-2");
+        first.ClaimedByLoketName.Should().Be("Loket 2");
+        first.ClaimState.Should().Be(LoketClaimStateEnum.Called);
+
+        var second = result.Items.Single(x => x.NoUrut == 2);
+        second.ClaimedByLoketKey.Should().BeEmpty();
+        second.ClaimedByLoketName.Should().BeEmpty();
+        second.ClaimState.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Handle_Computes_All_Tab_Counts_Across_Active_Entries_Even_When_Filtered()
+    {
+        // Arrange
+        var sp = PharmacyServicePointModel.Create("SP-01", "DEPO-RJ", "Non-Racik", "A");
+        _servicePointRepo.Setup(x => x.ListByDepo("DEPO-RJ")).Returns([sp]);
+
+        var itemTaken = ApotekQueueEntryModel.Create("ANT-1", 1, "SP-01", "A", _testTime);
+        var itemTelaah = ApotekQueueEntryModel.Create("ANT-1", 2, "SP-01", "A", _testTime);
+        itemTelaah.StartServicePenerimaan(_testTime);
+        var itemSkipped = ApotekQueueEntryModel.Create("ANT-1", 3, "SP-01", "A", _testTime);
+        itemSkipped.Skip(LoketTypeEnum.PenerimaanResep, _testTime);
+        var itemReadyForSale = ApotekQueueEntryModel.Create("ANT-1", 4, "SP-01", "A", _testTime);
+        itemReadyForSale.StartServicePenerimaan(_testTime);
+        var itemDone = ApotekQueueEntryModel.Create("ANT-1", 5, "SP-01", "A", _testTime);
+        itemDone.TransitionToPenyiapan();
+        itemDone.ConsolidateToSiapSerah(_testTime);
+        itemDone.StartServiceSerah(_testTime);
+        itemDone.CompleteHandover(_testTime);
+
+        _queueEntryRepo.Setup(x => x.ListActiveByDepo("DEPO-RJ"))
+            .Returns([itemTaken, itemTelaah, itemSkipped, itemReadyForSale, itemDone]);
+        _mappingRepo.Setup(x => x.ListByQueue(It.IsAny<string>(), It.IsAny<int>())).Returns([]);
+        var mappingReady = QueueMappingModel.Create(QueueDemandKindEnum.Resep, "RSP-04", "ANT-1", 4, "TRK-4", QueueMappingMethodEnum.Manual, "u", _testTime);
+        _mappingRepo.Setup(x => x.ListByQueue("ANT-1", 4)).Returns([mappingReady]);
+
+        var resep = new ResepModel("RSP-04", new RegReff("REG-4", "PAS-4", "Pasien 4"), null!, null!, null!, UrgenitasType.Default, null!, 0, "", null!, []);
+        _resepRepo.Setup(x => x.LoadEntity(It.Is<IResepKey>(k => k.ResepId == "RSP-04")))
+            .Returns(MayBe.From(resep));
+        var telaah = TelaahResepModel.Rehydrate("TEL004", "RSP-04", "REG-4", TelaahStatusEnum.Approved, "PHARM-01", _testTime, _testTime, 1, [
+            new TelaahResepItemModel(1, 1, TelaahDispositionEnum.AcceptedAsPrescribed, "B01", "Obat", 10, "", "PHARM-01")
+        ]);
+        _telaahRepo.Setup(x => x.LoadByResep("RSP-04")).Returns(MayBe.From(telaah));
+
+        var sut = CreateSut(includeEnrichment: true, includeQueueOp: true);
+
+        var result = await sut.Handle(
+            new PharmacyQueueWorklistQry("DEPO-RJ", FilterTab: "Menunggu"),
+            CancellationToken.None);
+
+        // Assert
+        result.Items.Should().ContainSingle();
+        result.TotalCount.Should().Be(5);
+        result.WaitingCount.Should().Be(1);
+        result.WaitingTelaahCount.Should().Be(1);
+        result.SkippedCount.Should().Be(1);
+        result.ReadyForSaleCount.Should().Be(1);
+        result.DoneCount.Should().Be(1);
     }
 }
