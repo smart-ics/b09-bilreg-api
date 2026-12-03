@@ -45,8 +45,10 @@ using Bilreg.Application.InventoryContext.PakaiBrgFeature;
 using Bilreg.Application.InventoryContext.StockLedgerFeature;
 using Bilreg.Application.InventoryContext.StockLedgerFeature.Ports;
 using Bilreg.Application.Shared;
+using Bilreg.Application.Shared.EmrLabelFeature;
 using Bilreg.Application.Shared.ShiftFeature;
 using Bilreg.Application.Shared.User;
+using Bilreg.Infrastructure.Shared.EmrLabelFeature;
 using Bilreg.Infrastructure.Shared.User;
 using Bilreg.Domain.Shared.Helpers;
 using Bilreg.Infrastructure;
@@ -223,6 +225,12 @@ public static class InfrastructureService
             .AddScoped<ILabEmrLabelPayloadBuilder, LabEmrLabelPayloadBuilder>()
             .AddScoped<ILabEmrLabelGateway, LabEmrLabelGateway>()
             .AddScoped<LabEmrLabelQueueProcessor>()
+            .AddScoped<IEmrLabelOutboundQueueDal, EmrLabelOutboundQueueDal>()
+            .AddScoped<IEmrLabelOutboundQueueRepo, EmrLabelOutboundQueueRepo>()
+            .AddScoped<IEmrLabelOutboundEnqueueService, EmrLabelOutboundEnqueueService>()
+            .AddScoped<IEmrLabelOutboundGateway, EmrLabelOutboundGateway>()
+            .AddScoped<EmrLabelQueueProcessor>()
+            .AddScoped<ITindakanEmrLabelUpdater, TindakanEmrLabelUpdater>()
             .AddScoped<ILabResultPdfRenderer, LabResultPdfRenderer>()
             .AddScoped<ILabResultScaffoldService, LabResultScaffoldService>()
             .AddScoped<ITarifPublishLogRepo, TarifPublishLogRepo>()
@@ -299,6 +307,7 @@ public static class InfrastructureService
 
         services.AddHostedService<LabOwareOutboundWorker>();
         services.AddHostedService<LabEmrLabelOutboundWorker>();
+        services.AddHostedService<EmrLabelOutboundWorker>();
 
         services
             .Configure<DatabaseOptions>(configuration.GetSection(DatabaseOptions.SECTION_NAME))
@@ -325,6 +334,7 @@ public static class InfrastructureService
             .Configure<IgdVisitOptions>(configuration.GetSection(IgdVisitOptions.SECTION_NAME))
             .Configure<OwareOptions>(configuration.GetSection(OwareOptions.SECTION_NAME))
             .Configure<LabEmrLabelOutboundOptions>(configuration.GetSection(LabEmrLabelOutboundOptions.SECTION_NAME))
+            .Configure<GenericEmrLabelOutboundOptions>(configuration.GetSection(GenericEmrLabelOutboundOptions.SECTION_NAME))
             .Configure<LabOptions>(configuration.GetSection(LabOptions.SECTION_NAME))
             .Configure<StockLedgerCoexistenceOptions>(
                 configuration.GetSection(StockLedgerCoexistenceOptions.SectionName));

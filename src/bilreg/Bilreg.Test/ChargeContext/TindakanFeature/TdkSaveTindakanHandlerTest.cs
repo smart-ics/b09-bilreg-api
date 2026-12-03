@@ -11,6 +11,7 @@ using Bilreg.Application.ChargeContext.TindakanFeature.UseCases;
 using Bilreg.Application.InventoryContext.PakaiBrgFeature;
 using Bilreg.Application.PaymentContext.TrsBillingFeature;
 using Bilreg.Application.Shared.BillingLockFeature;
+using Bilreg.Application.Shared.EmrLabelFeature;
 using Bilreg.Domain.AccountingContext.JurnalFeature;
 using Bilreg.Domain.AccountingContext.UnitFeature;
 using Bilreg.Domain.AdmisiContext.JaminanFeature;
@@ -615,6 +616,117 @@ public class TdkSaveTindakanHandlerTest
             .WithMessage("*tidak mencukupi*");
         _addBillAppServiceMock.Verify(
             x => x.FromTindakanBarang(It.IsAny<TindakanModel>(), It.IsAny<TindakanBarangType>(), It.IsAny<RegModel>(), It.IsAny<JaminanType>(), It.IsAny<GroupRekType>(), It.IsAny<DateTime>()),
+            Times.Never);
+    }
+
+    [Fact]
+    public async Task GivenEmrLabelDependenciesInjected_WhenSaveSucceeds_ThenEnqueuesLabelWithExpectedParameters()
+    {
+        // Arrange
+        SetupBasicMasterData(nilaiTarifKomp: 50000m);
+        const string existingTdkId = "TDK-SAVE-01";
+        var existingTdk = CreateTindakan(existingTdkId, "REG-01", qty: 1);
+        _tindakanRepoMock.Setup(x => x.LoadEntity(It.Is<ITindakanKey>(k => k.TindakanId == existingTdkId)))
+            .Returns(MayBe.From(existingTdk));
+
+        var enqueueMock = new Mock<IEmrLabelOutboundEnqueueService>();
+        var payloadBuilderMock = new Mock<ITindakanEmrLabelPayloadBuilder>();
+        payloadBuilderMock
+            .Setup(x => x.BuildJson(It.IsAny<TindakanModel>(), "USER-01"))
+            .Returns("{\"labelTypeId\":\"09\"}");
+
+        var sut = new TdkSaveTindakanHandler(
+            _tindakanRepoMock.Object,
+            _regRepoMock.Object,
+            _layananRepoMock.Object,
+            _nilaiTarifRepoMock.Object,
+            _komponenRepoMock.Object,
+            _ppaRepoMock.Object,
+            _tarifRepoMock.Object,
+            _jaminanRepoMock.Object,
+            _addBillAppServiceMock.Object,
+            _mapJaminanJkRepoMock.Object,
+            _jurnalRepoMock.Object,
+            _tglJamProviderMock.Object,
+            new NullBillingLockValidationService(),
+            emrLabelEnqueueService: enqueueMock.Object,
+            emrLabelPayloadBuilder: payloadBuilderMock.Object);
+
+        var cmd = new TdkSaveTindakanCmd(
+            existingTdkId, "REG-01", "LYN-01", "NT-01", "USER-01",
+            [new TdkSaveTindakanPpaCmd("KOMP-01", "PPA-01")], 2);
+
+        // Act
+        var result = await sut.Handle(cmd, CancellationToken.None);
+
+        // Assert
+        result.TindakanId.Should().Be(existingTdkId);
+        payloadBuilderMock.Verify(
+            x => x.BuildJson(It.Is<TindakanModel>(t => t.TindakanId == existingTdkId), "USER-01"),
+            Times.Once);
+        enqueueMock.Verify(
+            x => x.EnqueueOrUpdate(
+                "REG-01",
+                existingTdkId,
+                "09",
+                "Charge.Tindakan",
+                "{\"labelTypeId\":\"09\"}",
+                null,
+                new DateTime(2026, 10, 16, 10, 0, 0)),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task GivenEmrLabelDependenciesInjected_WhenValidationOrGuardFails_ThenDoesNotEnqueueLabel()
+    {
+        // Arrange
+        SetupBasicMasterData(nilaiTarifKomp: 50000m);
+        var enqueueMock = new Mock<IEmrLabelOutboundEnqueueService>();
+        var payloadBuilderMock = new Mock<ITindakanEmrLabelPayloadBuilder>();
+
+        var sut = new TdkSaveTindakanHandler(
+            _tindakanRepoMock.Object,
+            _regRepoMock.Object,
+            _layananRepoMock.Object,
+            _nilaiTarifRepoMock.Object,
+            _komponenRepoMock.Object,
+            _ppaRepoMock.Object,
+            _tarifRepoMock.Object,
+            _jaminanRepoMock.Object,
+            _addBillAppServiceMock.Object,
+            _mapJaminanJkRepoMock.Object,
+            _jurnalRepoMock.Object,
+            _tglJamProviderMock.Object,
+            new NullBillingLockValidationService(),
+            emrLabelEnqueueService: enqueueMock.Object,
+            emrLabelPayloadBuilder: payloadBuilderMock.Object);
+
+        _tindakanRepoMock.Setup(x => x.LoadEntity(It.Is<ITindakanKey>(k => k.TindakanId == "-")))
+            .Returns(MayBe<TindakanModel>.None);
+
+        _addBillAppServiceMock.Setup(x => x.FromTindakan(
+                It.IsAny<TindakanModel>(),
+                It.IsAny<RegModel>(),
+                It.IsAny<TarifType>(),
+                It.IsAny<JaminanType>(),
+                It.IsAny<IEnumerable<KomponenType>>(),
+                It.IsAny<DateTime>()))
+            .Throws(new InvalidOperationException("TataRekening closed"));
+
+        var cmd = new TdkSaveTindakanCmd(
+            "-", "REG-01", "LYN-01", "NT-01", "USER-01",
+            [new TdkSaveTindakanPpaCmd("KOMP-01", "PPA-01")], 1);
+
+        // Act
+        var act = () => sut.Handle(cmd, CancellationToken.None);
+
+        // Assert
+        await act.Should().ThrowAsync<InvalidOperationException>();
+        payloadBuilderMock.Verify(x => x.BuildJson(It.IsAny<TindakanModel>(), It.IsAny<string>()), Times.Never);
+        enqueueMock.Verify(
+            x => x.EnqueueOrUpdate(
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<DateTime>()),
             Times.Never);
     }
 

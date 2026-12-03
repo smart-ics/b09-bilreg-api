@@ -91,6 +91,7 @@
     <Folder Include="IgdContext\TindakanIgdFeature\" />
     <Folder Include="IgdContext\" />
     <Folder Include="Shared\AuditLogFeature\" />
+    <Folder Include="Shared\EmrLabelFeature\" />
     <Folder Include="Shared\ShiftFeature\" />
     <Folder Include="LabContext\LabOwareFeature\" />
     <Folder Include="LabContext\LabResultFeature\" />
@@ -413,6 +414,7 @@
     <Build Include="SalesContext\tb_trs_rjual_umum.sql" />
     <Build Include="SalesContext\tb_trs_rjual_umum2.sql" />
     <Build Include="Shared\AuditLogFeature\BILRG_AuditLog.sql" />
+    <Build Include="Shared\EmrLabelFeature\BILRG_EmrLabelOutboundQueue.sql" />
     <Build Include="ChargeContext\TarifFeature\BILRG_TarifPolicy.sql" />
     <Build Include="ChargeContext\TarifFeature\BILRG_TarifVariant.sql" />
     <Build Include="ChargeContext\TarifFeature\BILRG_TarifVariantKomponen.sql" />
