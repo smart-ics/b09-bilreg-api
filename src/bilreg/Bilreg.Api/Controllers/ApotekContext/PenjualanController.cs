@@ -277,7 +277,11 @@ public class PenjualanController : ControllerBase
         [FromQuery] DateOnly? date)
     {
         var searchQuery = !string.IsNullOrWhiteSpace(q) ? q : query ?? string.Empty;
-        var targetDate = date ?? DateOnly.FromDateTime(_tglJamProvider.Now);
+        var targetDate = date;
+        if (string.IsNullOrWhiteSpace(searchQuery) && !targetDate.HasValue)
+        {
+            targetDate = DateOnly.FromDateTime(_tglJamProvider.Now);
+        }
         var result = await _mediator.Send(new PenjualanSearchResepQry(searchQuery, targetDate));
         return Ok(new JSendOk(result));
     }

@@ -1,4 +1,5 @@
 using Bilreg.Application.ApotekContext.PenjualanFeature.UseCases;
+using Nuna.Lib.ValidationHelper;
 using Bilreg.Domain.AdmisiContext.LayananFeature;
 using Bilreg.Domain.AdmisiContext.RegFeature;
 using Bilreg.Domain.ApotekContext.PenjualanFeature;
@@ -11,6 +12,7 @@ using Bilreg.Domain.SalesContext.ResepFeature;
 using Bilreg.Domain.Shared.Helpers.CommonValueObjects;
 using Bilreg.Test.ApotekContext.Support;
 using FluentAssertions;
+using Moq;
 using TipeBrgType = Bilreg.Domain.BrgContext.PricingPolicyFeature.TipeBrgType;
 
 namespace Bilreg.Test.ApotekContext.PenjualanFeature;
@@ -21,11 +23,13 @@ public class PenjualanSearchResepHandlerTest
     private readonly InMemoryPenjualanRepo _penjualanRepo = new();
     private readonly InMemoryTelaahRepo _telaahRepo = new();
     private readonly InMemoryQueueMappingRepo _mappingRepo = new();
+    private readonly Mock<ITglJamProvider> _tglJamProvider = new();
     private readonly PenjualanSearchResepHandler _sut;
 
     public PenjualanSearchResepHandlerTest()
     {
-        _sut = new PenjualanSearchResepHandler(_resepRepo, _penjualanRepo, _telaahRepo, _mappingRepo);
+        _tglJamProvider.Setup(x => x.Now).Returns(new DateTime(2026, 11, 18, 10, 0, 0));
+        _sut = new PenjualanSearchResepHandler(_resepRepo, _penjualanRepo, _telaahRepo, _mappingRepo, _tglJamProvider.Object);
     }
 
     [Fact]
@@ -45,6 +49,38 @@ public class PenjualanSearchResepHandlerTest
         item.PasienName.Should().Be("Budi Santoso");
         item.RegId.Should().Be("REG01");
         item.IsBilled.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Search_with_registration_id_and_null_date_allows_cross_date_search()
+    {
+        // Arrange
+        var resep = SeedResep("KP0309043A", "RG01376590", "337502200259299", "PUJI ASIH", ("B01", "Amlodipine", 30m));
+
+        // Act
+        var result = await _sut.Handle(new PenjualanSearchResepQry("RG01376590", null), default);
+
+        // Assert
+        result.Should().ContainSingle();
+        var item = result.First();
+        item.ResepId.Should().Be("KP0309043A");
+        item.RegId.Should().Be("RG01376590");
+        item.PasienName.Should().Be("PUJI ASIH");
+    }
+
+    [Fact]
+    public async Task Search_with_empty_query_and_null_date_defaults_to_business_date_provider()
+    {
+        // Arrange
+        _tglJamProvider.Setup(x => x.Now).Returns(new DateTime(2024, 6, 6, 8, 0, 0));
+        SeedResep("KP001", "REG01", "MR001", "Pasien A", ("B01", "Paracetamol", 10m));
+
+        // Act
+        var result = await _sut.Handle(new PenjualanSearchResepQry(string.Empty, null), default);
+
+        // Assert
+        result.Should().NotBeNull();
+        _tglJamProvider.Verify(x => x.Now, Times.AtLeastOnce);
     }
 
     [Fact]
@@ -262,6 +298,48 @@ public class PenjualanSearchResepHandlerTest
 
         // Assert
         result.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Search_multiple_prescriptions_for_same_reg_uses_batch_enrichment_correctly()
+    {
+        // Arrange
+        SeedResep("KP101", "RG999001", "MR101", "Pasien Batch", ("B01", "Paracetamol", 10m));
+        SeedResep("KP102", "RG999001", "MR101", "Pasien Batch", ("B02", "Amoxicillin", 15m));
+
+        var pItem = PenjualanItemModel.Create(1, "DU2400010101", "B01", "Paracetamol", "TAB", "Tablet", 10, 1000);
+        var penjualan = PenjualanModel.CreateFromTelaah(
+            resepId: "KP101",
+            regId: "RG999001",
+            pasienName: "Pasien Batch",
+            dokterId: "DOK01",
+            layananId: "FAR01",
+            layananResepId: "FAR01",
+            tipeJaminanId: "00000",
+            kelasId: "3",
+            petugasId: "u",
+            penjualanDate: DateTime.Today,
+            items: new[] { pItem },
+            penjualanId: "DU24000101");
+        _penjualanRepo.SaveChanges(penjualan);
+
+        var telaah = TelaahResepModel.Open(
+            "KP101",
+            "RG999001",
+            [new TelaahResepItemModel(1, 1, "B01", "Paracetamol", 10m, TelaahDispositionEnum.AcceptedAsPrescribed, "B01", "Paracetamol", 10m, "", "pharm")]);
+        _telaahRepo.SaveChanges(telaah);
+
+        // Act
+        var result = await _sut.Handle(new PenjualanSearchResepQry("RG999001"), default);
+
+        // Assert
+        result.Should().HaveCount(2);
+        var kp101 = result.Single(x => x.ResepId == "KP101");
+        var kp102 = result.Single(x => x.ResepId == "KP102");
+        kp101.IsBilled.Should().BeTrue();
+        kp101.TelaahResepId.Should().Be(telaah.TelaahResepId);
+        kp102.IsBilled.Should().BeFalse();
+        kp102.TelaahResepId.Should().BeEmpty();
     }
 
     #region Helpers

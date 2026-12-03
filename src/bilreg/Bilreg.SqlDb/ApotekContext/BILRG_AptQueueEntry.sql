@@ -37,3 +37,5 @@ CREATE INDEX IX_BILRG_AptQueueEntry_Phase ON BILRG_AptQueueEntry(ApotekPhase);
 GO
 CREATE INDEX IX_BILRG_AptQueueEntry_RegId ON BILRG_AptQueueEntry(RegId, TakenAt);
 GO
+CREATE INDEX IX_BILRG_AptQueueEntry_QueueLabel ON BILRG_AptQueueEntry(QueueLabel, TakenAt DESC) INCLUDE (RegId) WHERE RegId <> '';
+GO
