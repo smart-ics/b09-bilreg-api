@@ -488,4 +488,34 @@ public class LabResultDocumentModelTest
         doc.FilledItemCount.Should().Be(1);
         doc.HasPendingMandatory.Should().BeTrue();
     }
+
+    [Fact]
+    public void RecordResult_QualitativeMismatch_AutoFlagsHigh()
+    {
+        var doc = LabResultDocumentModel.CreateInitial("LBO000000001", Audit());
+        var item = new LabResultItemCapture(
+            "MLC0001", "LTD0001", "Urinalisa", "PROT", "Protein Urine", 1,
+            LabResultTypeEnum.Option, 0m, "", "Positif (+2)", "", "", "Negatif", IsMandatory: true, IsValueFilled: true);
+
+        doc.RecordResult(LabResultSourceEnum.Manual, [item], "U2");
+
+        doc.Items[0].FlagStatus.Should().Be(LabResultFlagEnum.High);
+    }
+
+    [Fact]
+    public void RecordResult_WithFlagStatusOverride_UsesOverrideWhenFilled()
+    {
+        var doc = LabResultDocumentModel.CreateInitial("LBO000000001", Audit());
+        var filledOverride = new LabResultItemCapture(
+            "MLC0001", "LTD0001", "Hematologi", "HB", "Hemoglobin", 1,
+            LabResultTypeEnum.Numeric, 13.5m, "", "", "", "g/dL", "12-16", IsMandatory: true, IsValueFilled: true, FlagStatusOverride: LabResultFlagEnum.Critical);
+        var pendingOverride = new LabResultItemCapture(
+            "MLC0002", "LTD0001", "Hematologi", "WBC", "Leukosit", 2,
+            LabResultTypeEnum.Numeric, 0m, "", "", "", "/uL", "4000-10000", IsMandatory: true, IsValueFilled: false, FlagStatusOverride: LabResultFlagEnum.Critical);
+
+        doc.RecordResult(LabResultSourceEnum.Manual, [filledOverride, pendingOverride], "U2");
+
+        doc.Items[0].FlagStatus.Should().Be(LabResultFlagEnum.Critical);
+        doc.Items[1].FlagStatus.Should().Be(LabResultFlagEnum.Normal);
+    }
 }

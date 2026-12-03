@@ -157,8 +157,8 @@ public class LabResultScaffoldService : ILabResultScaffoldService
         var scaffoldByCode = scaffold
             .Where(x => !string.IsNullOrWhiteSpace(x.ComponentCode))
             .ToLookup(x => x.ComponentCode, StringComparer.OrdinalIgnoreCase);
-        var valueById = new Dictionary<string, string>(StringComparer.Ordinal);
-        var dynamicAstValues = new List<(string Code, string Value)>();
+        var valueById = new Dictionary<string, (string Value, LabResultFlagEnum? FlagOverride)>(StringComparer.Ordinal);
+        var dynamicAstValues = new List<(string Code, string Value, LabResultFlagEnum? FlagOverride)>();
 
         foreach (var entry in valueList)
         {
@@ -166,9 +166,10 @@ public class LabResultScaffoldService : ILabResultScaffoldService
                 throw new ArgumentException("ComponentId is required on each value line.", nameof(values));
 
             var key = entry.ComponentId.Trim();
+            var flagOverride = ParseFlagStatusOverride(entry.FlagStatus);
             if (scaffoldById.ContainsKey(key))
             {
-                if (!valueById.TryAdd(key, entry.Value ?? string.Empty))
+                if (!valueById.TryAdd(key, (entry.Value ?? string.Empty, flagOverride)))
                     throw new InvalidOperationException(
                         $"LAB_RESULT_EXTRA_LINE: Duplicate value for ComponentId '{key}'.");
             }
@@ -177,13 +178,13 @@ public class LabResultScaffoldService : ILabResultScaffoldService
                 var match = scaffoldByCode[key].FirstOrDefault();
                 if (match is not null)
                 {
-                    if (!valueById.TryAdd(match.ComponentId, entry.Value ?? string.Empty))
+                    if (!valueById.TryAdd(match.ComponentId, (entry.Value ?? string.Empty, flagOverride)))
                         throw new InvalidOperationException(
                             $"LAB_RESULT_EXTRA_LINE: Duplicate value for ComponentId '{match.ComponentId}'.");
                 }
                 else if (key.StartsWith("AST_", StringComparison.OrdinalIgnoreCase) || key.StartsWith("AST", StringComparison.OrdinalIgnoreCase))
                 {
-                    dynamicAstValues.Add((key, entry.Value ?? string.Empty));
+                    dynamicAstValues.Add((key, entry.Value ?? string.Empty, flagOverride));
                 }
                 else
                 {
@@ -200,7 +201,8 @@ public class LabResultScaffoldService : ILabResultScaffoldService
         var captures = new List<LabResultItemCapture>();
         foreach (var line in scaffold)
         {
-            var hasValue = valueById.TryGetValue(line.ComponentId, out var rawValue);
+            var hasValue = valueById.TryGetValue(line.ComponentId, out var entryData);
+            var rawValue = entryData.Value;
             var isValueFilled = hasValue && !string.IsNullOrWhiteSpace(rawValue);
 
             if (!isClinicalPathology && line.IsMandatory && !isValueFilled)
@@ -234,7 +236,8 @@ public class LabResultScaffoldService : ILabResultScaffoldService
                 line.Unit,
                 line.ReferenceRangeText,
                 line.IsMandatory,
-                isValueFilled));
+                isValueFilled,
+                entryData.FlagOverride));
         }
 
         foreach (var ast in dynamicAstValues)
@@ -256,7 +259,8 @@ public class LabResultScaffoldService : ILabResultScaffoldService
                 "",
                 "",
                 false,
-                !string.IsNullOrWhiteSpace(ast.Value)));
+                !string.IsNullOrWhiteSpace(ast.Value),
+                ast.FlagOverride));
         }
 
         if (isClinicalPathology && captures.Count(c => c.IsValueFilled) == 0)
@@ -373,7 +377,8 @@ public class LabResultScaffoldService : ILabResultScaffoldService
                     !string.IsNullOrWhiteSpace(explicitItem.Unit) ? explicitItem.Unit : line.Unit,
                     !string.IsNullOrWhiteSpace(explicitItem.ReferenceRangeText) ? explicitItem.ReferenceRangeText : line.ReferenceRangeText,
                     line.IsMandatory,
-                    isValueFilled));
+                    isValueFilled,
+                    ParseFlagStatusOverride(explicitItem.FlagStatus)));
             }
             else
             {
@@ -449,7 +454,8 @@ public class LabResultScaffoldService : ILabResultScaffoldService
                     || !string.IsNullOrWhiteSpace(item.TextValue)
                     || !string.IsNullOrWhiteSpace(item.OptionValue)
                     || !string.IsNullOrWhiteSpace(item.NarrativeValue)
-                    || !string.IsNullOrWhiteSpace(item.Value)));
+                    || !string.IsNullOrWhiteSpace(item.Value),
+                FlagStatusOverride: ParseFlagStatusOverride(item.FlagStatus)));
         }
 
         if (isClinicalPathology && captures.Count(c => c.IsValueFilled) == 0)
@@ -511,6 +517,11 @@ public class LabResultScaffoldService : ILabResultScaffoldService
 
         return (numeric, "", "", "");
     }
+
+    private static LabResultFlagEnum? ParseFlagStatusOverride(int? flagStatus)
+        => flagStatus.HasValue && Enum.IsDefined(typeof(LabResultFlagEnum), flagStatus.Value)
+            ? (LabResultFlagEnum)flagStatus.Value
+            : null;
 
     private static string Truncate(string text, int maxLen)
         => text.Length <= maxLen ? text : text[..maxLen];

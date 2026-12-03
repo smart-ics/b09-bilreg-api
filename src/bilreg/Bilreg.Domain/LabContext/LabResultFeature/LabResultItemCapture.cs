@@ -18,4 +18,5 @@ public record LabResultItemCapture(
     string Unit,
     string ReferenceRangeText,
     bool IsMandatory,
-    bool IsValueFilled = true);
+    bool IsValueFilled = true,
+    LabResultFlagEnum? FlagStatusOverride = null);

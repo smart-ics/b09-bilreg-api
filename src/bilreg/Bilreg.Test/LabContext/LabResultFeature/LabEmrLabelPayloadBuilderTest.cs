@@ -466,4 +466,30 @@ public class LabEmrLabelPayloadBuilderTest
         payload.PkItems[0].IsPending.Should().BeFalse();
         payload.PkItems[0].ResultValue.Should().Be("13.5");
     }
+
+    [Fact]
+    public void Build_NonNumericAbnormalPkItem_MapsFlagToAsterisk_AndKeepsCriticalAsCr()
+    {
+        var order = LabOrderTestSupport.CreateEmrOrder();
+        order.MarkCharged("TU-NN-01", "U1");
+
+        var doc = LabResultDocumentModel.CreateInitial(
+            order.OrderId,
+            new AuditInfoType("U1", new DateTime(2026, 12, 1, 8, 0, 0)));
+        doc.RecordResult(
+            LabResultSourceEnum.Manual,
+            [
+                new LabResultItemCapture("C1", "LTD-01", "Urinalisa", "PROT", "Protein Urine", 1, LabResultTypeEnum.Option, 0m, "", "Positif", "", "", "Negatif", true, IsValueFilled: true),
+                new LabResultItemCapture("C2", "LTD-01", "Serologi", "HBSAG", "HBsAg", 2, LabResultTypeEnum.Text, 0m, "Reaktif", "", "", "", "Non-Reaktif", true, IsValueFilled: true, FlagStatusOverride: LabResultFlagEnum.Critical)
+            ],
+            "U1",
+            new DateTime(2026, 12, 1, 9, 0, 0));
+        doc.MarkRecorded("U1", new DateTime(2026, 12, 1, 9, 0, 0));
+
+        var payload = _sut.Build(order, doc);
+
+        payload.PkItems.Should().HaveCount(2);
+        payload.PkItems[0].Flag.Should().Be("*");
+        payload.PkItems[1].Flag.Should().Be("CR");
+    }
 }

@@ -147,7 +147,7 @@ public class LabEmrLabelPayloadBuilder : ILabEmrLabelPayloadBuilder
                 ResultValue = isPending ? "Hasil Menyusul" : ExtractDisplayValue(item),
                 Unit = item.Unit ?? string.Empty,
                 ReferenceRange = item.ReferenceRangeText ?? string.Empty,
-                Flag = isPending ? string.Empty : MapFlag(item.FlagStatus),
+                Flag = isPending ? string.Empty : MapFlag(item.FlagStatus, item.ResultType),
                 Note = !isPending && item.FlagStatus == LabResultFlagEnum.Critical ? "KRITIS" : string.Empty,
                 Method = string.Empty,
                 ValidatorName = validatorName,
@@ -483,11 +483,11 @@ public class LabEmrLabelPayloadBuilder : ILabEmrLabelPayloadBuilder
         };
     }
 
-    private static string MapFlag(LabResultFlagEnum flag)
+    private static string MapFlag(LabResultFlagEnum flag, LabResultTypeEnum resultType)
         => flag switch
         {
-            LabResultFlagEnum.Low => "L",
-            LabResultFlagEnum.High => "H",
+            LabResultFlagEnum.Low => resultType != LabResultTypeEnum.Numeric ? "*" : "L",
+            LabResultFlagEnum.High => resultType != LabResultTypeEnum.Numeric ? "*" : "H",
             LabResultFlagEnum.Critical => "CR",
             _ => string.Empty
         };

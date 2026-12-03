@@ -356,9 +356,11 @@ public class LabResultDocumentModel : ILabResultDocumentKey
             Guard.Against.NullOrWhiteSpace(c.TestId, nameof(c.TestId));
             Guard.Against.NullOrWhiteSpace(c.TestName, nameof(c.TestName));
 
-            var flag = c.IsValueFilled
-                ? LabResultFlagging.Compute(c.ResultType, c.NumericValue, c.ReferenceRangeText ?? "")
-                : LabResultFlagEnum.Normal;
+            var flag = !c.IsValueFilled
+                ? LabResultFlagEnum.Normal
+                : c.FlagStatusOverride.HasValue && Enum.IsDefined(typeof(LabResultFlagEnum), c.FlagStatusOverride.Value)
+                    ? c.FlagStatusOverride.Value
+                    : LabResultFlagging.Compute(c.ResultType, c.NumericValue, c.TextValue, c.OptionValue, c.ReferenceRangeText ?? "");
 
             var narrative = c.NarrativeValue ?? "";
             if (narrative.Length > 4000)

@@ -180,8 +180,8 @@ public class LabResultPdfHandler : IRequestHandler<LabResultPdfQuery, LabResultP
             ? ""
             : item.FlagStatus switch
             {
-                LabResultFlagEnum.Low => "L",
-                LabResultFlagEnum.High => "H",
+                LabResultFlagEnum.Low => item.ResultType != LabResultTypeEnum.Numeric ? "*" : "L",
+                LabResultFlagEnum.High => item.ResultType != LabResultTypeEnum.Numeric ? "*" : "H",
                 LabResultFlagEnum.Critical => "C",
                 LabResultFlagEnum.Normal => "",
                 _ => ""
