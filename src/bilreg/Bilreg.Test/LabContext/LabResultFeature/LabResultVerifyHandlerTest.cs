@@ -3,9 +3,11 @@ using Bilreg.Application.LabContext.LabOrderFeature;
 using Bilreg.Application.LabContext.LabResultFeature;
 using Bilreg.Application.LabContext.LabResultFeature.UseCases;
 using Bilreg.Application.Shared;
+using Bilreg.Application.Shared.EmrLabelFeature;
 using Bilreg.Domain.LabContext.LabOrderFeature;
 using Bilreg.Test.LabContext.LabOrderFeature;
 using Bilreg.Domain.LabContext.LabResultFeature;
+using Bilreg.Domain.Shared.EmrLabelFeature;
 using Bilreg.Domain.Shared.Helpers.CommonValueObjects;
 using FluentAssertions;
 using Moq;
@@ -201,13 +203,24 @@ public class LabResultVerifyHandlerTest
         await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*diverifikasi*");
     }
 
-    private LabResultVerifyHandler CreateSutWithEmrQueue(Mock<ILabEmrLabelOutboundQueueRepo> queueRepo)
+    private LabResultVerifyHandler CreateSutWithEmrQueue(Mock<IEmrLabelOutboundEnqueueService> enqueueService)
         => new(
             _orderRepo.Object,
             _resultRepo.Object,
             _currentUserMock.Object,
-            queueRepo.Object,
+            enqueueService.Object,
             new LabEmrLabelPayloadBuilder());
+
+    private static LabEmrLabelSyncPayload ExtractSyncPayload(string payloadJson)
+    {
+        using var doc = JsonDocument.Parse(payloadJson);
+        var valueEl = doc.RootElement.GetProperty("content").GetProperty("value");
+        var payload = JsonSerializer.Deserialize<LabEmrLabelSyncPayload>(
+            valueEl.GetRawText(),
+            new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+        payload.Should().NotBeNull();
+        return payload!;
+    }
 
     private static LabOrderModel RecordedLabOrderWithDiscipline(
         LaboratoryServiceType serviceType,
@@ -236,10 +249,13 @@ public class LabResultVerifyHandlerTest
     [Fact]
     public async Task Handle_WhenEligibleClinicalPathology_EnqueuesEmrLabelOutbox()
     {
-        var queueRepo = new Mock<ILabEmrLabelOutboundQueueRepo>();
-        LabEmrLabelOutboundQueueModel? savedQueue = null;
-        queueRepo.Setup(x => x.SaveChanges(It.IsAny<LabEmrLabelOutboundQueueModel>()))
-            .Callback<LabEmrLabelOutboundQueueModel>(q => savedQueue = q);
+        var enqueueService = new Mock<IEmrLabelOutboundEnqueueService>();
+        string? capturedJson = null;
+        enqueueService.Setup(x => x.EnqueueOrUpdate(
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<DateTime>()))
+            .Callback<string, string, string, string, string, string?, DateTime>((_, _, _, _, json, _, _) => capturedJson = json)
+            .Returns("ELQ-PK-001");
 
         var order = RecordedLabOrderWithDiscipline(LaboratoryServiceType.ClinicalPathology, billingTindakanId: "TU-PK-001");
         var doc = RecordedResultDocument(order.OrderId);
@@ -248,34 +264,35 @@ public class LabResultVerifyHandlerTest
         _orderRepo.Setup(x => x.LoadEntity(It.IsAny<ILabOrderKey>())).Returns(MayBe.From(order));
         _resultRepo.Setup(x => x.LoadByOrderId(order.OrderId)).Returns(MayBe.From(doc));
 
-        var sut = CreateSutWithEmrQueue(queueRepo);
+        var sut = CreateSutWithEmrQueue(enqueueService);
         await sut.Handle(new LabResultVerifyCmd(order.OrderId, "PATH1", verifiedAt, "Normal"), CancellationToken.None);
 
-        queueRepo.Verify(x => x.SaveChanges(It.IsAny<LabEmrLabelOutboundQueueModel>()), Times.Once);
-        savedQueue.Should().NotBeNull();
-        savedQueue!.OrderId.Should().Be(order.OrderId);
-        savedQueue.ResultDocumentId.Should().Be(doc.ResultDocumentId);
-        savedQueue.VersionNo.Should().Be(1);
-        savedQueue.BillingTindakanId.Should().Be("TU-PK-001");
-        savedQueue.Discipline.Should().Be("PK");
-        savedQueue.Status.Should().Be(LabEmrLabelQueueStatusEnum.Pending);
-        savedQueue.RetryCount.Should().Be(0);
+        enqueueService.Verify(x => x.EnqueueOrUpdate(
+            order.Patient.RegId,
+            "TU-PK-001",
+            "06",
+            LabResultVerifyHandler.EmrLabelSourceContext,
+            It.IsAny<string>(),
+            EmrLabelOutboundQueueModel.DefaultTargetEndpoint,
+            verifiedAt), Times.Once);
 
-        var payload = JsonSerializer.Deserialize<LabEmrLabelSyncPayload>(
-            savedQueue.PayloadJson, new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
-        payload.Should().NotBeNull();
-        payload!.ReffId.Should().Be("TU-PK-001");
+        var payload = ExtractSyncPayload(capturedJson!);
+        payload.ReffId.Should().Be("TU-PK-001");
         payload.Discipline.Should().Be("PK");
+        payload.IsVerified.Should().BeTrue();
         payload.PkItems.Should().ContainSingle();
     }
 
     [Fact]
     public async Task Handle_WhenEligibleAnatomicalPathology_EnqueuesEmrLabelOutbox()
     {
-        var queueRepo = new Mock<ILabEmrLabelOutboundQueueRepo>();
-        LabEmrLabelOutboundQueueModel? savedQueue = null;
-        queueRepo.Setup(x => x.SaveChanges(It.IsAny<LabEmrLabelOutboundQueueModel>()))
-            .Callback<LabEmrLabelOutboundQueueModel>(q => savedQueue = q);
+        var enqueueService = new Mock<IEmrLabelOutboundEnqueueService>();
+        string? capturedJson = null;
+        enqueueService.Setup(x => x.EnqueueOrUpdate(
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<DateTime>()))
+            .Callback<string, string, string, string, string, string?, DateTime>((_, _, _, _, json, _, _) => capturedJson = json)
+            .Returns("ELQ-PA-001");
 
         var order = RecordedLabOrderWithDiscipline(LaboratoryServiceType.AnatomicalPathology, billingTindakanId: "TU-PA-001");
         var doc = LabResultDocumentModel.CreateInitial(order.OrderId, new AuditInfoType("U1", DateTime.Now));
@@ -287,18 +304,21 @@ public class LabResultVerifyHandlerTest
         _orderRepo.Setup(x => x.LoadEntity(It.IsAny<ILabOrderKey>())).Returns(MayBe.From(order));
         _resultRepo.Setup(x => x.LoadByOrderId(order.OrderId)).Returns(MayBe.From(doc));
 
-        var sut = CreateSutWithEmrQueue(queueRepo);
-        await sut.Handle(new LabResultVerifyCmd(order.OrderId, "PATH-PA", new DateTime(2026, 5, 18, 16, 0, 0)), CancellationToken.None);
+        var sut = CreateSutWithEmrQueue(enqueueService);
+        var verifiedAt = new DateTime(2026, 5, 18, 16, 0, 0);
+        await sut.Handle(new LabResultVerifyCmd(order.OrderId, "PATH-PA", verifiedAt), CancellationToken.None);
 
-        queueRepo.Verify(x => x.SaveChanges(It.IsAny<LabEmrLabelOutboundQueueModel>()), Times.Once);
-        savedQueue.Should().NotBeNull();
-        savedQueue!.Discipline.Should().Be("PA");
-        savedQueue.BillingTindakanId.Should().Be("TU-PA-001");
+        enqueueService.Verify(x => x.EnqueueOrUpdate(
+            order.Patient.RegId,
+            "TU-PA-001",
+            "11",
+            LabResultVerifyHandler.EmrLabelSourceContext,
+            It.IsAny<string>(),
+            EmrLabelOutboundQueueModel.DefaultTargetEndpoint,
+            verifiedAt), Times.Once);
 
-        var payload = JsonSerializer.Deserialize<LabEmrLabelSyncPayload>(
-            savedQueue.PayloadJson, new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
-        payload.Should().NotBeNull();
-        payload!.Discipline.Should().Be("PA");
+        var payload = ExtractSyncPayload(capturedJson!);
+        payload.Discipline.Should().Be("PA");
         payload.PaPayload.Should().NotBeNull();
         payload.PaPayload!.Conclusion.Should().Be("Fibroadenoma mammae");
     }
@@ -306,10 +326,13 @@ public class LabResultVerifyHandlerTest
     [Fact]
     public async Task Handle_WhenEligibleMicrobiology_EnqueuesEmrLabelOutbox()
     {
-        var queueRepo = new Mock<ILabEmrLabelOutboundQueueRepo>();
-        LabEmrLabelOutboundQueueModel? savedQueue = null;
-        queueRepo.Setup(x => x.SaveChanges(It.IsAny<LabEmrLabelOutboundQueueModel>()))
-            .Callback<LabEmrLabelOutboundQueueModel>(q => savedQueue = q);
+        var enqueueService = new Mock<IEmrLabelOutboundEnqueueService>();
+        string? capturedJson = null;
+        enqueueService.Setup(x => x.EnqueueOrUpdate(
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<DateTime>()))
+            .Callback<string, string, string, string, string, string?, DateTime>((_, _, _, _, json, _, _) => capturedJson = json)
+            .Returns("ELQ-MIC-001");
 
         var order = RecordedLabOrderWithDiscipline(LaboratoryServiceType.Microbiology, billingTindakanId: "TU-MIC-001");
         var doc = LabResultDocumentModel.CreateInitial(order.OrderId, new AuditInfoType("U1", DateTime.Now));
@@ -322,18 +345,21 @@ public class LabResultVerifyHandlerTest
         _orderRepo.Setup(x => x.LoadEntity(It.IsAny<ILabOrderKey>())).Returns(MayBe.From(order));
         _resultRepo.Setup(x => x.LoadByOrderId(order.OrderId)).Returns(MayBe.From(doc));
 
-        var sut = CreateSutWithEmrQueue(queueRepo);
-        await sut.Handle(new LabResultVerifyCmd(order.OrderId, "PATH-MIC", new DateTime(2026, 5, 18, 16, 0, 0)), CancellationToken.None);
+        var sut = CreateSutWithEmrQueue(enqueueService);
+        var verifiedAt = new DateTime(2026, 5, 18, 16, 0, 0);
+        await sut.Handle(new LabResultVerifyCmd(order.OrderId, "PATH-MIC", verifiedAt), CancellationToken.None);
 
-        queueRepo.Verify(x => x.SaveChanges(It.IsAny<LabEmrLabelOutboundQueueModel>()), Times.Once);
-        savedQueue.Should().NotBeNull();
-        savedQueue!.Discipline.Should().Be("MICRO");
-        savedQueue.BillingTindakanId.Should().Be("TU-MIC-001");
+        enqueueService.Verify(x => x.EnqueueOrUpdate(
+            order.Patient.RegId,
+            "TU-MIC-001",
+            "22",
+            LabResultVerifyHandler.EmrLabelSourceContext,
+            It.IsAny<string>(),
+            EmrLabelOutboundQueueModel.DefaultTargetEndpoint,
+            verifiedAt), Times.Once);
 
-        var payload = JsonSerializer.Deserialize<LabEmrLabelSyncPayload>(
-            savedQueue.PayloadJson, new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
-        payload.Should().NotBeNull();
-        payload!.Discipline.Should().Be("MICRO");
+        var payload = ExtractSyncPayload(capturedJson!);
+        payload.Discipline.Should().Be("MICRO");
         payload.MicroPayload.Should().NotBeNull();
         payload.MicroPayload!.Culture!.GrowthStatus.Should().Be("Growth");
     }
@@ -341,14 +367,17 @@ public class LabResultVerifyHandlerTest
     [Fact]
     public async Task Handle_WhenReVerifiedAfterAmendment_EnqueuesNewOutboxVersion()
     {
-        var queueRepo = new Mock<ILabEmrLabelOutboundQueueRepo>();
-        var savedQueues = new List<LabEmrLabelOutboundQueueModel>();
-        queueRepo.Setup(x => x.SaveChanges(It.IsAny<LabEmrLabelOutboundQueueModel>()))
-            .Callback<LabEmrLabelOutboundQueueModel>(savedQueues.Add);
+        var enqueueService = new Mock<IEmrLabelOutboundEnqueueService>();
+        var capturedJsons = new List<string>();
+        enqueueService.Setup(x => x.EnqueueOrUpdate(
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<DateTime>()))
+            .Callback<string, string, string, string, string, string?, DateTime>((_, _, _, _, json, _, _) => capturedJsons.Add(json))
+            .Returns("ELQ-AMD-001");
 
         var order = RecordedLabOrderWithDiscipline(LaboratoryServiceType.ClinicalPathology, billingTindakanId: "TU-AMD-001");
         var docV1 = RecordedResultDocument(order.OrderId);
-        var sut = CreateSutWithEmrQueue(queueRepo);
+        var sut = CreateSutWithEmrQueue(enqueueService);
 
         _orderRepo.Setup(x => x.LoadEntity(It.IsAny<ILabOrderKey>())).Returns(MayBe.From(order));
         _resultRepo.Setup(x => x.LoadByOrderId(order.OrderId)).Returns(MayBe.From(docV1));
@@ -366,23 +395,20 @@ public class LabResultVerifyHandlerTest
 
         await sut.Handle(new LabResultVerifyCmd(order.OrderId, "PATH1", new DateTime(2026, 5, 18, 17, 30, 0)), CancellationToken.None);
 
-        savedQueues.Should().HaveCount(2);
-        savedQueues[0].VersionNo.Should().Be(1);
-        savedQueues[0].ResultDocumentId.Should().Be(docV1.ResultDocumentId);
-        savedQueues[1].VersionNo.Should().Be(2);
-        savedQueues[1].ResultDocumentId.Should().Be(docV2.ResultDocumentId);
-        savedQueues[1].BillingTindakanId.Should().Be("TU-AMD-001");
-
-        var v2Payload = JsonSerializer.Deserialize<LabEmrLabelSyncPayload>(
-            savedQueues[1].PayloadJson, new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
-        v2Payload!.VersionNo.Should().Be(2);
+        capturedJsons.Should().HaveCount(2);
+        var v1Payload = ExtractSyncPayload(capturedJsons[0]);
+        var v2Payload = ExtractSyncPayload(capturedJsons[1]);
+        v1Payload.VersionNo.Should().Be(1);
+        v1Payload.ResultDocumentId.Should().Be(docV1.ResultDocumentId);
+        v2Payload.VersionNo.Should().Be(2);
+        v2Payload.ResultDocumentId.Should().Be(docV2.ResultDocumentId);
         v2Payload.PkItems[0].ResultValue.Should().Be("14.5");
     }
 
     [Fact]
     public async Task Handle_WhenResultSourceIsExternalLis_SkipsEmrLabelEnqueueGracefully()
     {
-        var queueRepo = new Mock<ILabEmrLabelOutboundQueueRepo>();
+        var enqueueService = new Mock<IEmrLabelOutboundEnqueueService>();
         var order = RecordedLabOrderWithDiscipline(LaboratoryServiceType.ClinicalPathology, billingTindakanId: "TU-LIS-001");
         var doc = LabResultDocumentModel.CreateInitial(order.OrderId, new AuditInfoType("U1", DateTime.Now));
         doc.RecordResult(LabResultSourceEnum.ExternalLis, [LabResultTestSupport.Capture(numeric: 13.5m)], "LIS");
@@ -391,18 +417,20 @@ public class LabResultVerifyHandlerTest
         _orderRepo.Setup(x => x.LoadEntity(It.IsAny<ILabOrderKey>())).Returns(MayBe.From(order));
         _resultRepo.Setup(x => x.LoadByOrderId(order.OrderId)).Returns(MayBe.From(doc));
 
-        var sut = CreateSutWithEmrQueue(queueRepo);
+        var sut = CreateSutWithEmrQueue(enqueueService);
         await sut.Handle(new LabResultVerifyCmd(order.OrderId, "PATH1", new DateTime(2026, 5, 18, 16, 0, 0)), CancellationToken.None);
 
         _orderRepo.Verify(x => x.SaveChanges(It.Is<LabOrderModel>(o => o.LabOrderStatus == LabOrderStatusEnum.Verified)), Times.Once);
         _resultRepo.Verify(x => x.SaveChanges(It.Is<LabResultDocumentModel>(r => r.ResultStatus == LabResultStatusEnum.Verified)), Times.Once);
-        queueRepo.Verify(x => x.SaveChanges(It.IsAny<LabEmrLabelOutboundQueueModel>()), Times.Never);
+        enqueueService.Verify(x => x.EnqueueOrUpdate(
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<DateTime>()), Times.Never);
     }
 
     [Fact]
     public async Task Handle_WhenOrderSourceIsExternalPatient_SkipsEmrLabelEnqueueGracefully()
     {
-        var queueRepo = new Mock<ILabEmrLabelOutboundQueueRepo>();
+        var enqueueService = new Mock<IEmrLabelOutboundEnqueueService>();
         var order = RecordedLabOrderWithDiscipline(
             LaboratoryServiceType.ClinicalPathology,
             orderSource: LabOrderSourceEnum.ExternalPatient,
@@ -412,18 +440,20 @@ public class LabResultVerifyHandlerTest
         _orderRepo.Setup(x => x.LoadEntity(It.IsAny<ILabOrderKey>())).Returns(MayBe.From(order));
         _resultRepo.Setup(x => x.LoadByOrderId(order.OrderId)).Returns(MayBe.From(doc));
 
-        var sut = CreateSutWithEmrQueue(queueRepo);
+        var sut = CreateSutWithEmrQueue(enqueueService);
         await sut.Handle(new LabResultVerifyCmd(order.OrderId, "PATH1", new DateTime(2026, 5, 18, 16, 0, 0)), CancellationToken.None);
 
         _orderRepo.Verify(x => x.SaveChanges(It.Is<LabOrderModel>(o => o.LabOrderStatus == LabOrderStatusEnum.Verified)), Times.Once);
         _resultRepo.Verify(x => x.SaveChanges(It.Is<LabResultDocumentModel>(r => r.ResultStatus == LabResultStatusEnum.Verified)), Times.Once);
-        queueRepo.Verify(x => x.SaveChanges(It.IsAny<LabEmrLabelOutboundQueueModel>()), Times.Never);
+        enqueueService.Verify(x => x.EnqueueOrUpdate(
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<DateTime>()), Times.Never);
     }
 
     [Fact]
     public async Task Handle_WhenBillingTindakanIdIsEmpty_SkipsEmrLabelEnqueueGracefully()
     {
-        var queueRepo = new Mock<ILabEmrLabelOutboundQueueRepo>();
+        var enqueueService = new Mock<IEmrLabelOutboundEnqueueService>();
         var order = RecordedLabOrderWithDiscipline(
             LaboratoryServiceType.ClinicalPathology,
             orderSource: LabOrderSourceEnum.Emr,
@@ -433,11 +463,13 @@ public class LabResultVerifyHandlerTest
         _orderRepo.Setup(x => x.LoadEntity(It.IsAny<ILabOrderKey>())).Returns(MayBe.From(order));
         _resultRepo.Setup(x => x.LoadByOrderId(order.OrderId)).Returns(MayBe.From(doc));
 
-        var sut = CreateSutWithEmrQueue(queueRepo);
+        var sut = CreateSutWithEmrQueue(enqueueService);
         await sut.Handle(new LabResultVerifyCmd(order.OrderId, "PATH1", new DateTime(2026, 5, 18, 16, 0, 0)), CancellationToken.None);
 
         _orderRepo.Verify(x => x.SaveChanges(It.Is<LabOrderModel>(o => o.LabOrderStatus == LabOrderStatusEnum.Verified)), Times.Once);
         _resultRepo.Verify(x => x.SaveChanges(It.Is<LabResultDocumentModel>(r => r.ResultStatus == LabResultStatusEnum.Verified)), Times.Once);
-        queueRepo.Verify(x => x.SaveChanges(It.IsAny<LabEmrLabelOutboundQueueModel>()), Times.Never);
+        enqueueService.Verify(x => x.EnqueueOrUpdate(
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<DateTime>()), Times.Never);
     }
 }

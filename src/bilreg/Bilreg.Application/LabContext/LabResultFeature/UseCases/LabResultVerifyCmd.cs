@@ -1,8 +1,10 @@
 using Ardalis.GuardClauses;
 using Bilreg.Application.LabContext.LabOrderFeature;
 using Bilreg.Application.Shared;
+using Bilreg.Application.Shared.EmrLabelFeature;
 using Bilreg.Domain.LabContext.LabOrderFeature;
 using Bilreg.Domain.LabContext.LabResultFeature;
+using Bilreg.Domain.Shared.EmrLabelFeature;
 using MediatR;
 using Nuna.Lib.PatternHelper;
 using Nuna.Lib.TransactionHelper;
@@ -19,25 +21,26 @@ public record LabResultVerifyCmd(
 
 public class LabResultVerifyHandler : IRequestHandler<LabResultVerifyCmd>
 {
+    public const string EmrLabelSourceContext = "Lab.HasilLab";
     private static readonly DateTime EmptyDateSentinel = new(3000, 1, 1);
 
     private readonly ILabOrderRepo _labOrderRepo;
     private readonly ILabResultDocumentRepo _labResultDocumentRepo;
     private readonly ICurrentUserContext _currentUser;
-    private readonly ILabEmrLabelOutboundQueueRepo? _emrLabelQueueRepo;
+    private readonly IEmrLabelOutboundEnqueueService? _emrLabelEnqueueService;
     private readonly ILabEmrLabelPayloadBuilder? _emrLabelPayloadBuilder;
 
     public LabResultVerifyHandler(
         ILabOrderRepo labOrderRepo,
         ILabResultDocumentRepo labResultDocumentRepo,
         ICurrentUserContext currentUser,
-        ILabEmrLabelOutboundQueueRepo? emrLabelQueueRepo,
+        IEmrLabelOutboundEnqueueService? emrLabelEnqueueService,
         ILabEmrLabelPayloadBuilder? emrLabelPayloadBuilder)
     {
         _labOrderRepo = labOrderRepo;
         _labResultDocumentRepo = labResultDocumentRepo;
         _currentUser = currentUser;
-        _emrLabelQueueRepo = emrLabelQueueRepo;
+        _emrLabelEnqueueService = emrLabelEnqueueService;
         _emrLabelPayloadBuilder = emrLabelPayloadBuilder;
     }
 
@@ -94,7 +97,7 @@ public class LabResultVerifyHandler : IRequestHandler<LabResultVerifyCmd>
 
     private void EnqueueEmrLabelIfEligible(LabOrderModel order, LabResultDocumentModel result)
     {
-        if (_emrLabelQueueRepo is null || _emrLabelPayloadBuilder is null)
+        if (_emrLabelEnqueueService is null || _emrLabelPayloadBuilder is null)
             return;
 
         if (!IsEligibleForEmrLabel(order, result))
@@ -102,15 +105,14 @@ public class LabResultVerifyHandler : IRequestHandler<LabResultVerifyCmd>
 
         var payload = _emrLabelPayloadBuilder.Build(order, result);
         var payloadJson = _emrLabelPayloadBuilder.Serialize(payload);
-        var queueItem = LabEmrLabelOutboundQueueModel.Create(
-            order.OrderId,
-            result.ResultDocumentId,
-            result.VersionNo,
-            order.BillingTindakanId,
-            payload.Discipline,
-            payloadJson);
-
-        _emrLabelQueueRepo.SaveChanges(queueItem);
+        _emrLabelEnqueueService.EnqueueOrUpdate(
+            regId: payload.RegId,
+            reffId: payload.ReffId,
+            labelTypeId: payload.LabelTypeId,
+            sourceContext: EmrLabelSourceContext,
+            payloadJson: payloadJson,
+            targetEndpoint: EmrLabelOutboundQueueModel.DefaultTargetEndpoint,
+            createdAt: result.VerifiedDate);
     }
 
     private static bool IsEligibleForEmrLabel(LabOrderModel order, LabResultDocumentModel result)

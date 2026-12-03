@@ -356,11 +356,13 @@
     <Build Include="ChargeContext\TarifFeature\BILRG_NilaiTarifKomponen.sql" />
     <None Include="LabContext\LabOrderFeature\BILRG_LabOrder.sql" />
     <None Include="LabContext\LabOrderFeature\BILRG_LabOrderItem.sql" />
+    <None Include="LabContext\LabOrderFeature\BILRG_LabOrderItem_EmrLabelId_Alter.sql" />
     <None Include="LabContext\LabOrderFeature\BILRG_LabOrder_M8_Alter.sql" />
     <None Include="LabContext\LabOrderFeature\BILRG_LabOrder_M9_Alter.sql" />
     <Content Include="LabContext\LabOwareFeature\BILRG_LabOwareOutboundQueue.sql" />
     <Content Include="LabContext\LabResultFeature\BILRG_LabEmrLabelOutboundQueue.sql" />
     <Content Include="LabContext\LabResultFeature\BILRG_LabResultDocument.sql" />
+    <Content Include="LabContext\LabResultFeature\BILRG_LabResultDocument_EmrLabelId_Alter.sql" />
     <Content Include="LabContext\LabResultFeature\BILRG_LabResultDocument_M10_Alter.sql" />
     <Content Include="LabContext\LabResultFeature\BILRG_LabResultDocument_M12_Alter.sql" />
     <Content Include="LabContext\LabResultFeature\BILRG_LabResultItem.sql" />

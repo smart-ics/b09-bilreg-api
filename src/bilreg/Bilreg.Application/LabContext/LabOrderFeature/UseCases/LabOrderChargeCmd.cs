@@ -2,8 +2,10 @@ using Ardalis.GuardClauses;
 using Bilreg.Application.LabContext.LabOrderFeature.Integration;
 using Bilreg.Application.LabContext.LabOwareFeature;
 using Bilreg.Application.LabContext.LabOwareFeature.Integration;
+using Bilreg.Application.Shared.EmrLabelFeature;
 using Bilreg.Domain.LabContext.LabOrderFeature;
 using Bilreg.Domain.LabContext.LabOwareFeature;
+using Bilreg.Domain.Shared.EmrLabelFeature;
 using MediatR;
 using Nuna.Lib.DataTypeExtension;
 using Nuna.Lib.TransactionHelper;
@@ -27,6 +29,8 @@ public class LabOrderChargeHandler : IRequestHandler<LabOrderChargeCmd, LabOrder
     private readonly ILabOwareOutboundQueueRepo _queueRepo;
     private readonly ILabOwareIntegration? _owareIntegration;
     private readonly ILabOrderBomProcessor? _labOrderBomProcessor;
+    private readonly IEmrLabelOutboundEnqueueService? _emrLabelEnqueueService;
+    private readonly ILabOrderEmrLabelPayloadBuilder? _emrLabelPayloadBuilder;
 
     public LabOrderChargeHandler(
         ILabOrderRepo labOrderRepo,
@@ -34,7 +38,9 @@ public class LabOrderChargeHandler : IRequestHandler<LabOrderChargeCmd, LabOrder
         ITglJamProvider tglJamProvider,
         ILabOwareOutboundQueueRepo queueRepo,
         ILabOwareIntegration? owareIntegration = null,
-        ILabOrderBomProcessor? labOrderBomProcessor = null)
+        ILabOrderBomProcessor? labOrderBomProcessor = null,
+        IEmrLabelOutboundEnqueueService? emrLabelEnqueueService = null,
+        ILabOrderEmrLabelPayloadBuilder? emrLabelPayloadBuilder = null)
     {
         _labOrderRepo = labOrderRepo;
         _labBillingIntegration = labBillingIntegration;
@@ -42,6 +48,8 @@ public class LabOrderChargeHandler : IRequestHandler<LabOrderChargeCmd, LabOrder
         _queueRepo = queueRepo;
         _owareIntegration = owareIntegration;
         _labOrderBomProcessor = labOrderBomProcessor;
+        _emrLabelEnqueueService = emrLabelEnqueueService;
+        _emrLabelPayloadBuilder = emrLabelPayloadBuilder;
     }
 
     public async Task<LabOrderChargeResponse> Handle(LabOrderChargeCmd request, CancellationToken cancellationToken)
@@ -56,6 +64,7 @@ public class LabOrderChargeHandler : IRequestHandler<LabOrderChargeCmd, LabOrder
         order.Charge(request.UserId);
 
         const string layananLabId = "4LB01";
+        const string layananLabName = "Laboratorium";
         var success = false;
         string? bomError = null;
         var isOwareActive = _owareIntegration == null || _owareIntegration.IsActive;
@@ -98,6 +107,39 @@ public class LabOrderChargeHandler : IRequestHandler<LabOrderChargeCmd, LabOrder
                     var queue = LabOwareOutboundQueueModel.CreatePending(order.OrderId, payloadJson, occurredAt);
                     order.MarkOwarePending(request.UserId, occurredAt);
                     _queueRepo.SaveChanges(queue);
+                }
+
+                if (success
+                    && _emrLabelEnqueueService != null
+                    && _emrLabelPayloadBuilder != null
+                    && order.OrderSource != LabOrderSourceEnum.ExternalPatient)
+                {
+                    var effectiveRegId = !string.IsNullOrWhiteSpace(order.ExecutionRegId)
+                        ? order.ExecutionRegId
+                        : order.Patient?.RegId ?? string.Empty;
+
+                    if (!string.IsNullOrWhiteSpace(effectiveRegId))
+                    {
+                        foreach (var item in order.Items)
+                        {
+                            var reffId = _emrLabelPayloadBuilder.BuildReffId(order.OrderId, item.ItemNo);
+                            var labelPayloadJson = _emrLabelPayloadBuilder.BuildJson(
+                                order,
+                                item,
+                                layananLabId,
+                                layananLabName,
+                                request.UserId,
+                                occurredAt);
+                            _emrLabelEnqueueService.EnqueueOrUpdate(
+                                effectiveRegId,
+                                reffId,
+                                EmrLabelTypeEnum.MedicalProcedure.ToCode(),
+                                LabOrderChargeEmrLabelDeliveredHandler.SOURCE_CONTEXT,
+                                labelPayloadJson,
+                                EmrLabelOutboundQueueModel.DefaultTargetEndpoint,
+                                occurredAt);
+                        }
+                    }
                 }
 
                 _labOrderRepo.SaveChanges(order);

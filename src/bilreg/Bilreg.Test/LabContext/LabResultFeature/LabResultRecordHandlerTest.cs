@@ -1,9 +1,12 @@
+using System.Text.Json;
 using Bilreg.Application.LabContext.LabOrderFeature;
 using Bilreg.Application.LabContext.LabResultFeature;
 using Bilreg.Application.LabContext.LabResultFeature.UseCases;
+using Bilreg.Application.Shared.EmrLabelFeature;
 using Bilreg.Domain.LabContext.LabOrderFeature;
 using Bilreg.Test.LabContext.LabOrderFeature;
 using Bilreg.Domain.LabContext.LabResultFeature;
+using Bilreg.Domain.Shared.EmrLabelFeature;
 using Bilreg.Domain.Shared.Helpers.CommonValueObjects;
 using Bilreg.Infrastructure.LabContext.LabResultFeature;
 using FluentAssertions;
@@ -175,7 +178,7 @@ public class LabResultRecordHandlerTest
     }
 
     private LabResultRecordHandler CreateHandlerWithOutbox(
-        Mock<ILabEmrLabelOutboundQueueRepo> queueRepo,
+        Mock<IEmrLabelOutboundEnqueueService> enqueueService,
         out ILabEmrLabelPayloadBuilder payloadBuilder)
     {
         payloadBuilder = new LabEmrLabelPayloadBuilder();
@@ -184,15 +187,27 @@ public class LabResultRecordHandlerTest
             _resultRepo.Object,
             new LabResultScaffoldService(),
             TestTglJamProvider.Instance,
-            queueRepo.Object,
+            enqueueService.Object,
             payloadBuilder);
     }
 
     [Fact]
     public async Task Handle_ClinicalPathologyInternalEmrOrder_EnqueuesEmrLabelWithIsVerifiedFalse()
     {
-        var queueRepo = new Mock<ILabEmrLabelOutboundQueueRepo>();
-        var handler = CreateHandlerWithOutbox(queueRepo, out _);
+        var enqueueService = new Mock<IEmrLabelOutboundEnqueueService>();
+        string? capturedPayloadJson = null;
+        enqueueService.Setup(x => x.EnqueueOrUpdate(
+                It.IsAny<string>(),
+                It.IsAny<string>(),
+                It.IsAny<string>(),
+                It.IsAny<string>(),
+                It.IsAny<string>(),
+                It.IsAny<string?>(),
+                It.IsAny<DateTime>()))
+            .Callback<string, string, string, string, string, string?, DateTime>((_, _, _, _, json, _, _) => capturedPayloadJson = json)
+            .Returns("ELQ-001");
+
+        var handler = CreateHandlerWithOutbox(enqueueService, out _);
 
         var order = ChargedLabOrder();
         _orderRepo.Setup(x => x.LoadEntity(It.IsAny<ILabOrderKey>())).Returns(MayBe.From(order));
@@ -207,11 +222,20 @@ public class LabResultRecordHandlerTest
 
         await handler.Handle(cmd, CancellationToken.None);
 
-        queueRepo.Verify(x => x.SaveChanges(It.Is<LabEmrLabelOutboundQueueModel>(q =>
-            q.OrderId == order.OrderId
-            && q.BillingTindakanId == "TDK1"
-            && q.Discipline == "PK"
-            && q.PayloadJson.Contains("\"IsVerified\":false", StringComparison.OrdinalIgnoreCase))), Times.Once);
+        enqueueService.Verify(x => x.EnqueueOrUpdate(
+            order.Patient.RegId,
+            "TDK1",
+            EmrLabelTypeEnum.LabResult.ToCode(),
+            LabResultRecordHandler.EmrLabelSourceContext,
+            It.IsAny<string>(),
+            EmrLabelOutboundQueueModel.DefaultTargetEndpoint,
+            It.IsAny<DateTime>()), Times.Once);
+
+        capturedPayloadJson.Should().NotBeNullOrWhiteSpace();
+        using var doc = JsonDocument.Parse(capturedPayloadJson!);
+        doc.RootElement.GetProperty("labelTypeId").GetString().Should().Be("06");
+        doc.RootElement.GetProperty("content").GetProperty("contentType").GetString().Should().Be("json");
+        doc.RootElement.GetProperty("content").GetProperty("value").GetProperty("isVerified").GetBoolean().Should().BeFalse();
     }
 
     [Theory]
@@ -219,8 +243,8 @@ public class LabResultRecordHandlerTest
     [InlineData(LaboratoryServiceType.Microbiology)]
     public async Task Handle_NonPkDiscipline_DoesNotEnqueueEmrLabelOnRecord(LaboratoryServiceType serviceType)
     {
-        var queueRepo = new Mock<ILabEmrLabelOutboundQueueRepo>();
-        var handler = CreateHandlerWithOutbox(queueRepo, out _);
+        var enqueueService = new Mock<IEmrLabelOutboundEnqueueService>();
+        var handler = CreateHandlerWithOutbox(enqueueService, out _);
 
         var orderItem = LabOrderItemModel.Create(
             "LTD0001",
@@ -255,14 +279,16 @@ public class LabResultRecordHandlerTest
 
         await handler.Handle(cmd, CancellationToken.None);
 
-        queueRepo.Verify(x => x.SaveChanges(It.IsAny<LabEmrLabelOutboundQueueModel>()), Times.Never);
+        enqueueService.Verify(x => x.EnqueueOrUpdate(
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<DateTime>()), Times.Never);
     }
 
     [Fact]
     public async Task Handle_ExternalLisSource_DoesNotEnqueueEmrLabelOnRecord()
     {
-        var queueRepo = new Mock<ILabEmrLabelOutboundQueueRepo>();
-        var handler = CreateHandlerWithOutbox(queueRepo, out _);
+        var enqueueService = new Mock<IEmrLabelOutboundEnqueueService>();
+        var handler = CreateHandlerWithOutbox(enqueueService, out _);
 
         var order = ChargedLabOrder();
         _orderRepo.Setup(x => x.LoadEntity(It.IsAny<ILabOrderKey>())).Returns(MayBe.From(order));
@@ -277,14 +303,16 @@ public class LabResultRecordHandlerTest
 
         await handler.Handle(cmd, CancellationToken.None);
 
-        queueRepo.Verify(x => x.SaveChanges(It.IsAny<LabEmrLabelOutboundQueueModel>()), Times.Never);
+        enqueueService.Verify(x => x.EnqueueOrUpdate(
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<DateTime>()), Times.Never);
     }
 
     [Fact]
     public async Task Handle_ExternalPatientOrder_DoesNotEnqueueEmrLabelOnRecord()
     {
-        var queueRepo = new Mock<ILabEmrLabelOutboundQueueRepo>();
-        var handler = CreateHandlerWithOutbox(queueRepo, out _);
+        var enqueueService = new Mock<IEmrLabelOutboundEnqueueService>();
+        var handler = CreateHandlerWithOutbox(enqueueService, out _);
 
         var order = LabOrderModel.CreateExternal(
             null,
@@ -308,14 +336,16 @@ public class LabResultRecordHandlerTest
 
         await handler.Handle(cmd, CancellationToken.None);
 
-        queueRepo.Verify(x => x.SaveChanges(It.IsAny<LabEmrLabelOutboundQueueModel>()), Times.Never);
+        enqueueService.Verify(x => x.EnqueueOrUpdate(
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<DateTime>()), Times.Never);
     }
 
     [Fact]
     public async Task Handle_EmptyBillingTindakanId_DoesNotEnqueueEmrLabelOnRecord()
     {
-        var queueRepo = new Mock<ILabEmrLabelOutboundQueueRepo>();
-        var handler = CreateHandlerWithOutbox(queueRepo, out _);
+        var enqueueService = new Mock<IEmrLabelOutboundEnqueueService>();
+        var handler = CreateHandlerWithOutbox(enqueueService, out _);
 
         var order = LabOrderTestSupport.CreateEmrOrder(
             "LAB00000012",
@@ -336,6 +366,8 @@ public class LabResultRecordHandlerTest
 
         await handler.Handle(cmd, CancellationToken.None);
 
-        queueRepo.Verify(x => x.SaveChanges(It.IsAny<LabEmrLabelOutboundQueueModel>()), Times.Never);
+        enqueueService.Verify(x => x.EnqueueOrUpdate(
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<DateTime>()), Times.Never);
     }
 }
