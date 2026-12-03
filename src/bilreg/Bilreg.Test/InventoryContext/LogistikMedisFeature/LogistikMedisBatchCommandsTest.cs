@@ -300,6 +300,37 @@ public class LogistikMedisBatchCommandsTest
     }
 
     [Fact]
+    public async Task DispatchBatch_PharmacyWithNamedBatchAndNoEdStock_SucceedsAndNormalizesExpiredDate()
+    {
+        SetupBrg("BRG01", "Gelang Pasien", true, "BHP");
+        _bffDalMock
+            .Setup(x => x.ListStokBatch("GD01"))
+            .Returns([new LogistikMedisStokBatchRowDto("BRG01", "Gelang Pasien", "PCS", "Pieces", "BHP", "BATCH-NOED", "3000-01-01", 100m, 10m)]);
+
+        MutasiBrgModel? savedMutasi = null;
+        _mutasiBrgRepoMock
+            .Setup(x => x.SaveChanges(It.IsAny<MutasiBrgModel>(), It.IsAny<IDbConnection>(), It.IsAny<IDbTransaction>()))
+            .Callback<MutasiBrgModel, IDbConnection, IDbTransaction>((m, _, _) => savedMutasi = m);
+
+        var sut = CreateDispatchBatchHandler();
+        var cmd = new LogistikMedisMutasiKeluarDispatchBatchCommand(
+            "GD01",
+            "LY01",
+            "USER01",
+            "Note",
+            "",
+            [new LogistikMedisMutasiKeluarDispatchItemRequest("BRG01", "BATCH-NOED", "", 5m, "PCS")]);
+
+        var response = await sut.Handle(cmd, CancellationToken.None);
+
+        response.MutasiBrgId.Should().NotBeNullOrWhiteSpace();
+        savedMutasi.Should().NotBeNull();
+        savedMutasi!.ListItem.Should().ContainSingle();
+        savedMutasi.ListItem[0].BatchNo.Should().Be("BATCH-NOED");
+        savedMutasi.ListItem[0].ExpiredDate.Should().Be(string.Empty);
+    }
+
+    [Fact]
     public async Task DispatchBatch_AutoFefoSplitsAcrossMultipleBatches_CreatesMultipleItemsInSingleMutasi()
     {
         SetupBrg("BRG01", "Paracetamol", true, "OBT");

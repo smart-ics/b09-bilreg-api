@@ -645,6 +645,76 @@ public class MutasiBrgModelTest
         act.Should().Throw<InvalidOperationException>();
     }
 
+    [Fact]
+    public void ClearItems_WhenDraft_ShouldRemoveAllItems()
+    {
+        // Arrange
+        var sut = CreateSut();
+        sut.AddItem(CreateSampleItem(noUrut: 0, brg: _amoxicillin));
+        sut.AddItem(CreateSampleItem(noUrut: 0, brg: _paracetamol));
+
+        // Act
+        sut.ClearItems();
+
+        // Assert
+        sut.ListItem.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void ClearItems_WhenNotDraft_ShouldThrowInvalidOperationException()
+    {
+        // Arrange
+        var sut = CreateSut();
+        sut.AddItem(CreateSampleItem());
+        sut.Dispatch("USR01");
+
+        // Act
+        var act = () => sut.ClearItems();
+
+        // Assert
+        act.Should().Throw<InvalidOperationException>()
+            .WithMessage("*hanya diizinkan pada status Draft*");
+    }
+
+    [Fact]
+    public void ReplaceItems_WhenDraft_ShouldReplaceItemsWithSequentialNoUrut()
+    {
+        // Arrange
+        var sut = CreateSut();
+        sut.AddItem(CreateSampleItem(noUrut: 0, brg: _amoxicillin, qty: 5m));
+        var newItems = new[]
+        {
+            CreateSampleItem(noUrut: 0, brg: _paracetamol, qty: 12m),
+            CreateSampleItem(noUrut: 0, brg: new BrgReff("BRG003", "Vitamin C"), qty: 8m)
+        };
+
+        // Act
+        sut.ReplaceItems(newItems);
+
+        // Assert
+        sut.ListItem.Should().HaveCount(2);
+        sut.ListItem[0].Brg.BrgId.Should().Be("BRG002");
+        sut.ListItem[0].NoUrut.Should().Be(1);
+        sut.ListItem[1].Brg.BrgId.Should().Be("BRG003");
+        sut.ListItem[1].NoUrut.Should().Be(2);
+    }
+
+    [Fact]
+    public void ReplaceItems_WhenNotDraft_ShouldThrowInvalidOperationException()
+    {
+        // Arrange
+        var sut = CreateSut();
+        sut.AddItem(CreateSampleItem());
+        sut.Dispatch("USR01");
+
+        // Act
+        var act = () => sut.ReplaceItems([CreateSampleItem(noUrut: 0, brg: _paracetamol)]);
+
+        // Assert
+        act.Should().Throw<InvalidOperationException>()
+            .WithMessage("*hanya diizinkan pada status Draft*");
+    }
+
     #endregion
 
     #region POST-DISPATCH TRANSITION TESTS

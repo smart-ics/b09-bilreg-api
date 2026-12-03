@@ -42,7 +42,7 @@ public class StokLokasiDal : IStokLokasiDal, Bilreg.Application.InventoryContext
         const string sql = """
             SELECT
                 aa.fs_kd_barang,
-                bb.fs_nm_barang,
+                ISNULL(bb.fs_nm_barang, aa.fs_kd_barang) AS fs_nm_barang,
                 aa.fs_kd_satuan,
                 ISNULL(dd.fs_nm_satuan, '') AS fs_nm_satuan,
                 ISNULL(cc.fs_kd_grup_rek_dk, '') AS fs_kd_grup_rek_dk,
@@ -51,13 +51,12 @@ public class StokLokasiDal : IStokLokasiDal, Bilreg.Application.InventoryContext
                 aa.fn_hpp,
                 aa.fn_qty
             FROM tb_stok aa
-            INNER JOIN tb_barang bb ON aa.fs_kd_barang = bb.fs_kd_barang
+            LEFT JOIN tb_barang bb ON aa.fs_kd_barang = bb.fs_kd_barang
             LEFT JOIN tb_satuan dd ON aa.fs_kd_satuan = dd.fs_kd_satuan
             LEFT JOIN tb_grup_rek cc ON bb.fs_kd_grup_rek = cc.fs_kd_grup_rek
             WHERE aa.fs_kd_layanan = @fs_kd_layanan
               AND aa.fn_qty > 0
-              AND bb.fb_aktif = 1
-            ORDER BY bb.fs_nm_barang ASC, aa.fd_tgl_ed ASC, aa.fs_kd_trs ASC
+            ORDER BY ISNULL(bb.fs_nm_barang, aa.fs_kd_barang) ASC, aa.fd_tgl_ed ASC, aa.fs_kd_trs ASC
             """;
 
         var dp = new DynamicParameters();
@@ -94,6 +93,73 @@ public class StokLokasiDal : IStokLokasiDal, Bilreg.Application.InventoryContext
         }
 
         return result;
+    }
+
+    decimal Bilreg.Application.InventoryContext.MutasiFeature.IStokLokasiDal.GetBatchAvailableQty(
+        string brgId, string layananId, string batchNo)
+    {
+        const string sql = """
+            SELECT ISNULL(SUM(fn_qty), 0)
+            FROM tb_stok
+            WHERE fs_kd_barang = @BrgId
+              AND fs_kd_layanan = @LayananId
+              AND fn_qty > 0
+              AND LTRIM(RTRIM(fs_no_batch)) = @BatchNo
+            """;
+        var dp = new DynamicParameters();
+        dp.AddParam("@BrgId", brgId, SqlDbType.VarChar);
+        dp.AddParam("@LayananId", layananId, SqlDbType.VarChar);
+        dp.AddParam("@BatchNo", batchNo?.Trim() ?? string.Empty, SqlDbType.VarChar);
+        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
+        return conn.ExecuteScalar<decimal>(sql, dp);
+    }
+
+    decimal? Bilreg.Application.InventoryContext.MutasiFeature.IStokLokasiDal.GetBatchLotAvailableQty(
+        string brgId, string layananId, string batchNo, string expiredDate)
+    {
+        var trimmedBatchNo = batchNo?.Trim() ?? string.Empty;
+        var trimmedExpiredDate = expiredDate?.Trim() ?? string.Empty;
+        var isNoEd = string.IsNullOrWhiteSpace(trimmedExpiredDate)
+                  || string.Equals(trimmedExpiredDate, "3000-01-01", StringComparison.Ordinal);
+
+        DateTime parsedDate = default;
+        if (!isNoEd && !DateTime.TryParse(trimmedExpiredDate, out parsedDate))
+            return 0m;
+
+        var dp = new DynamicParameters();
+        dp.AddParam("@BrgId", brgId, SqlDbType.VarChar);
+        dp.AddParam("@LayananId", layananId, SqlDbType.VarChar);
+        dp.AddParam("@BatchNo", trimmedBatchNo, SqlDbType.VarChar);
+
+        string sql;
+        if (isNoEd)
+        {
+            sql = """
+                SELECT ISNULL(SUM(fn_qty), 0)
+                FROM tb_stok
+                WHERE fs_kd_barang = @BrgId
+                  AND fs_kd_layanan = @LayananId
+                  AND fn_qty > 0
+                  AND LTRIM(RTRIM(fs_no_batch)) = @BatchNo
+                  AND (fd_tgl_ed = '3000-01-01' OR LTRIM(RTRIM(ISNULL(fd_tgl_ed, ''))) = '')
+                """;
+        }
+        else
+        {
+            dp.AddParam("@NormalizedDate", parsedDate.ToString("yyyy-MM-dd"), SqlDbType.VarChar);
+            sql = """
+                SELECT ISNULL(SUM(fn_qty), 0)
+                FROM tb_stok
+                WHERE fs_kd_barang = @BrgId
+                  AND fs_kd_layanan = @LayananId
+                  AND fn_qty > 0
+                  AND LTRIM(RTRIM(fs_no_batch)) = @BatchNo
+                  AND fd_tgl_ed = @NormalizedDate
+                """;
+        }
+
+        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
+        return conn.ExecuteScalar<decimal>(sql, dp);
     }
 
     private const string SelectFrom = """

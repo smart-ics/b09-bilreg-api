@@ -113,7 +113,7 @@ public class MutasiBrgMovementServiceTest
                 new SatuanType("TAB", "Tablet"));
             mutasi.AddItem(item);
 
-            _sut.DeductStock(mutasi, conn, trans);
+            _sut.DeductStockAutoFefo(mutasi, conn, trans);
 
             var stock1 = conn.QuerySingle<decimal>(
                 "SELECT fn_qty FROM tb_stok WHERE fs_kd_trs = @Id", new { Id = trs1 }, trans);
@@ -263,6 +263,192 @@ public class MutasiBrgMovementServiceTest
     }
 
     [Fact]
+    public void DeductStock_NonBatchWithMultipleExpiredDates_ShouldPrioritizeChosenExpiredDate()
+    {
+        using var conn = CreateConnection();
+        using var trans = conn.BeginTransaction();
+        try
+        {
+            var brgId = "TST_" + Guid.NewGuid().ToString("N")[..8];
+            var layananAsal = "TS01";
+            var layananTujuan = "TS02";
+
+            var trsEarlier = NextTestStokId();
+            var trsChosen = NextTestStokId();
+            var trsNoEd = NextTestStokId();
+            InsertStok(conn, trans, trsEarlier, brgId, layananAsal, "", "2029-04-01", 50m, 100m);
+            InsertStok(conn, trans, trsChosen, brgId, layananAsal, "", "2029-05-01", 30m, 110m);
+            InsertStok(conn, trans, trsNoEd, brgId, layananAsal, "", "3000-01-01", 5m, 120m);
+
+            var mutasiId = NunaId.NewLegacy("MT", 'A');
+            var mutasi = MutasiBrgModel.Create(
+                mutasiId,
+                DateTime.Now,
+                new LayananReff(layananAsal, "Asal"),
+                new LayananReff(layananTujuan, "Tujuan"),
+                userId: "user1");
+
+            var item = MutasiBrgItemModel.Create(
+                1,
+                new BrgReff(brgId, "Barang Test"),
+                string.Empty,
+                "2029-05-01",
+                10m,
+                new SatuanType("TAB", "Tablet"));
+            mutasi.AddItem(item);
+
+            _sut.DeductStock(mutasi, conn, trans);
+
+            conn.QuerySingle<decimal>("SELECT fn_qty FROM tb_stok WHERE fs_kd_trs = @Id", new { Id = trsEarlier }, trans)
+                .Should().Be(50m);
+            conn.QuerySingle<decimal>("SELECT fn_qty FROM tb_stok WHERE fs_kd_trs = @Id", new { Id = trsChosen }, trans)
+                .Should().Be(20m);
+            conn.QuerySingle<decimal>("SELECT fn_qty FROM tb_stok WHERE fs_kd_trs = @Id", new { Id = trsNoEd }, trans)
+                .Should().Be(5m);
+
+            var outEd = conn.QuerySingle<string>(
+                "SELECT fd_tgl_ed FROM tb_buku WHERE fs_kd_mutasi = @MutasiId AND fs_kd_jenis_mutasi = 'MT_OUT'",
+                new { MutasiId = mutasiId }, trans);
+            outEd.Trim().Should().Be("2029-05-01");
+        }
+        finally
+        {
+            trans.Rollback();
+        }
+    }
+
+    [Fact]
+    public void DeductStock_NonBatchWithSpecificExpiredDateInsufficient_ShouldThrowWithoutFallbackToOtherLots()
+    {
+        using var conn = CreateConnection();
+        using var trans = conn.BeginTransaction();
+        try
+        {
+            var brgId = "TST_" + Guid.NewGuid().ToString("N")[..8];
+            var layananAsal = "TS01";
+            var layananTujuan = "TS02";
+
+            var trsNonBatchTarget = NextTestStokId();
+            var trsBatchSameEd = NextTestStokId();
+            var trsNonBatchEarlier = NextTestStokId();
+            var trsNonBatchNoEd = NextTestStokId();
+            InsertStok(conn, trans, trsNonBatchTarget, brgId, layananAsal, "", "2029-05-01", 10m, 100m);
+            InsertStok(conn, trans, trsBatchSameEd, brgId, layananAsal, "B01", "2029-05-01", 5m, 105m);
+            InsertStok(conn, trans, trsNonBatchEarlier, brgId, layananAsal, "", "2029-04-01", 20m, 110m);
+            InsertStok(conn, trans, trsNonBatchNoEd, brgId, layananAsal, "", "3000-01-01", 5m, 120m);
+
+            var mutasiId = NunaId.NewLegacy("MT", 'A');
+            var mutasi = MutasiBrgModel.Create(
+                mutasiId,
+                DateTime.Now,
+                new LayananReff(layananAsal, "Asal"),
+                new LayananReff(layananTujuan, "Tujuan"),
+                userId: "user1");
+
+            var item = MutasiBrgItemModel.Create(
+                1,
+                new BrgReff(brgId, "Barang Test"),
+                string.Empty,
+                "2029-05-01",
+                18m,
+                new SatuanType("TAB", "Tablet"));
+            mutasi.AddItem(item);
+
+            var act = () => _sut.DeductStock(mutasi, conn, trans);
+
+            act.Should().Throw<InvalidOperationException>()
+                .WithMessage($"*Stok tidak mencukupi*{brgId}*(Non-Batch)*(ED: '2029-05-01')*{layananAsal}*Tersedia: 10*, Dibutuhkan: 18*");
+
+            conn.QuerySingle<decimal>("SELECT fn_qty FROM tb_stok WHERE fs_kd_trs = @Id", new { Id = trsNonBatchTarget }, trans)
+                .Should().Be(10m);
+            conn.QuerySingle<decimal>("SELECT fn_qty FROM tb_stok WHERE fs_kd_trs = @Id", new { Id = trsBatchSameEd }, trans)
+                .Should().Be(5m);
+            conn.QuerySingle<decimal>("SELECT fn_qty FROM tb_stok WHERE fs_kd_trs = @Id", new { Id = trsNonBatchEarlier }, trans)
+                .Should().Be(20m);
+            conn.QuerySingle<decimal>("SELECT fn_qty FROM tb_stok WHERE fs_kd_trs = @Id", new { Id = trsNonBatchNoEd }, trans)
+                .Should().Be(5m);
+        }
+        finally
+        {
+            trans.Rollback();
+        }
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("3000-01-01")]
+    public void DeductStock_NonBatchWithEmptyOrSentinelExpiredDate_ShouldOnlyDeductNoEdLot(string itemExpiredDate)
+    {
+        using var conn = CreateConnection();
+        using var trans = conn.BeginTransaction();
+        try
+        {
+            var brgId = "TST_" + Guid.NewGuid().ToString("N")[..8];
+            var layananAsal = "TS01";
+            var layananTujuan = "TS02";
+
+            var trsNamedBatch = NextTestStokId();
+            var trsNonBatchValidEd = NextTestStokId();
+            var trsNonBatchNoEd = NextTestStokId();
+            InsertStok(conn, trans, trsNamedBatch, brgId, layananAsal, "4461046A", "2029-04-01", 12m, 100m);
+            InsertStok(conn, trans, trsNonBatchValidEd, brgId, layananAsal, "", "2029-04-01", 10m, 110m);
+            InsertStok(conn, trans, trsNonBatchNoEd, brgId, layananAsal, " ", "3000-01-01", 5m, 120m);
+
+            var mutasiId = NunaId.NewLegacy("MT", 'A');
+            var mutasi = MutasiBrgModel.Create(
+                mutasiId,
+                DateTime.Now,
+                new LayananReff(layananAsal, "Asal"),
+                new LayananReff(layananTujuan, "Tujuan"),
+                userId: "user1");
+
+            var item = MutasiBrgItemModel.Create(
+                1,
+                new BrgReff(brgId, "Barang Test"),
+                string.Empty,
+                itemExpiredDate,
+                4m,
+                new SatuanType("TAB", "Tablet"));
+            mutasi.AddItem(item);
+
+            _sut.DeductStock(mutasi, conn, trans);
+
+            conn.QuerySingle<decimal>("SELECT fn_qty FROM tb_stok WHERE fs_kd_trs = @Id", new { Id = trsNamedBatch }, trans)
+                .Should().Be(12m);
+            conn.QuerySingle<decimal>("SELECT fn_qty FROM tb_stok WHERE fs_kd_trs = @Id", new { Id = trsNonBatchValidEd }, trans)
+                .Should().Be(10m);
+            conn.QuerySingle<decimal>("SELECT fn_qty FROM tb_stok WHERE fs_kd_trs = @Id", new { Id = trsNonBatchNoEd }, trans)
+                .Should().Be(1m);
+
+            var outBuku = conn.QuerySingle<(string batch, string ed, decimal qtyOut)>(
+                """
+                SELECT fs_no_batch AS batch, fd_tgl_ed AS ed, fn_stok_out AS qtyOut
+                FROM tb_buku
+                WHERE fs_kd_mutasi = @MutasiId AND fs_kd_jenis_mutasi = 'MT_OUT'
+                """,
+                new { MutasiId = mutasiId }, trans);
+            outBuku.batch.Trim().Should().Be(string.Empty);
+            outBuku.ed.Trim().Should().Be("3000-01-01");
+            outBuku.qtyOut.Should().Be(4m);
+
+            var transitBuku = conn.QuerySingle<(string batch, string ed, decimal qtyIn)>(
+                """
+                SELECT fs_no_batch AS batch, fd_tgl_ed AS ed, fn_stok_in AS qtyIn
+                FROM tb_buku
+                WHERE fs_kd_mutasi = @MutasiId AND fs_kd_jenis_mutasi = 'MT_IN'
+                """,
+                new { MutasiId = mutasiId }, trans);
+            transitBuku.batch.Trim().Should().Be(string.Empty);
+            transitBuku.ed.Trim().Should().Be("3000-01-01");
+            transitBuku.qtyIn.Should().Be(4m);
+        }
+        finally
+        {
+            trans.Rollback();
+        }
+    }
+
+    [Fact]
     public void DeductStock_WithSpecificBatch_ShouldOnlyDeductFromMatchingBatch()
     {
         using var conn = CreateConnection();
@@ -342,10 +528,52 @@ public class MutasiBrgMovementServiceTest
                 new SatuanType("TAB", "Tablet"));
             mutasi.AddItem(item);
 
+            var act = () => _sut.DeductStockAutoFefo(mutasi, conn, trans);
+
+            act.Should().Throw<InvalidOperationException>()
+                .WithMessage($"*Stok tidak mencukupi*{brgId}*(Non-Batch)*{layananAsal}*Tersedia: 5*, Dibutuhkan: 10*");
+        }
+        finally
+        {
+            trans.Rollback();
+        }
+    }
+
+    [Fact]
+    public void DeductStock_InsufficientStockWithSpecificBatch_ShouldIncludeBatchContextInException()
+    {
+        using var conn = CreateConnection();
+        using var trans = conn.BeginTransaction();
+        try
+        {
+            var brgId = "TST_" + Guid.NewGuid().ToString("N")[..8];
+            var layananAsal = "TS01";
+            var layananTujuan = "TS02";
+
+            InsertStok(conn, trans, NextTestStokId(), brgId, layananAsal, "BATCH-A", "2025-01-01", 10m);
+            InsertStok(conn, trans, NextTestStokId(), brgId, layananAsal, "BATCH-B", "2025-06-01", 3m);
+
+            var mutasiId = NunaId.NewLegacy("MT", 'A');
+            var mutasi = MutasiBrgModel.Create(
+                mutasiId,
+                DateTime.Now,
+                new LayananReff(layananAsal, "Asal"),
+                new LayananReff(layananTujuan, "Tujuan"),
+                userId: "user1");
+
+            var item = MutasiBrgItemModel.Create(
+                1,
+                new BrgReff(brgId, "Barang Test"),
+                "BATCH-B",
+                "2025-06-01",
+                5m,
+                new SatuanType("TAB", "Tablet"));
+            mutasi.AddItem(item);
+
             var act = () => _sut.DeductStock(mutasi, conn, trans);
 
             act.Should().Throw<InvalidOperationException>()
-                .WithMessage("*Stok tidak mencukupi*");
+                .WithMessage($"*Stok tidak mencukupi*{brgId}*(Batch: 'BATCH-B')*{layananAsal}*Tersedia: 3*, Dibutuhkan: 5*");
         }
         finally
         {
@@ -508,9 +736,238 @@ public class MutasiBrgMovementServiceTest
     }
 
     [Fact]
+    public void DeductStock_SplitBatchMixedNamedAndNonBatchNoEd_ShouldDeductEachLotIndependently()
+    {
+        using var conn = CreateConnection();
+        using var trans = conn.BeginTransaction();
+        try
+        {
+            var brgId = "TST_" + Guid.NewGuid().ToString("N")[..8];
+            var layananAsal = "TS01";
+            var layananTujuan = "TS02";
+
+            var trsNamedBatch = NextTestStokId();
+            var trsNonBatchNoEd = NextTestStokId();
+            InsertStok(conn, trans, trsNamedBatch, brgId, layananAsal, "4461046A", "2029-04-01", 10m, 100m);
+            InsertStok(conn, trans, trsNonBatchNoEd, brgId, layananAsal, "", "3000-01-01", 6m, 120m);
+
+            var mutasiId = NunaId.NewLegacy("MT", 'A');
+            var mutasi = MutasiBrgModel.Create(
+                mutasiId,
+                DateTime.Now,
+                new LayananReff(layananAsal, "Asal"),
+                new LayananReff(layananTujuan, "Tujuan"),
+                userId: "user1");
+
+            mutasi.AddItem(MutasiBrgItemModel.Create(
+                1,
+                new BrgReff(brgId, "Barang Test"),
+                "4461046A",
+                "2029-04-01",
+                3m,
+                new SatuanType("TAB", "Tablet")));
+            mutasi.AddItem(MutasiBrgItemModel.Create(
+                2,
+                new BrgReff(brgId, "Barang Test"),
+                string.Empty,
+                string.Empty,
+                2m,
+                new SatuanType("TAB", "Tablet")));
+
+            _sut.DeductStock(mutasi, conn, trans);
+
+            conn.QuerySingle<decimal>("SELECT fn_qty FROM tb_stok WHERE fs_kd_trs = @Id", new { Id = trsNamedBatch }, trans)
+                .Should().Be(7m);
+            conn.QuerySingle<decimal>("SELECT fn_qty FROM tb_stok WHERE fs_kd_trs = @Id", new { Id = trsNonBatchNoEd }, trans)
+                .Should().Be(4m);
+
+            var bukuOutRows = conn.Query<(string batch, string ed, decimal qtyOut)>(
+                """
+                SELECT fs_no_batch AS batch, fd_tgl_ed AS ed, fn_stok_out AS qtyOut
+                FROM tb_buku
+                WHERE fs_kd_mutasi = @MutasiId AND fs_kd_jenis_mutasi = 'MT_OUT'
+                ORDER BY fs_no_batch
+                """,
+                new { MutasiId = mutasiId }, trans).ToList();
+
+            bukuOutRows.Should().HaveCount(2);
+            bukuOutRows[0].batch.Trim().Should().Be(string.Empty);
+            bukuOutRows[0].ed.Trim().Should().Be("3000-01-01");
+            bukuOutRows[0].qtyOut.Should().Be(2m);
+
+            bukuOutRows[1].batch.Trim().Should().Be("4461046A");
+            bukuOutRows[1].ed.Trim().Should().Be("2029-04-01");
+            bukuOutRows[1].qtyOut.Should().Be(3m);
+        }
+        finally
+        {
+            trans.Rollback();
+        }
+    }
+
+    [Fact]
+    public void DeductStock_NonBatchNoEdInsufficient_ShouldThrowWithoutTouchingNamedBatch()
+    {
+        using var conn = CreateConnection();
+        using var trans = conn.BeginTransaction();
+        try
+        {
+            var brgId = "TST_" + Guid.NewGuid().ToString("N")[..8];
+            var layananAsal = "TS01";
+            var layananTujuan = "TS02";
+
+            var trsNamedBatch = NextTestStokId();
+            var trsNonBatchNoEd = NextTestStokId();
+            InsertStok(conn, trans, trsNamedBatch, brgId, layananAsal, "4461046A", "2029-04-01", 10m, 100m);
+            InsertStok(conn, trans, trsNonBatchNoEd, brgId, layananAsal, "", "3000-01-01", 2m, 120m);
+
+            var mutasiId = NunaId.NewLegacy("MT", 'A');
+            var mutasi = MutasiBrgModel.Create(
+                mutasiId,
+                DateTime.Now,
+                new LayananReff(layananAsal, "Asal"),
+                new LayananReff(layananTujuan, "Tujuan"),
+                userId: "user1");
+
+            mutasi.AddItem(MutasiBrgItemModel.Create(
+                1,
+                new BrgReff(brgId, "Barang Test"),
+                string.Empty,
+                string.Empty,
+                5m,
+                new SatuanType("TAB", "Tablet")));
+
+            var act = () => _sut.DeductStock(mutasi, conn, trans);
+
+            act.Should().Throw<InvalidOperationException>()
+                .WithMessage($"*Stok tidak mencukupi*{brgId}*(Non-Batch)*(Tanpa ED)*{layananAsal}*Tersedia: 2*, Dibutuhkan: 5*");
+
+            conn.QuerySingle<decimal>("SELECT fn_qty FROM tb_stok WHERE fs_kd_trs = @Id", new { Id = trsNamedBatch }, trans)
+                .Should().Be(10m);
+            conn.QuerySingle<decimal>("SELECT fn_qty FROM tb_stok WHERE fs_kd_trs = @Id", new { Id = trsNonBatchNoEd }, trans)
+                .Should().Be(2m);
+        }
+        finally
+        {
+            trans.Rollback();
+        }
+    }
+
+    [Fact]
+    public void DeductStock_InvalidExpiredDate_ShouldThrowInvalidOperationException()
+    {
+        using var conn = CreateConnection();
+        using var trans = conn.BeginTransaction();
+        try
+        {
+            var brgId = "TST_" + Guid.NewGuid().ToString("N")[..8];
+            var layananAsal = "TS01";
+            var layananTujuan = "TS02";
+
+            var trsNonBatchNoEd = NextTestStokId();
+            InsertStok(conn, trans, trsNonBatchNoEd, brgId, layananAsal, "", "3000-01-01", 5m, 100m);
+
+            var mutasiId = NunaId.NewLegacy("MT", 'A');
+            var mutasi = MutasiBrgModel.Create(
+                mutasiId,
+                DateTime.Now,
+                new LayananReff(layananAsal, "Asal"),
+                new LayananReff(layananTujuan, "Tujuan"),
+                userId: "user1");
+
+            mutasi.AddItem(MutasiBrgItemModel.Create(
+                1,
+                new BrgReff(brgId, "Barang Test"),
+                string.Empty,
+                "invalid-ed-value",
+                2m,
+                new SatuanType("TAB", "Tablet")));
+
+            var act = () => _sut.DeductStock(mutasi, conn, trans);
+
+            act.Should().Throw<InvalidOperationException>()
+                .WithMessage($"*Tanggal kedaluwarsa 'invalid-ed-value' tidak valid*{brgId}*");
+
+            conn.QuerySingle<decimal>("SELECT fn_qty FROM tb_stok WHERE fs_kd_trs = @Id", new { Id = trsNonBatchNoEd }, trans)
+                .Should().Be(5m);
+        }
+        finally
+        {
+            trans.Rollback();
+        }
+    }
+
+    [Fact]
+    public void RestoreStock_NonBatchNoEdAmongNamedBatches_ShouldRestoreExactNoEdLotSymmetrically()
+    {
+        using var conn = CreateConnection();
+        using var trans = conn.BeginTransaction();
+        try
+        {
+            var brgId = "TST_" + Guid.NewGuid().ToString("N")[..8];
+            var layananAsal = "TS01";
+            var layananTujuan = "TS02";
+            var transitId = InventoryLocationIds.LogisticsTransitLayananId;
+
+            var trsNamedBatch = NextTestStokId();
+            var trsNonBatchNoEd = NextTestStokId();
+            InsertStok(conn, trans, trsNamedBatch, brgId, layananAsal, "4461046A", "2029-04-01", 10m, 100m);
+            InsertStok(conn, trans, trsNonBatchNoEd, brgId, layananAsal, "", "3000-01-01", 5m, 120m);
+
+            var mutasiId = NunaId.NewLegacy("MT", 'A');
+            var mutasi = MutasiBrgModel.Create(
+                mutasiId,
+                DateTime.Now,
+                new LayananReff(layananAsal, "Asal"),
+                new LayananReff(layananTujuan, "Tujuan"),
+                userId: "user1");
+
+            mutasi.AddItem(MutasiBrgItemModel.Create(
+                1,
+                new BrgReff(brgId, "Barang Test"),
+                string.Empty,
+                string.Empty,
+                3m,
+                new SatuanType("TAB", "Tablet")));
+
+            _sut.DeductStock(mutasi, conn, trans);
+            conn.QuerySingle<decimal>("SELECT fn_qty FROM tb_stok WHERE fs_kd_trs = @Id", new { Id = trsNonBatchNoEd }, trans)
+                .Should().Be(2m);
+            conn.QuerySingle<decimal>("SELECT fn_qty FROM tb_stok WHERE fs_kd_trs = @Id", new { Id = trsNamedBatch }, trans)
+                .Should().Be(10m);
+
+            mutasi.Dispatch("issuer1");
+            mutasi.Cancel("canceler1");
+
+            _sut.RestoreStock(mutasi, conn, trans);
+
+            conn.QuerySingle<decimal>("SELECT fn_qty FROM tb_stok WHERE fs_kd_trs = @Id", new { Id = trsNonBatchNoEd }, trans)
+                .Should().Be(5m);
+            conn.QuerySingle<decimal>("SELECT fn_qty FROM tb_stok WHERE fs_kd_trs = @Id", new { Id = trsNamedBatch }, trans)
+                .Should().Be(10m);
+
+            var transitQty = conn.QuerySingle<decimal>(
+                """
+                SELECT fn_qty FROM tb_stok
+                WHERE fs_kd_layanan = @TransitId AND fs_kd_barang = @BrgId
+                  AND LTRIM(RTRIM(ISNULL(fs_no_batch, ''))) = '' AND LTRIM(RTRIM(fd_tgl_ed)) = '3000-01-01'
+                """,
+                new { TransitId = transitId, BrgId = brgId }, trans);
+            transitQty.Should().Be(0m);
+        }
+        finally
+        {
+            trans.Rollback();
+        }
+    }
+
+    [Fact]
     public void GuardClauses_NullParameters_ShouldThrow()
     {
         FluentActions.Invoking(() => _sut.DeductStock(null!, null!, null!))
+            .Should().Throw<ArgumentNullException>();
+
+        FluentActions.Invoking(() => _sut.DeductStockAutoFefo(null!, null!, null!))
             .Should().Throw<ArgumentNullException>();
 
         FluentActions.Invoking(() => _sut.RestoreStock(null!, null!, null!))
