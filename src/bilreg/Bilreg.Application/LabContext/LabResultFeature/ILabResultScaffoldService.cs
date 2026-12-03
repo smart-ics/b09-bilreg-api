@@ -17,7 +17,7 @@ public interface ILabResultScaffoldService
         IReadOnlyList<LabResultScaffoldLine> scaffold);
 }
 
-public record LabResultRecordValueDto(string ComponentId, string Value);
+public record LabResultRecordValueDto(string ComponentId, string Value, int? FlagStatus = null);
 
 public record LabResultRecordItemInputDto(
     string? TestId = null,
@@ -31,4 +31,5 @@ public record LabResultRecordItemInputDto(
     string? NarrativeValue = null,
     string? Unit = null,
     string? ReferenceRangeText = null,
-    string? Value = null);
+    string? Value = null,
+    int? FlagStatus = null);

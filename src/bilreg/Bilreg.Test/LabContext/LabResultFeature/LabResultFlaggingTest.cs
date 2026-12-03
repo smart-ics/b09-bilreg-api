@@ -39,4 +39,31 @@ public class LabResultFlaggingTest
         LabResultFlagging.Compute(LabResultTypeEnum.Numeric, 100m, "see comment")
             .Should().Be(LabResultFlagEnum.Normal);
     }
+
+    [Theory]
+    [InlineData(LabResultTypeEnum.Text, "Negatif", null, "negatif", LabResultFlagEnum.Normal)]
+    [InlineData(LabResultTypeEnum.Text, "Positif", null, "Negatif", LabResultFlagEnum.High)]
+    [InlineData(LabResultTypeEnum.Option, null, "non-reaktif", "Negatif / Non-Reaktif", LabResultFlagEnum.Normal)]
+    [InlineData(LabResultTypeEnum.Option, null, "Reaktif", "Negatif / Non-Reaktif", LabResultFlagEnum.High)]
+    [InlineData(LabResultTypeEnum.Option, null, "kuning jernih", "Kuning, Kuning Jernih", LabResultFlagEnum.Normal)]
+    [InlineData(LabResultTypeEnum.Text, "Keruh", null, "Kuning, Kuning Jernih", LabResultFlagEnum.High)]
+    [InlineData(LabResultTypeEnum.Text, "Positif", null, "", LabResultFlagEnum.Normal)]
+    [InlineData(LabResultTypeEnum.Option, null, "", "Negatif", LabResultFlagEnum.Normal)]
+    public void Compute_Qualitative_TextAndOption(
+        LabResultTypeEnum resultType,
+        string? textValue,
+        string? optionValue,
+        string referenceRangeText,
+        LabResultFlagEnum expected)
+    {
+        LabResultFlagging.Compute(resultType, 0m, textValue, optionValue, referenceRangeText)
+            .Should().Be(expected);
+    }
+
+    [Fact]
+    public void Compute_Narrative_AlwaysNormal()
+    {
+        LabResultFlagging.Compute(LabResultTypeEnum.Narrative, 0m, "Positif", "Positif", "Negatif")
+            .Should().Be(LabResultFlagEnum.Normal);
+    }
 }

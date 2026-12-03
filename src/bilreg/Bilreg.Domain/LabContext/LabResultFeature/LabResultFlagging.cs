@@ -9,9 +9,51 @@ public static class LabResultFlagging
     /// Pragmatic auto-flag: numeric vs simple reference text only; otherwise Normal.
     /// </summary>
     public static LabResultFlagEnum Compute(LabResultTypeEnum resultType, decimal numericValue, string referenceRangeText)
+        => Compute(resultType, numericValue, textValue: null, optionValue: null, referenceRangeText);
+
+    /// <summary>
+    /// Pragmatic auto-flag for numeric and qualitative (Text/Option) results; Narrative always returns Normal.
+    /// </summary>
+    public static LabResultFlagEnum Compute(
+        LabResultTypeEnum resultType,
+        decimal numericValue,
+        string? textValue,
+        string? optionValue,
+        string referenceRangeText)
     {
-        if (resultType != LabResultTypeEnum.Numeric)
+        if (resultType == LabResultTypeEnum.Numeric)
+            return ComputeNumeric(numericValue, referenceRangeText);
+
+        if (resultType == LabResultTypeEnum.Text || resultType == LabResultTypeEnum.Option)
+            return ComputeQualitative(resultType, textValue, optionValue, referenceRangeText);
+
+        return LabResultFlagEnum.Normal;
+    }
+
+    private static LabResultFlagEnum ComputeQualitative(
+        LabResultTypeEnum resultType,
+        string? textValue,
+        string? optionValue,
+        string referenceRangeText)
+    {
+        var actualValue = (resultType == LabResultTypeEnum.Option ? optionValue : textValue)?.Trim() ?? string.Empty;
+        var refText = (referenceRangeText ?? string.Empty).Trim();
+
+        if (actualValue.Length == 0 || refText.Length == 0)
             return LabResultFlagEnum.Normal;
+
+        if (string.Equals(actualValue, refText, StringComparison.OrdinalIgnoreCase))
+            return LabResultFlagEnum.Normal;
+
+        var tokens = refText.Split(['/', ','], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (tokens.Any(token => string.Equals(actualValue, token, StringComparison.OrdinalIgnoreCase)))
+            return LabResultFlagEnum.Normal;
+
+        return LabResultFlagEnum.High;
+    }
+
+    private static LabResultFlagEnum ComputeNumeric(decimal numericValue, string referenceRangeText)
+    {
 
         var text = (referenceRangeText ?? string.Empty).Trim();
         if (text.Length == 0)
