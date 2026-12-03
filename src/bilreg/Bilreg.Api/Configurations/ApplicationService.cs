@@ -14,6 +14,7 @@ using Bilreg.Application.IgdContext.IgdVisitFeature;
 using Bilreg.Application.IgdContext.IgdVisitFeature.TriageEngine;
 using Bilreg.Application.PaymentContext.PasienBalanceFeature;
 using Bilreg.Application.PaymentContext.TrsBillingFeature;
+using Bilreg.Application.Shared.EmrLabelFeature;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using Nuna.Lib.AutoNumberHelper;
@@ -47,6 +48,8 @@ public static class ApplicationService
             .AddScoped<IBrgPricingService, BrgPricingService>()
             .AddScoped<IPakaiBrgInternalService, PakaiBrgInternalService>()
             .AddScoped<ITindakanBomProcessor, TindakanBomProcessor>()
+            .AddScoped<ITindakanEmrLabelPayloadBuilder, TindakanEmrLabelPayloadBuilder>()
+            .AddScoped<IEmrLabelDeliveredHandler, TindakanEmrLabelDeliveredHandler>()
             .AddScoped<ILabOrderBomProcessor, LabOrderBomProcessor>()
             .AddScoped<IIgdBillingPostingOrchestrator, IgdBillingPostingOrchestrator>()
             .AddScoped<IIgdStockService, IgdStockService>();
