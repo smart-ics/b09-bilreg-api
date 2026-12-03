@@ -274,11 +274,16 @@ public class LabResultPkPdfRenderer
                             gfx.DrawRectangle(pendingBg, new XRect(Margin, y, tableWidth, LineHeight));
                         }
 
+                        var flagTrimmed = (item.FlagLabel ?? string.Empty).Trim();
                         var isCriticalItem = !isPendingItem && (
-                            item.FlagLabel.Equals("C", StringComparison.OrdinalIgnoreCase) ||
-                            item.FlagLabel.Equals("Critical", StringComparison.OrdinalIgnoreCase));
+                            flagTrimmed.Equals("C", StringComparison.OrdinalIgnoreCase) ||
+                            flagTrimmed.Equals("Critical", StringComparison.OrdinalIgnoreCase));
+                        var isAbnormalItem = !isPendingItem &&
+                            !string.IsNullOrWhiteSpace(flagTrimmed) &&
+                            !flagTrimmed.Equals("Normal", StringComparison.OrdinalIgnoreCase) &&
+                            !flagTrimmed.Equals("N", StringComparison.OrdinalIgnoreCase);
 
-                        var itemBrush = isCriticalItem
+                        var itemBrush = isAbnormalItem
                             ? new XSolidBrush(XColor.FromArgb(185, 28, 28))
                             : XBrushes.Black;
                         var itemFont = isCriticalItem ? fontBodyBold : fontBody;
@@ -287,9 +292,13 @@ public class LabResultPkPdfRenderer
                             ? new XSolidBrush(XColor.FromArgb(146, 64, 14))
                             : itemBrush;
                         var valueFont = isPendingItem ? fontPending : itemFont;
+                        var rawValueWithFlag = isAbnormalItem
+                            ? $"{flagTrimmed} {item.DisplayValue}".Trim()
+                            : item.DisplayValue;
                         var displayValueText = isPendingItem
                             ? item.DisplayValue
-                            : Truncate(item.DisplayValue, 13);
+                            : Truncate(rawValueWithFlag, 16);
+                        var keteranganText = isCriticalItem ? "KRITIS" : string.Empty;
 
                         var xParam = drawTestHeader
                             ? (drawGroupHeader ? Margin + 24 : Margin + 20)
@@ -299,7 +308,7 @@ public class LabResultPkPdfRenderer
                         gfx.DrawString(displayValueText, valueFont, valueBrush, new XPoint(colResult, y + LineHeight * 0.85));
                         gfx.DrawString(Truncate(item.Unit, 12), itemFont, itemBrush, new XPoint(colUnit, y + LineHeight * 0.85));
                         gfx.DrawString(Truncate(item.ReferenceRangeText, 24), itemFont, itemBrush, new XPoint(colRef, y + LineHeight * 0.85));
-                        gfx.DrawString(item.FlagLabel, itemFont, itemBrush, new XPoint(colFlag, y + LineHeight * 0.85));
+                        gfx.DrawString(keteranganText, itemFont, itemBrush, new XPoint(colFlag, y + LineHeight * 0.85));
 
                         y += LineHeight;
                     }
@@ -418,7 +427,7 @@ public class LabResultPkPdfRenderer
         gfx.DrawString("Hasil", fontHeader, XBrushes.Black, new XPoint(colResult, y + LineHeight * 0.95));
         gfx.DrawString("Satuan", fontHeader, XBrushes.Black, new XPoint(colUnit, y + LineHeight * 0.95));
         gfx.DrawString("Nilai Rujukan", fontHeader, XBrushes.Black, new XPoint(colRef, y + LineHeight * 0.95));
-        gfx.DrawString("Flag", fontHeader, XBrushes.Black, new XPoint(colFlag, y + LineHeight * 0.95));
+        gfx.DrawString("Keterangan", fontHeader, XBrushes.Black, new XPoint(colFlag, y + LineHeight * 0.95));
         y += LineHeight * 1.6;
     }
 

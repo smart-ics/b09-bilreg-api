@@ -328,4 +328,73 @@ public class LabResultPkPdfRendererTest
 
         AssertValidPdfBytes(bytes);
     }
+
+    [Fact]
+    public void Render_WithAbnormalAndCriticalFlags_ProducesValidPdf()
+    {
+        var view = new LabResultPdfView(
+            HospitalName: "RS Sehat Sentosa",
+            OrderNo: "LAB-202612-0007",
+            OrderId: "ORD007",
+            RegId: "REG007",
+            PatientId: "RM1007",
+            PatientName: "Ahmad Fauzi",
+            BirthDate: new DateTime(1985, 3, 20),
+            Gender: "L",
+            AgeAtOrder: 41,
+            VersionNo: 1,
+            ResultStatus: (int)LabResultStatusEnum.Verified,
+            ResultStatusLabel: "Verified",
+            VerifiedDate: new DateTime(2026, 12, 3, 10, 0, 0),
+            VerifiedUserId: "dr. Kartika Sp.PK",
+            AmendmentReason: "",
+            PreviousVersionNo: 0,
+            Items:
+            [
+                new LabResultPdfItemView(
+                    TestName: "Darah Lengkap",
+                    ComponentName: "Hemoglobin",
+                    DisplayValue: "14.2",
+                    Unit: "g/dL",
+                    ReferenceRangeText: "13.0 - 17.0",
+                    FlagLabel: "",
+                    DisciplineName: "Hematologi",
+                    TestGroupName: "Hematologi"),
+                new LabResultPdfItemView(
+                    TestName: "Darah Lengkap",
+                    ComponentName: "Leukosit",
+                    DisplayValue: "100",
+                    Unit: "10^3/uL",
+                    ReferenceRangeText: "4.0 - 10.0",
+                    FlagLabel: "H",
+                    DisciplineName: "Hematologi",
+                    TestGroupName: "Hematologi"),
+                new LabResultPdfItemView(
+                    TestName: "Darah Lengkap",
+                    ComponentName: "Trombosit",
+                    DisplayValue: "25.5",
+                    Unit: "10^3/uL",
+                    ReferenceRangeText: "150 - 400",
+                    FlagLabel: "L",
+                    DisciplineName: "Hematologi",
+                    TestGroupName: "Hematologi"),
+                new LabResultPdfItemView(
+                    TestName: "Elektrolit",
+                    ComponentName: "Kalium",
+                    DisplayValue: "7.2",
+                    Unit: "mEq/L",
+                    ReferenceRangeText: "3.5 - 5.1",
+                    FlagLabel: "C",
+                    DisciplineName: "Kimia Klinik",
+                    TestGroupName: "Elektrolit")
+            ],
+            ServiceType: LaboratoryServiceType.ClinicalPathology,
+            DokterPerujukName: "dr. Rina Sp.PD",
+            LayananPerujukName: "IGD");
+
+        var renderer = new LabResultPkPdfRenderer();
+        var bytes = renderer.Render(view);
+
+        AssertValidPdfBytes(bytes);
+    }
 }
