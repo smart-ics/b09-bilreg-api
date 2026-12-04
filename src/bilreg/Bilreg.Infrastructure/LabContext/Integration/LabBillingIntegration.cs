@@ -5,6 +5,7 @@ using Bilreg.Application.AdmisiContext.RegFeature;
 using Bilreg.Application.ChargeContext.TarifFeature;
 using Bilreg.Application.ChargeContext.TindakanFeature;
 using Bilreg.Application.LabContext.LabExternalFeature;
+using Bilreg.Application.LabContext.LabOrderFeature;
 using Bilreg.Application.LabContext.LabOrderFeature.Integration;
 using Bilreg.Application.PaymentContext.TataRekeningFeature;
 using Bilreg.Application.PaymentContext.TrsBillingFeature;
@@ -79,23 +80,25 @@ public class LabBillingIntegration : ILabBillingIntegration
         return $"TDK-FAKE-{seq:D4}";
     }
 
-    public string ChargeOrder(LabOrderModel order, string userId, DateTime occurredAt)
+    public string ChargeOrder(LabOrderModel order, string userId, DateTime occurredAt, string? layananLabId = null)
     {
         Guard.Against.Null(order);
         Guard.Against.NullOrWhiteSpace(userId, nameof(userId));
 
+        if (_regRepo is null || _addBillAppService is null)
+            throw new LabBillingChargeException("Billing dependencies are not configured.");
+
+        var labLayanan = ResolveLabLayanan(layananLabId);
+
         try
         {
-            if (_regRepo is null || _addBillAppService is null)
-                throw new InvalidOperationException("Billing dependencies are not configured.");
-
             if (order.OrderSource == LabOrderSourceEnum.ExternalPatient)
             {
-                ChargeExternalPatient(order, userId, occurredAt);
+                ChargeExternalPatient(order, userId, occurredAt, labLayanan);
             }
             else
             {
-                ChargeAdmisiPatient(order, occurredAt);
+                ChargeAdmisiPatient(order, occurredAt, labLayanan);
             }
 
             var refId = order.OrderId.Length > 12 ? order.OrderId[..12] : order.OrderId;
@@ -176,11 +179,14 @@ public class LabBillingIntegration : ILabBillingIntegration
         return new BillingReleaseValidationResult(BillingReleaseValidationCode.Clear, "");
     }
 
-    private LayananReff ResolveLabLayanan()
+    public LayananReff ResolveLabLayanan(string? overrideLayananLabId = null)
     {
-        var labLayananId = _labOptions?.Value?.LayananLabId;
-        if (string.IsNullOrWhiteSpace(labLayananId))
-            labLayananId = "4LB01";
+        var labLayananId = !string.IsNullOrWhiteSpace(overrideLayananLabId)
+            ? overrideLayananLabId.Trim()
+            : !string.IsNullOrWhiteSpace(_labOptions?.Value?.LayananLabId)
+                ? _labOptions!.Value.LayananLabId.Trim()
+                : throw new InvalidOperationException(
+                    "LayananLabId tidak ditemukan. Pilih Unit Lab pada workspace atau konfigurasi LabOptions:LayananLabId di appsettings.json.");
 
         if (_layananRepo is not null)
         {
@@ -192,7 +198,7 @@ public class LabBillingIntegration : ILabBillingIntegration
         return new LayananReff(labLayananId, "Laboratorium");
     }
 
-    private void ChargeExternalPatient(LabOrderModel order, string userId, DateTime occurredAt)
+    private void ChargeExternalPatient(LabOrderModel order, string userId, DateTime occurredAt, LayananReff labLayanan)
     {
         var externalKey = LabExternalModel.Key(order.Patient.RegId);
         _ = _labExternalRepo!.LoadEntity(externalKey)
@@ -205,7 +211,6 @@ public class LabBillingIntegration : ILabBillingIntegration
         var kelasKey = KelasType.Key("III");
         var jaminanKey = JaminanType.Key("000");
         var jaminan = LoadJaminan(jaminanKey);
-        var labLayanan = ResolveLabLayanan();
 
         var externalReg = new RegModel(
             order.Patient.RegId,
@@ -237,7 +242,7 @@ public class LabBillingIntegration : ILabBillingIntegration
         }
     }
 
-    private void ChargeAdmisiPatient(LabOrderModel order, DateTime occurredAt)
+    private void ChargeAdmisiPatient(LabOrderModel order, DateTime occurredAt, LayananReff labLayanan)
     {
         var effectiveRegId = !string.IsNullOrWhiteSpace(order.ExecutionRegId)
             ? order.ExecutionRegId
@@ -249,7 +254,6 @@ public class LabBillingIntegration : ILabBillingIntegration
             ? reg.TipeJaminan.TipeJaminanId[..3]
             : reg.TipeJaminan.TipeJaminanId;
         var jaminan = LoadJaminan(JaminanType.Key(jaminanId));
-        var labLayanan = ResolveLabLayanan();
 
         foreach (var item in order.Items)
         {

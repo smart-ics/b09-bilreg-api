@@ -7,13 +7,14 @@ using Bilreg.Domain.LabContext.LabOrderFeature;
 using Bilreg.Domain.LabContext.LabOwareFeature;
 using Bilreg.Domain.Shared.EmrLabelFeature;
 using MediatR;
+using Microsoft.Extensions.Options;
 using Nuna.Lib.DataTypeExtension;
 using Nuna.Lib.TransactionHelper;
 using Nuna.Lib.ValidationHelper;
 
 namespace Bilreg.Application.LabContext.LabOrderFeature.UseCases;
 
-public record LabOrderChargeCmd(string OrderId, string UserId)
+public record LabOrderChargeCmd(string OrderId, string UserId, string? LayananLabId = null)
     : IRequest<LabOrderChargeResponse>, ILabOrderKey;
 
 public record LabOrderChargeResponse(
@@ -31,6 +32,7 @@ public class LabOrderChargeHandler : IRequestHandler<LabOrderChargeCmd, LabOrder
     private readonly ILabOrderBomProcessor? _labOrderBomProcessor;
     private readonly IEmrLabelOutboundEnqueueService? _emrLabelEnqueueService;
     private readonly ILabOrderEmrLabelPayloadBuilder? _emrLabelPayloadBuilder;
+    private readonly IOptions<LabOptions>? _labOptions;
 
     public LabOrderChargeHandler(
         ILabOrderRepo labOrderRepo,
@@ -40,7 +42,8 @@ public class LabOrderChargeHandler : IRequestHandler<LabOrderChargeCmd, LabOrder
         ILabOwareIntegration? owareIntegration = null,
         ILabOrderBomProcessor? labOrderBomProcessor = null,
         IEmrLabelOutboundEnqueueService? emrLabelEnqueueService = null,
-        ILabOrderEmrLabelPayloadBuilder? emrLabelPayloadBuilder = null)
+        ILabOrderEmrLabelPayloadBuilder? emrLabelPayloadBuilder = null,
+        IOptions<LabOptions>? labOptions = null)
     {
         _labOrderRepo = labOrderRepo;
         _labBillingIntegration = labBillingIntegration;
@@ -50,6 +53,7 @@ public class LabOrderChargeHandler : IRequestHandler<LabOrderChargeCmd, LabOrder
         _labOrderBomProcessor = labOrderBomProcessor;
         _emrLabelEnqueueService = emrLabelEnqueueService;
         _emrLabelPayloadBuilder = emrLabelPayloadBuilder;
+        _labOptions = labOptions;
     }
 
     public async Task<LabOrderChargeResponse> Handle(LabOrderChargeCmd request, CancellationToken cancellationToken)
@@ -63,7 +67,7 @@ public class LabOrderChargeHandler : IRequestHandler<LabOrderChargeCmd, LabOrder
         var occurredAt = _tglJamProvider.Now;
         order.Charge(request.UserId);
 
-        const string layananLabId = "4LB01";
+        var layananLabId = ResolveLayananLabId(request.LayananLabId);
         const string layananLabName = "Laboratorium";
         var success = false;
         string? bomError = null;
@@ -92,7 +96,7 @@ public class LabOrderChargeHandler : IRequestHandler<LabOrderChargeCmd, LabOrder
             {
                 try
                 {
-                    var billingRefId = _labBillingIntegration.ChargeOrder(order, request.UserId, occurredAt);
+                    var billingRefId = _labBillingIntegration.ChargeOrder(order, request.UserId, occurredAt, layananLabId);
                     order.MarkCharged(billingRefId, request.UserId, occurredAt);
                     success = true;
                 }
@@ -160,5 +164,18 @@ public class LabOrderChargeHandler : IRequestHandler<LabOrderChargeCmd, LabOrder
             string.IsNullOrWhiteSpace(order.BillingLastError) ? null : order.BillingLastError);
 
         return response;
+    }
+
+    private string ResolveLayananLabId(string? requestLayananLabId)
+    {
+        if (!string.IsNullOrWhiteSpace(requestLayananLabId))
+            return requestLayananLabId.Trim();
+
+        var optionValue = _labOptions?.Value?.LayananLabId;
+        if (!string.IsNullOrWhiteSpace(optionValue))
+            return optionValue.Trim();
+
+        throw new InvalidOperationException(
+            "LayananLabId tidak ditemukan. Pilih Unit Lab pada workspace atau konfigurasi LabOptions:LayananLabId di appsettings.json.");
     }
 }
