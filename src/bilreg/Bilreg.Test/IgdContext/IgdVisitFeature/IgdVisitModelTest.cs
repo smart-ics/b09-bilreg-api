@@ -613,4 +613,32 @@ public class IgdVisitModelTest
         visit.Triage.Should().Be(IgdVisitTriageType.Default);
         visit.ListTriage.Should().HaveCount(1);
     }
+
+    [Fact]
+    public void UpdateVisitor_WhenActive_UpdatesVisitorIdentity()
+    {
+        var visit = IgdVisitModel.Create(
+            new VisitorType("Mr. X", "L", new DateOnly(3000, 1, 1), "-"),
+            TestAudit());
+        var updated = new VisitorType("Budi Santoso", "L", new DateOnly(1992, 5, 10), "08123456789");
+
+        visit.UpdateVisitor(updated, TestAudit());
+
+        visit.Visitor.Should().Be(updated);
+    }
+
+    [Fact]
+    public void RedirectToRawatJalan_WithBookingAndQueue_RecordsTruncatedEventNotes()
+    {
+        var visit = IgdVisitModel.Create(TestVisitor(), TestAudit());
+        var longQueue = new string('Q', 250);
+
+        visit.RedirectToRawatJalan("RDR1", "Alih ke poli", TestAudit(), "BOK000000001", longQueue);
+
+        visit.IsRedirected.Should().BeTrue();
+        var redirectEvent = visit.ListEvent.Last();
+        redirectEvent.EventKind.Should().Be(IgdEventEnum.Redirect);
+        redirectEvent.Notes.Length.Should().BeLessOrEqualTo(200);
+        redirectEvent.Notes.Should().Contain("BOK000000001");
+    }
 }

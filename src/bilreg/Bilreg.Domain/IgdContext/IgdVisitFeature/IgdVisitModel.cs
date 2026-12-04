@@ -446,7 +446,26 @@ public class IgdVisitModel : IIgdVisitKey
 
     }
 
-    public void RedirectToRawatJalan(string redirectRajalId, string reason, AuditInfoType audit)
+    public void UpdateVisitor(VisitorType visitor, AuditInfoType audit)
+    {
+        Guard.Against.Null(visitor, nameof(visitor));
+        Guard.Against.NullOrWhiteSpace(visitor.VisitorName, nameof(visitor.VisitorName));
+        Guard.Against.Null(audit, nameof(audit));
+        Guard.Against.NullOrWhiteSpace(audit.UserId, nameof(audit.UserId));
+        if (IsTerminal)
+            throw new InvalidOperationException(
+                $"Visit {IgdVisitId} sudah {AdministrativeState}; tidak dapat memperbarui identitas visitor.");
+
+        Visitor = visitor;
+        AuditTrail.Modif(audit.UserId, audit.Timestamp);
+    }
+
+    public void RedirectToRawatJalan(
+        string redirectRajalId,
+        string reason,
+        AuditInfoType audit,
+        string? bookingId = null,
+        string? queueLabel = null)
     {
         Guard.Against.NullOrWhiteSpace(redirectRajalId, nameof(redirectRajalId));
         if (IsTerminal)
@@ -462,7 +481,21 @@ public class IgdVisitModel : IIgdVisitKey
             Reason: string.IsNullOrWhiteSpace(reason) ? "-" : reason);
         AdministrativeState = AdministrativeStateEnum.Redirected;
         AuditTrail.Modif(audit.UserId, audit.Timestamp);
-        Emit(IgdEventEnum.Redirect, audit, $"Redirect ke rawat jalan ({redirectRajalId})");
+
+        var notes = $"Redirect ke rawat jalan ({redirectRajalId})";
+        if (!string.IsNullOrWhiteSpace(bookingId) && bookingId.Trim() != "-")
+        {
+            var queueInfo = !string.IsNullOrWhiteSpace(queueLabel) && queueLabel.Trim() != "-"
+                ? $", Antrian: {queueLabel.Trim()}"
+                : string.Empty;
+            notes = $"{notes} | Booking: {bookingId.Trim()}{queueInfo}";
+        }
+
+        const int maxNotes = 200;
+        if (notes.Length > maxNotes)
+            notes = notes[..maxNotes];
+
+        Emit(IgdEventEnum.Redirect, audit, notes);
     }
 
     public void RecordTindakanEvent(TindakanIgdModel tindakan, AuditInfoType audit)
