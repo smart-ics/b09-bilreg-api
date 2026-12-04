@@ -831,5 +831,25 @@ public class VerificationAndApprovalCommandsTests
 
         _sessionRepoMock.Verify(r => r.SaveChanges(session), Times.Once);
     }
+
+    [Fact]
+    public async Task ApproveSession_WithoutExplicitTimestamp_ShouldSetUtcApprovedAt()
+    {
+        // Arrange
+        var session = CreateSampleSession(status: SessionStatusEnum.WaitingApproval);
+        _sessionRepoMock
+            .Setup(r => r.LoadEntity(It.IsAny<StockOpnameSessionKey>()))
+            .Returns(MayBe.From(session));
+
+        var sut = new ApproveSessionHandler(_sessionRepoMock.Object, _mediatorMock.Object);
+
+        // Act
+        var result = await sut.Handle(new ApproveSessionCommand(session.SessionId, "MGR01"), CancellationToken.None);
+
+        // Assert
+        result.ApprovedAt.Should().NotBeNull();
+        result.ApprovedAt!.Value.Kind.Should().Be(DateTimeKind.Utc);
+        session.ApprovedAt!.Value.Kind.Should().Be(DateTimeKind.Utc);
+    }
     #endregion
 }
