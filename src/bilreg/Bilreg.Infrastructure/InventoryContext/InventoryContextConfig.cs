@@ -2,8 +2,10 @@ using Bilreg.Application.InventoryContext.LogistikMedisFeature;
 using Bilreg.Application.InventoryContext.MutasiFeature;
 using Bilreg.Application.InventoryContext.OpnameFeature.Ports;
 using Bilreg.Application.InventoryContext.OpnameFeature.UseCases.Commands;
+using Bilreg.Application.InventoryContext.RequestStokFeature;
 using Bilreg.Infrastructure.InventoryContext.LogistikMedisFeature;
 using Bilreg.Infrastructure.InventoryContext.MutasiFeature;
+using Bilreg.Infrastructure.InventoryContext.RequestStokFeature;
 using Bilreg.Infrastructure.InventoryContext.StockLedgerFeature;
 using Bilreg.Infrastructure.InventoryContext.OpnameFeature.Dals;
 using Bilreg.Infrastructure.InventoryContext.OpnameFeature.Repos;
@@ -29,6 +31,10 @@ public static class InventoryContextConfig
 
         // LogistikMedisFeature (BFF)
         services.AddScoped<ILogistikMedisBffDal, LogistikMedisBffDal>();
+
+        // RequestStokFeature
+        services.AddScoped<IRequestStokDal, RequestStokDal>();
+        services.AddScoped<IRequestStokRepo, RequestStokRepo>();
 
         // OpnameFeature
         services.AddScoped<IStockOpnameSessionDal, StockOpnameSessionDal>();
