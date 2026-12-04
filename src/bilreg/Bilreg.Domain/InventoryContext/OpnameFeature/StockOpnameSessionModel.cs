@@ -79,19 +79,19 @@ public class StockOpnameSessionModel : IStockOpnameSessionKey
 
         ScopeMode = scopeMode;
         Status = status;
-        CutoffDate = cutoffDate <= new DateTime(1753, 1, 1) ? DateTime.Now : cutoffDate;
+        CutoffDate = cutoffDate <= new DateTime(1753, 1, 1) ? DateTime.UtcNow : NormalizeToUtc(cutoffDate);
         CreatedBy = createdBy?.Trim() ?? string.Empty;
-        CreatedAt = createdAt;
+        CreatedAt = NormalizeToUtc(createdAt);
         CountingSubmittedBy = countingSubmittedBy?.Trim() ?? string.Empty;
-        CountingSubmittedAt = countingSubmittedAt;
+        CountingSubmittedAt = NormalizeToUtc(countingSubmittedAt);
         VerifiedBy = verifiedBy?.Trim() ?? string.Empty;
-        VerifiedAt = verifiedAt;
+        VerifiedAt = NormalizeToUtc(verifiedAt);
         ApprovedBy = approvedBy?.Trim() ?? string.Empty;
-        ApprovedAt = approvedAt;
+        ApprovedAt = NormalizeToUtc(approvedAt);
         RejectedBy = rejectedBy?.Trim() ?? string.Empty;
-        RejectedAt = rejectedAt;
+        RejectedAt = NormalizeToUtc(rejectedAt);
         CancelledBy = cancelledBy?.Trim() ?? string.Empty;
-        CancelledAt = cancelledAt;
+        CancelledAt = NormalizeToUtc(cancelledAt);
         CancelReason = cancelReason?.Trim() ?? string.Empty;
         RevisionNotes = revisionNotes?.Trim() ?? string.Empty;
 
@@ -122,7 +122,7 @@ public class StockOpnameSessionModel : IStockOpnameSessionKey
         if (layananId.Trim().Length > 5)
             throw new ArgumentException("LayananId length cannot exceed 5 characters.", nameof(layananId));
 
-        var safeCutoff = cutoffDate <= new DateTime(1753, 1, 1) ? DateTime.Now : cutoffDate;
+        var safeCutoff = cutoffDate <= new DateTime(1753, 1, 1) ? DateTime.UtcNow : NormalizeToUtc(cutoffDate);
 
         return new StockOpnameSessionModel(
             sessionId: sessionId,
@@ -131,7 +131,7 @@ public class StockOpnameSessionModel : IStockOpnameSessionKey
             status: SessionStatusEnum.Draft,
             cutoffDate: safeCutoff,
             createdBy: createdBy,
-            createdAt: createdAt ?? DateTime.Now,
+            createdAt: createdAt.HasValue ? NormalizeToUtc(createdAt.Value) : DateTime.UtcNow,
             scopeItems: scopeItems);
     }
 
@@ -200,7 +200,7 @@ public class StockOpnameSessionModel : IStockOpnameSessionKey
             throw new InvalidOperationException($"Cannot submit counting from status {Status}. Expected Counting.");
 
         CountingSubmittedBy = submittedBy?.Trim() ?? string.Empty;
-        CountingSubmittedAt = submittedAt ?? DateTime.Now;
+        CountingSubmittedAt = submittedAt.HasValue ? NormalizeToUtc(submittedAt.Value) : DateTime.UtcNow;
 
         // BR-SO-010: Zero-Variance Verification Bypass
         Status = hasVariance ? SessionStatusEnum.WaitingVerification : SessionStatusEnum.WaitingApproval;
@@ -224,7 +224,7 @@ public class StockOpnameSessionModel : IStockOpnameSessionKey
             throw new InvalidOperationException("All variance items must be verified before submitting verification.");
 
         VerifiedBy = verifiedBy?.Trim() ?? string.Empty;
-        VerifiedAt = verifiedAt ?? DateTime.Now;
+        VerifiedAt = verifiedAt.HasValue ? NormalizeToUtc(verifiedAt.Value) : DateTime.UtcNow;
         Status = SessionStatusEnum.WaitingApproval;
     }
 
@@ -236,7 +236,7 @@ public class StockOpnameSessionModel : IStockOpnameSessionKey
         Guard.Against.NullOrWhiteSpace(approvedBy, nameof(approvedBy));
 
         ApprovedBy = approvedBy.Trim();
-        ApprovedAt = approvedAt ?? DateTime.Now;
+        ApprovedAt = approvedAt.HasValue ? NormalizeToUtc(approvedAt.Value) : DateTime.UtcNow;
         Status = SessionStatusEnum.Approved;
 
         var items = _varianceItems
@@ -283,7 +283,7 @@ public class StockOpnameSessionModel : IStockOpnameSessionKey
         else
         {
             RejectedBy = rejectedBy.Trim();
-            RejectedAt = rejectedAt ?? DateTime.Now;
+            RejectedAt = rejectedAt.HasValue ? NormalizeToUtc(rejectedAt.Value) : DateTime.UtcNow;
             Status = SessionStatusEnum.Rejected;
         }
     }
@@ -302,7 +302,7 @@ public class StockOpnameSessionModel : IStockOpnameSessionKey
 
         CancelReason = reason.Trim();
         CancelledBy = cancelledBy.Trim();
-        CancelledAt = cancelledAt ?? DateTime.Now;
+        CancelledAt = cancelledAt.HasValue ? NormalizeToUtc(cancelledAt.Value) : DateTime.UtcNow;
         Status = SessionStatusEnum.Cancelled;
     }
 
@@ -332,5 +332,16 @@ public class StockOpnameSessionModel : IStockOpnameSessionKey
     }
 
     public void ClearEvents() => _domainEvents.Clear();
+
+    public static DateTime NormalizeToUtc(DateTime value) =>
+        value.Kind switch
+        {
+            DateTimeKind.Utc => value,
+            DateTimeKind.Local => value.ToUniversalTime(),
+            _ => DateTime.SpecifyKind(value, DateTimeKind.Utc)
+        };
+
+    public static DateTime? NormalizeToUtc(DateTime? value) =>
+        value.HasValue ? NormalizeToUtc(value.Value) : null;
     #endregion
 }

@@ -788,4 +788,224 @@ public class PakaiBedReleaseCommandTest
         _emr20GatewayMock.Verify(x => x.DischargeRegRanapAsync("REG-BABY1", true, It.IsAny<CancellationToken>()), Times.Once);
         _emr20GatewayMock.Verify(x => x.DischargeRegRanapAsync("REG-BABY2", true, It.IsAny<CancellationToken>()), Times.Once);
     }
+
+    private static PakaiBedModel CreateTestBedWithLayanan(
+        string pakaiBedId,
+        string regId,
+        string layananId,
+        string bedId,
+        DateTime checkInTime,
+        decimal tarif = 300000m)
+    {
+        var masuk = new AuditInfoType("usr_in", checkInTime);
+        var periode = new PeriodePakaiBedType(masuk, AuditInfoType.Default);
+        var reg = new RegReff(regId, "PAS001", "Pasien Transfer");
+        var layanan = new LayananReff(layananId, $"Layanan {layananId}");
+        var bed = new BedReff(bedId, $"Bed {bedId}", true);
+        var tipeKamar = new TipeKamarReff("TK01", "Standar", true);
+        var kelas = new KelasReff("KL01", "Kelas 1");
+        var auditTrail = new AuditTrailType(masuk, AuditInfoType.Default, AuditInfoType.Default);
+
+        return new PakaiBedModel(
+            pakaiBedId,
+            periode,
+            reg,
+            layanan,
+            bed,
+            tipeKamar,
+            kelas,
+            tarif,
+            auditTrail);
+    }
+
+    [Fact]
+    public async Task Handle_WhenBatalCheckIn_CrossWardTransfer_WhenOnlyBangsal1HasActiveTindakan_SucceedsAndVoidsOnlyBangsal2()
+    {
+        // Arrange: Pasien punya tindakan aktif di Bangsal I (PKB-BGS1 / LAY-BGS1), pindah ke Bangsal II (PKB-BGS2 / LAY-BGS2)
+        var bedBangsal2 = CreateTestBedWithLayanan("PKB-BGS2", "REG-TRF-REL", "LAY-BGS2", "BED-B2-01", new DateTime(2026, 11, 2, 10, 0, 0));
+        _pakaiBedRepoMock
+            .Setup(x => x.LoadEntity(It.Is<IPakaiBed>(k => k.PakaiBedId == "PKB-BGS2")))
+            .Returns(MayBe.From(bedBangsal2));
+
+        var tindakanRepoMock = new Mock<ITindakanRepo>();
+        tindakanRepoMock
+            .Setup(x => x.ListDataTdkJual(It.Is<IRegKey>(r => r.RegId == "REG-TRF-REL")))
+            .Returns(new[]
+            {
+                new TindakanJualView(
+                    "TDK-B1-01",
+                    new DateTime(2026, 11, 1, 14, 0, 0),
+                    "ORD-1",
+                    new RegReff("REG-TRF-REL", "PAS001", "Pasien Transfer"),
+                    new LayananReff("LAY-BGS1", "Bangsal I"),
+                    "TRF01",
+                    "Tindakan Bangsal I",
+                    1,
+                    100000m,
+                    "TINDAKAN",
+                    "PKB-BGS1"),
+                new TindakanJualView(
+                    "TDK-B1-LEGACY",
+                    new DateTime(2026, 11, 2, 10, 5, 0),
+                    "ORD-2",
+                    new RegReff("REG-TRF-REL", "PAS001", "Pasien Transfer"),
+                    new LayananReff("LAY-BGS1", "Bangsal I"),
+                    "TRF02",
+                    "Tindakan Legacy Bangsal I",
+                    1,
+                    50000m,
+                    "TINDAKAN",
+                    "")
+            });
+
+        var sut = new PakaiBedReleaseCommandHandler(
+            _pakaiBedRepoMock.Object,
+            _mediatorMock.Object,
+            _tglJamProviderMock.Object,
+            tindakanRepo: tindakanRepoMock.Object);
+
+        var cmd = new PakaiBedReleaseCommand("PKB-BGS2", new DateTime(2026, 11, 2, 10, 30, 0), "nurse_b2", "Batal Check-in");
+
+        // Act
+        var result = await sut.Handle(cmd, CancellationToken.None);
+
+        // Assert
+        result.IsBatalCheckIn.Should().BeTrue();
+        result.PakaiBedId.Should().Be("PKB-BGS2");
+        bedBangsal2.AuditTrail.IsVoided.Should().BeTrue();
+        _pakaiBedRepoMock.Verify(x => x.SaveChanges(bedBangsal2), Times.Once);
+        _pakaiBedRepoMock.Verify(x => x.SaveChanges(It.Is<PakaiBedModel>(m => m.PakaiBedId == "PKB-BGS1")), Times.Never);
+    }
+
+    [Fact]
+    public async Task Handle_WhenBatalCheckIn_CrossWardTransfer_WhenBangsal2HasActiveTindakan_ThrowsInvalidOperationException()
+    {
+        // Arrange: Pasien punya tindakan aktif di Bangsal I dan di Bangsal II
+        var bedBangsal2 = CreateTestBedWithLayanan("PKB-BGS2", "REG-TRF-REL", "LAY-BGS2", "BED-B2-01", new DateTime(2026, 11, 2, 10, 0, 0));
+        _pakaiBedRepoMock
+            .Setup(x => x.LoadEntity(It.Is<IPakaiBed>(k => k.PakaiBedId == "PKB-BGS2")))
+            .Returns(MayBe.From(bedBangsal2));
+
+        var tindakanRepoMock = new Mock<ITindakanRepo>();
+        tindakanRepoMock
+            .Setup(x => x.ListDataTdkJual(It.Is<IRegKey>(r => r.RegId == "REG-TRF-REL")))
+            .Returns(new[]
+            {
+                new TindakanJualView(
+                    "TDK-B1-01",
+                    new DateTime(2026, 11, 1, 14, 0, 0),
+                    "ORD-1",
+                    new RegReff("REG-TRF-REL", "PAS001", "Pasien Transfer"),
+                    new LayananReff("LAY-BGS1", "Bangsal I"),
+                    "TRF01",
+                    "Tindakan Bangsal I",
+                    1,
+                    100000m,
+                    "TINDAKAN",
+                    "PKB-BGS1"),
+                new TindakanJualView(
+                    "TDK-B2-01",
+                    new DateTime(2026, 11, 2, 10, 15, 0),
+                    "ORD-2",
+                    new RegReff("REG-TRF-REL", "PAS001", "Pasien Transfer"),
+                    new LayananReff("LAY-BGS2", "Bangsal II"),
+                    "TRF02",
+                    "Tindakan Bangsal II",
+                    1,
+                    120000m,
+                    "TINDAKAN",
+                    "PKB-BGS2")
+            });
+
+        var sut = new PakaiBedReleaseCommandHandler(
+            _pakaiBedRepoMock.Object,
+            _mediatorMock.Object,
+            _tglJamProviderMock.Object,
+            tindakanRepo: tindakanRepoMock.Object);
+
+        var cmd = new PakaiBedReleaseCommand("PKB-BGS2", new DateTime(2026, 11, 2, 10, 30, 0), "nurse_b2", "Batal Check-in");
+
+        // Act & Assert
+        var act = () => sut.Handle(cmd, CancellationToken.None);
+        await act.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("*tindakan aktif*");
+        _pakaiBedRepoMock.Verify(x => x.SaveChanges(It.IsAny<PakaiBedModel>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Handle_WhenBatalCheckIn_SameWardBedTransfer_IsolatesByPakaiBedId()
+    {
+        // Arrange: Pindah antar-bed dalam bangsal yang sama (LAY-MAWAR sama, pakaiBedId berbeda)
+        var bed2 = CreateTestBedWithLayanan("PKB-SW-BED2", "REG-SW-REL", "LAY-MAWAR", "BED-02", new DateTime(2026, 11, 2, 14, 0, 0));
+        _pakaiBedRepoMock
+            .Setup(x => x.LoadEntity(It.Is<IPakaiBed>(k => k.PakaiBedId == "PKB-SW-BED2")))
+            .Returns(MayBe.From(bed2));
+
+        var tindakanRepoMock = new Mock<ITindakanRepo>();
+        tindakanRepoMock
+            .Setup(x => x.ListDataTdkJual(It.Is<IRegKey>(r => r.RegId == "REG-SW-REL")))
+            .Returns(new[]
+            {
+                new TindakanJualView(
+                    "TDK-BED1",
+                    new DateTime(2026, 11, 2, 11, 0, 0),
+                    "ORD-SW-1",
+                    new RegReff("REG-SW-REL", "PAS001", "Pasien SameWard"),
+                    new LayananReff("LAY-MAWAR", "Bangsal Mawar"),
+                    "TRF01",
+                    "Tindakan Bed 1",
+                    1,
+                    80000m,
+                    "TINDAKAN",
+                    "PKB-SW-BED1"),
+                new TindakanJualView(
+                    "TDK-BED1-LEGACY",
+                    new DateTime(2026, 11, 2, 12, 0, 0),
+                    "ORD-SW-2",
+                    new RegReff("REG-SW-REL", "PAS001", "Pasien SameWard"),
+                    new LayananReff("LAY-MAWAR", "Bangsal Mawar"),
+                    "TRF02",
+                    "Tindakan Legacy Sebelum Pindah Bed 2",
+                    1,
+                    40000m,
+                    "TINDAKAN",
+                    "")
+            });
+
+        var sut = new PakaiBedReleaseCommandHandler(
+            _pakaiBedRepoMock.Object,
+            _mediatorMock.Object,
+            _tglJamProviderMock.Object,
+            tindakanRepo: tindakanRepoMock.Object);
+
+        var cmd = new PakaiBedReleaseCommand("PKB-SW-BED2", new DateTime(2026, 11, 2, 14, 30, 0), "nurse_sw", "Batal Check-in");
+
+        // Act: Batal Bed 2 sukses karena tindakan hanya milik Bed 1 (dan legacy sebelum jam masuk Bed 2)
+        var result = await sut.Handle(cmd, CancellationToken.None);
+        result.IsBatalCheckIn.Should().BeTrue();
+        _pakaiBedRepoMock.Verify(x => x.SaveChanges(bed2), Times.Once);
+
+        // Arrange Kasus 2: Jika ada tindakan aktif pada PKB-SW-BED2 -> ditolak
+        tindakanRepoMock
+            .Setup(x => x.ListDataTdkJual(It.Is<IRegKey>(r => r.RegId == "REG-SW-REL")))
+            .Returns(new[]
+            {
+                new TindakanJualView(
+                    "TDK-BED2",
+                    new DateTime(2026, 11, 2, 14, 15, 0),
+                    "ORD-SW-3",
+                    new RegReff("REG-SW-REL", "PAS001", "Pasien SameWard"),
+                    new LayananReff("LAY-MAWAR", "Bangsal Mawar"),
+                    "TRF03",
+                    "Tindakan Bed 2",
+                    1,
+                    90000m,
+                    "TINDAKAN",
+                    "PKB-SW-BED2")
+            });
+
+        var actBlocked = () => sut.Handle(cmd, CancellationToken.None);
+        await actBlocked.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("*tindakan aktif*");
+    }
 }

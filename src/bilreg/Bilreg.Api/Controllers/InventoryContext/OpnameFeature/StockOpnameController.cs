@@ -114,10 +114,10 @@ public class CreateSessionRequest
         {
             var minSqlDate = new DateTime(1753, 1, 1);
             if (CutoffDate.HasValue && CutoffDate.Value > minSqlDate)
-                return CutoffDate.Value;
+                return StockOpnameSessionModel.NormalizeToUtc(CutoffDate.Value);
             if (CutoffTime.HasValue && CutoffTime.Value > minSqlDate)
-                return CutoffTime.Value;
-            return DateTime.Now;
+                return StockOpnameSessionModel.NormalizeToUtc(CutoffTime.Value);
+            return DateTime.UtcNow;
         }
     }
 }

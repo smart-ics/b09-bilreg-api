@@ -33,7 +33,7 @@ public record AntrianMapModel : IAntrianMapKey, IAntrianMapCompositeKey
         _listMap = listMap?.ToList() ?? [];
     }
     public static AntrianMapModel CreateFromJadwal(JadwalPraktekType jadwal,
-        DateOnly tgl)
+        DateOnly tgl, bool seedMap = true)
     {
         var newKey = NunaId.New("ANM");
         var result = new AntrianMapModel(
@@ -48,11 +48,12 @@ public record AntrianMapModel : IAntrianMapKey, IAntrianMapCompositeKey
             maxPasien   : jadwal.MaxPasien,
             listMap: []
         );
-        result.SeedingMap();
+        if (seedMap)
+            result.SeedingMap();
         return result;
     }
 
-    public static AntrianMapModel CreateFromEffective(JadwalPraktekEffective effective, DateOnly tgl)
+    public static AntrianMapModel CreateFromEffective(JadwalPraktekEffective effective, DateOnly tgl, bool seedMap = true)
     {
         var newKey = NunaId.New("ANM");
         var result = new AntrianMapModel(
@@ -67,7 +68,8 @@ public record AntrianMapModel : IAntrianMapKey, IAntrianMapCompositeKey
             maxPasien: effective.MaxPasien,
             listMap: [],
             jadwalHarianId: effective.JadwalPraktekHarianId);
-        result.SeedingMap();
+        if (seedMap)
+            result.SeedingMap();
         return result;
     }
 
