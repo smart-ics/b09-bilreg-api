@@ -1,6 +1,7 @@
 using Ardalis.GuardClauses;
 using Bilreg.Application.AdmisiContext.RegFeature;
 using Bilreg.Application.BedUsageContext.BedOperationalFeature;
+using Bilreg.Application.BedUsageContext.BhpRanapFeature;
 using Bilreg.Application.BedUsageContext.Integration;
 using Bilreg.Application.BedUsageContext.WaitingListFeature;
 using Bilreg.Application.BedUsageContext.WardCockpitFeature;
@@ -39,6 +40,7 @@ namespace Bilreg.Application.BedUsageContext.PakaiBedFeature.UseCases
         private readonly IBedOperationalRepo? _bedOperationalRepo;
         private readonly IWardCockpitEventPublisher? _eventPublisher;
         private readonly IEmr20AntrianRanapGateway? _emr20Gateway;
+        private readonly IBhpRanapRepo? _bhpRanapRepo;
 
         public PakaiBedDeleteCommandHandler(
             IPakaiBedRepo pakaiBedRepo, 
@@ -53,7 +55,8 @@ namespace Bilreg.Application.BedUsageContext.PakaiBedFeature.UseCases
             IBangsalRepo? bangsalRepo = null,
             IBedOperationalRepo? bedOperationalRepo = null,
             IWardCockpitEventPublisher? eventPublisher = null,
-            IEmr20AntrianRanapGateway? emr20Gateway = null)
+            IEmr20AntrianRanapGateway? emr20Gateway = null,
+            IBhpRanapRepo? bhpRanapRepo = null)
         {
             _pakaiBedRepo = pakaiBedRepo;
             _auditRepo = auditRepo;
@@ -68,6 +71,7 @@ namespace Bilreg.Application.BedUsageContext.PakaiBedFeature.UseCases
             _bedOperationalRepo = bedOperationalRepo;
             _eventPublisher = eventPublisher;
             _emr20Gateway = emr20Gateway;
+            _bhpRanapRepo = bhpRanapRepo;
         }
 
         public async Task Handle(PakaiBedVoidCommand request, CancellationToken cancellationToken)
@@ -472,15 +476,41 @@ namespace Bilreg.Application.BedUsageContext.PakaiBedFeature.UseCases
                 babyRegIds.Add(saved.Reg.RegId);
             }
 
-            // 2. Zero-Transaction Invariant Guard: check non-voided tindakan
-            if (_tindakanRepo != null)
+            // 2. Zero-Transaction Invariant Guard: check non-voided tindakan & BHP scoped to target pakaiBedId
+            if (_tindakanRepo != null || _bhpRanapRepo != null)
             {
                 foreach (var babyRegId in babyRegIds)
                 {
-                    var existingTindakan = _tindakanRepo.ListData(RegModel.Key(babyRegId));
-                    if (existingTindakan != null && existingTindakan.Any())
+                    var (targetPakaiBedIds, targetLayananId, targetTglJamIn) = await ResolveBabyScopeTargetAsync(saved, babyRegId);
+
+                    if (_tindakanRepo != null)
                     {
-                        throw new InvalidOperationException("Tindakan bayi harus dibatalkan/void terlebih dahulu sebelum membatalkan penempatan.");
+                        var existingTindakan = _tindakanRepo.ListData(RegModel.Key(babyRegId));
+                        if (existingTindakan != null && existingTindakan.Any(t => IsTransactionMatchingPakaiBed(
+                                t.PakaiBedId,
+                                t.Layanan?.LayananId,
+                                t.TindakanDate,
+                                targetPakaiBedIds,
+                                targetLayananId,
+                                targetTglJamIn)))
+                        {
+                            throw new InvalidOperationException("Tindakan bayi harus dibatalkan/void terlebih dahulu sebelum membatalkan penempatan.");
+                        }
+                    }
+
+                    if (_bhpRanapRepo != null)
+                    {
+                        var existingBhp = _bhpRanapRepo.ListData(RegModel.Key(babyRegId));
+                        if (existingBhp != null && existingBhp.Any(b => !b.IsVoid && IsTransactionMatchingPakaiBed(
+                                b.PakaiBedId,
+                                b.LayananId,
+                                b.CreatedDateTime,
+                                targetPakaiBedIds,
+                                targetLayananId,
+                                targetTglJamIn)))
+                        {
+                            throw new InvalidOperationException("Tindakan bayi harus dibatalkan/void terlebih dahulu sebelum membatalkan penempatan.");
+                        }
                     }
                 }
             }
@@ -652,6 +682,81 @@ namespace Bilreg.Application.BedUsageContext.PakaiBedFeature.UseCases
             var auditInfo = new AuditInfoType(request.UserId, occurredAt);
             var audit = CreateAudit(saved, snapshotJson, request, customReason: $"[Batal Rawat Gabung Bayi] {request.VoidReason}", customAuditInfo: auditInfo);
             _auditRepo.SaveChanges(audit);
+        }
+
+        private async Task<(HashSet<string> TargetPakaiBedIds, string? TargetLayananId, DateTime TargetTglJamIn)> ResolveBabyScopeTargetAsync(
+            PakaiBedModel saved,
+            string babyRegId)
+        {
+            var targetPakaiBedIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            if (saved.Tarif == 0 && string.Equals(saved.Reg.RegId, babyRegId, StringComparison.OrdinalIgnoreCase))
+            {
+                if (!string.IsNullOrWhiteSpace(saved.PakaiBedId))
+                    targetPakaiBedIds.Add(saved.PakaiBedId.Trim());
+                return (targetPakaiBedIds, saved.Layanan?.LayananId?.Trim(), saved.Periode.Masuk.Timestamp);
+            }
+
+            PakaiBedModel? activeBabyBed = null;
+            var babyBeds = _pakaiBedRepo.ListData(RegModel.Key(babyRegId))?.ToList();
+            if (babyBeds != null && babyBeds.Count > 0)
+            {
+                activeBabyBed = babyBeds.FirstOrDefault(b =>
+                    !b.AuditTrail.IsVoided
+                    && (b.Periode.Keluar.Timestamp == default || b.Periode.Keluar.Timestamp.Year >= 3000)
+                    && (string.IsNullOrWhiteSpace(saved.Bed?.BedId)
+                        || string.Equals(b.Bed?.BedId?.Trim(), saved.Bed.BedId.Trim(), StringComparison.OrdinalIgnoreCase)));
+            }
+
+            if (activeBabyBed != null)
+            {
+                if (!string.IsNullOrWhiteSpace(activeBabyBed.PakaiBedId))
+                    targetPakaiBedIds.Add(activeBabyBed.PakaiBedId.Trim());
+                return (targetPakaiBedIds, activeBabyBed.Layanan?.LayananId?.Trim(), activeBabyBed.Periode.Masuk.Timestamp);
+            }
+
+            if (!string.IsNullOrWhiteSpace(saved.Bed?.BedId))
+            {
+                var trsIds = await _pakaiBedRepo.GetRoomingInBabyTrsIdsAsync(saved.Bed.BedId, babyRegId);
+                if (trsIds != null)
+                {
+                    foreach (var trsId in trsIds.Where(x => !string.IsNullOrWhiteSpace(x)))
+                    {
+                        targetPakaiBedIds.Add(trsId.Trim());
+                    }
+                }
+            }
+
+            if (!string.IsNullOrWhiteSpace(saved.PakaiBedId))
+                targetPakaiBedIds.Add(saved.PakaiBedId.Trim());
+
+            return (targetPakaiBedIds, saved.Layanan?.LayananId?.Trim(), saved.Periode.Masuk.Timestamp);
+        }
+
+        internal static bool IsTransactionMatchingPakaiBed(
+            string? itemPakaiBedId,
+            string? itemLayananId,
+            DateTime itemDate,
+            IReadOnlyCollection<string> targetPakaiBedIds,
+            string? targetLayananId,
+            DateTime targetTglJamIn)
+        {
+            if (!string.IsNullOrWhiteSpace(itemPakaiBedId))
+            {
+                return targetPakaiBedIds.Contains(itemPakaiBedId.Trim());
+            }
+
+            if (string.IsNullOrWhiteSpace(targetLayananId))
+            {
+                return false;
+            }
+
+            if (!string.Equals(itemLayananId?.Trim(), targetLayananId.Trim(), StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            return targetTglJamIn == default || itemDate >= targetTglJamIn;
         }
 
         private AuditLog CreateAudit(PakaiBedModel pkb, string snapShotJson, PakaiBedVoidCommand cmd, string? customReason = null, AuditInfoType? customAuditInfo = null)
