@@ -430,9 +430,10 @@ public class TdkSaveTindakanHandler : IRequestHandler<TdkSaveTindakanCmd, TdkSav
             return TindakanModel.Create(reg, lyn, nilaiTarif, listPpa, userId, occurredAt, pakaiBedId, qty, isDiskonDokter, komponenDiskonMap);
 
         tdk.AuditTrail.Modif(userId, occurredAt);
+        var effectivePakaiBedId = string.IsNullOrWhiteSpace(pakaiBedId) ? tdk.PakaiBedId : pakaiBedId;
 
         return TindakanModel.Save(
-            tdk.TindakanId, reg, lyn, nilaiTarif, listPpa, tdk.AuditTrail, occurredAt, pakaiBedId, qty, isDiskonDokter, komponenDiskonMap
+            tdk.TindakanId, reg, lyn, nilaiTarif, listPpa, tdk.AuditTrail, occurredAt, effectivePakaiBedId, qty, isDiskonDokter, komponenDiskonMap
         );
     }
 
