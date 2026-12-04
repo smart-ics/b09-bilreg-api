@@ -55,12 +55,12 @@ public class PharmacyQueueEndToEndSimulationTest
     public async Task EndToEnd_Pharmacy_Queue_Lifecycle_Simulation_Succeeds()
     {
         // =========================================================================
-        // SETUP: Service Points in Depot DEPO-FAR-01
+        // SETUP: Service Points in Depot LYAPT
         // SP-FAR-BPJS (Prefix A, Antrean Resep BPJS)
         // SP-FAR-UMUM (Prefix B, Antrean Obat Umum)
         // =========================================================================
-        var spBpjs = PharmacyServicePointModel.Create("SP-FAR-BPJS", "DEPO-FAR-01", "Antrean Resep BPJS", "A");
-        var spUmum = PharmacyServicePointModel.Create("SP-FAR-UMUM", "DEPO-FAR-01", "Antrean Obat Umum", "B");
+        var spBpjs = PharmacyServicePointModel.Create("SP-FAR-BPJS", "LYAPT", "Antrean Resep BPJS", "A");
+        var spUmum = PharmacyServicePointModel.Create("SP-FAR-UMUM", "LYAPT", "Antrean Obat Umum", "B");
 
         _servicePoints.Setup(x => x.Get("SP-FAR-BPJS")).Returns(MayBe.From(spBpjs));
         _servicePoints.Setup(x => x.Get("SP-FAR-UMUM")).Returns(MayBe.From(spUmum));
@@ -93,7 +93,7 @@ public class PharmacyQueueEndToEndSimulationTest
         var inMemoryQueueEntries = new List<ApotekQueueEntryModel>();
         _queueEntries.Setup(x => x.Save(It.IsAny<ApotekQueueEntryModel>()))
             .Callback<ApotekQueueEntryModel>(e => inMemoryQueueEntries.Add(e));
-        _queueEntries.Setup(x => x.ListByPhase("DEPO-FAR-01", ApotekPhaseEnum.TAKEN))
+        _queueEntries.Setup(x => x.ListByPhase("LYAPT", ApotekPhaseEnum.TAKEN))
             .Returns(() => inMemoryQueueEntries.Where(e => e.ApotekPhase == ApotekPhaseEnum.TAKEN).ToList());
 
         var inMemoryMappings = new List<QueueMappingModel>();
@@ -202,7 +202,7 @@ public class PharmacyQueueEndToEndSimulationTest
             LoketKey: "APT-RCV-01",
             LoketType: LoketTypeEnum.PenerimaanResep,
             DisplayName: "Loket Penerimaan 1",
-            DepoFarmasiId: "DEPO-FAR-01",
+            LayananId: "LYAPT",
             AntrianId: "",
             NoUrut: 0,
             ClaimState: LoketClaimStateEnum.Idle,

@@ -1,5 +1,7 @@
 using Bilreg.Application.AdmisiContext.AntrianFeature;
+using Bilreg.Application.AdmisiContext.LayananFeature;
 using Bilreg.Domain.AdmisiContext.AntrianFeature;
+using Bilreg.Domain.AdmisiContext.LayananFeature;
 using MediatR;
 using Nuna.Lib.ValidationHelper;
 
@@ -20,7 +22,7 @@ public sealed record AdmissionQueueKioskDtoResponse(
     string? UpdatedAt,
     string? UpdatedBy,
     string RowVersion,
-    string DepoFarmasiId = "");
+    string LayananId = "");
 
 public sealed record KioskBootConfigDtoResponse(
     string DeviceId,
@@ -31,7 +33,8 @@ public sealed record KioskBootConfigDtoResponse(
     int PrinterProxyPort,
     string? UpdatedAt,
     string? RowVersion,
-    string DepoFarmasiId = "");
+    string LayananId = "",
+    string? LayananName = null);
 
 public sealed record CreateKioskCmd(
     string StationId,
@@ -42,7 +45,7 @@ public sealed record CreateKioskCmd(
     string? Notes,
     IReadOnlyList<AdmissionKioskServicePointDtoResponse> ServicePoints,
     string UserId,
-    string? DepoFarmasiId = "") : IRequest<AdmissionQueueKioskDtoResponse>;
+    string? LayananId = "") : IRequest<AdmissionQueueKioskDtoResponse>;
 
 public sealed record UpdateKioskCmd(
     string StationId,
@@ -52,7 +55,7 @@ public sealed record UpdateKioskCmd(
     string? Notes,
     string RowVersion,
     string UserId,
-    string? DepoFarmasiId = "") : IRequest<AdmissionQueueKioskDtoResponse>;
+    string? LayananId = "") : IRequest<AdmissionQueueKioskDtoResponse>;
 
 public sealed record ReplaceKioskServicePointsCmd(
     string StationId,
@@ -86,7 +89,7 @@ public static class KioskConfigurationMapping
         model.UpdatedAt.ToString("O"),
         model.UpdatedBy,
         model.RowVersion.ToString(),
-        model.DepoFarmasiId);
+        model.LayananId);
 }
 
 public sealed class CreateKioskHandler : IRequestHandler<CreateKioskCmd, AdmissionQueueKioskDtoResponse>
@@ -123,7 +126,7 @@ public sealed class CreateKioskHandler : IRequestHandler<CreateKioskCmd, Admissi
                     new AdmissionKioskServicePointMapping(x.ServicePointId, x.SortOrder)),
                 request.UserId,
                 _clock.Now,
-                request.DepoFarmasiId ?? string.Empty);
+                request.LayananId ?? string.Empty);
             _repo.SaveChanges(model);
             return Task.FromResult(KioskConfigurationMapping.ToDto(model));
         }
@@ -178,7 +181,7 @@ public sealed class UpdateKioskHandler : IRequestHandler<UpdateKioskCmd, Admissi
                 DeviceConfigurationMapping.ParseRowVersion(request.RowVersion),
                 request.UserId,
                 _clock.Now,
-                request.DepoFarmasiId ?? string.Empty);
+                request.LayananId ?? string.Empty);
             _repo.SaveChanges(model);
             return Task.FromResult(KioskConfigurationMapping.ToDto(model));
         }
@@ -315,7 +318,13 @@ public sealed class GetKioskHandler : IRequestHandler<GetKioskQry, AdmissionQueu
 public sealed class GetKioskBootConfigHandler : IRequestHandler<GetKioskBootConfigQry, KioskBootConfigDtoResponse>
 {
     private readonly IAdmissionQueueKioskRepo _repo;
-    public GetKioskBootConfigHandler(IAdmissionQueueKioskRepo repo) => _repo = repo;
+    private readonly ILayananRepo? _layananRepo;
+
+    public GetKioskBootConfigHandler(IAdmissionQueueKioskRepo repo, ILayananRepo? layananRepo = null)
+    {
+        _repo = repo;
+        _layananRepo = layananRepo;
+    }
 
     public Task<KioskBootConfigDtoResponse> Handle(
         GetKioskBootConfigQry request,
@@ -338,6 +347,14 @@ public sealed class GetKioskBootConfigHandler : IRequestHandler<GetKioskBootConf
             throw CreateKioskHandler.MappingRequired(ex.Message);
         }
 
+        string? layananName = null;
+        if (!string.IsNullOrWhiteSpace(kiosk.LayananId) && _layananRepo is not null)
+        {
+            var layanan = _layananRepo.LoadEntity(LayananType.Key(kiosk.LayananId));
+            if (layanan.HasValue)
+                layananName = layanan.Value.LayananName;
+        }
+
         return Task.FromResult(new KioskBootConfigDtoResponse(
             kiosk.StationId,
             "kiosk",
@@ -347,6 +364,7 @@ public sealed class GetKioskBootConfigHandler : IRequestHandler<GetKioskBootConf
             kiosk.PrinterProxyPort,
             kiosk.UpdatedAt.ToString("O"),
             kiosk.RowVersion.ToString(),
-            kiosk.DepoFarmasiId));
+            kiosk.LayananId,
+            layananName));
     }
 }

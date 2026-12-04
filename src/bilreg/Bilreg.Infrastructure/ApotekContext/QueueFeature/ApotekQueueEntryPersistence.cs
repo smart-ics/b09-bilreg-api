@@ -156,7 +156,7 @@ public class ApotekQueueEntryDal : IApotekQueueEntryDal
             SELECT {SelectColumnsPrefix("q")}
             FROM BILRG_AptQueueEntry q
             INNER JOIN BILRG_AptServicePoint sp ON q.ServicePointId = sp.ServicePointId
-            WHERE sp.DepoFarmasiId = @depoId
+            WHERE sp.LayananId = @depoId
               AND q.ApotekPhase NOT IN (6, 8, 9)
               AND q.VodDate = '3000-01-01'
             ORDER BY q.NoUrut ASC
@@ -170,7 +170,7 @@ public class ApotekQueueEntryDal : IApotekQueueEntryDal
             SELECT {SelectColumnsPrefix("q")}
             FROM BILRG_AptQueueEntry q
             INNER JOIN BILRG_AptServicePoint sp ON q.ServicePointId = sp.ServicePointId
-            WHERE sp.DepoFarmasiId = @depoId
+            WHERE sp.LayananId = @depoId
               AND q.ApotekPhase = @phase
               AND q.VodDate = '3000-01-01'
             ORDER BY q.NoUrut ASC

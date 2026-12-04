@@ -164,7 +164,7 @@ public class PharmacyQueueCallPenerimaanCmdHandler
         }
         else
         {
-            var waitingTickets = _queueEntries.ListByPhase(loket.DepoFarmasiId, ApotekPhaseEnum.TAKEN);
+            var waitingTickets = _queueEntries.ListByPhase(loket.LayananId, ApotekPhaseEnum.TAKEN);
 
             var assignedServicePoints = _loketServicePoints?.ListServicePointsByLoket(request.LoketKey);
             if (assignedServicePoints is { Count: > 0 })
@@ -175,7 +175,7 @@ public class PharmacyQueueCallPenerimaanCmdHandler
 
             var nextTicket = waitingTickets.OrderBy(t => t.NoUrut).FirstOrDefault()
                 ?? throw new InvalidOperationException(
-                    $"No tickets with phase TAKEN waiting in pharmacy depot '{loket.DepoFarmasiId}'.");
+                    $"No tickets with phase TAKEN waiting in pharmacy depot '{loket.LayananId}'.");
 
             targetAntrianId = nextTicket.AntrianId;
             targetNoUrut = nextTicket.NoUrut;
@@ -220,7 +220,7 @@ public class PharmacyQueueCallPenerimaanCmdHandler
             .GetValueOrThrow($"Loket '{request.LoketKey}' not found after call.");
 
         await _publisher.PublishDisplayRefresh(updatedLoket.LoketKey, updatedLoket.AnnouncementVersion, cancellationToken);
-        await _publisher.PublishWorklistRefresh(updatedLoket.DepoFarmasiId, cancellationToken);
+        await _publisher.PublishWorklistRefresh(updatedLoket.LayananId, cancellationToken);
 
         return new PharmacyQueueLoketCallResponse(
             updatedLoket.LoketKey,
@@ -430,7 +430,7 @@ public class PharmacyQueueSkipPenerimaanCmdHandler
         var updatedLoket = _operations.GetLoket(request.LoketKey)
             .GetValueOrThrow($"Loket '{request.LoketKey}' not found after skip.");
 
-        await _publisher.PublishWorklistRefresh(updatedLoket.DepoFarmasiId, cancellationToken);
+        await _publisher.PublishWorklistRefresh(updatedLoket.LayananId, cancellationToken);
         await _publisher.PublishDisplayRefresh(updatedLoket.LoketKey, updatedLoket.AnnouncementVersion, cancellationToken);
 
         return new PharmacyQueueLoketCallResponse(
@@ -535,7 +535,7 @@ public class PharmacyQueueStartPenerimaanCmdHandler
         var ticketOpt = _queueEntries.Get(updatedLoket.AntrianId, updatedLoket.NoUrut);
         var queueLabel = ticketOpt.HasValue ? ticketOpt.Value.QueueLabel : string.Empty;
 
-        await _publisher.PublishWorklistRefresh(updatedLoket.DepoFarmasiId, cancellationToken);
+        await _publisher.PublishWorklistRefresh(updatedLoket.LayananId, cancellationToken);
 
         return new PharmacyQueueLoketCallResponse(
             updatedLoket.LoketKey,
@@ -640,7 +640,7 @@ public class PharmacyQueueReleasePenerimaanCmdHandler
         var updatedLoket = _operations.GetLoket(request.LoketKey)
             .GetValueOrThrow($"Loket '{request.LoketKey}' not found after release.");
 
-        await _publisher.PublishWorklistRefresh(updatedLoket.DepoFarmasiId, cancellationToken);
+        await _publisher.PublishWorklistRefresh(updatedLoket.LayananId, cancellationToken);
         await _publisher.PublishDisplayRefresh(updatedLoket.LoketKey, updatedLoket.AnnouncementVersion, cancellationToken);
 
         return new PharmacyQueueLoketCallResponse(

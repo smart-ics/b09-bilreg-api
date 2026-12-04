@@ -10,7 +10,7 @@ namespace Bilreg.Application.ApotekContext.QueueFeature;
 /// </summary>
 public record PharmacyQueueIntakeReq(
     string ServicePointId = "",
-    string DepoFarmasiId = "",
+    string LayananId = "",
     string UserId = "KIOSK",
     string RegId = "");
 
@@ -40,7 +40,7 @@ public record PharmacyQueueIntakeResponse(
 /// Kueri worklist antrean aktif untuk stasiun kerja petugas farmasi.
 /// </summary>
 public record PharmacyQueueWorklistQry(
-    string DepoFarmasiId,
+    string LayananId,
     string? FilterTab = null,
     ApotekPhaseEnum? Phase = null,
     IReadOnlyList<string>? ServicePointIds = null) : IRequest<PharmacyQueueWorklistResponse>;
@@ -83,7 +83,7 @@ public record PharmacyQueueWorklistItemResponse(
 /// Respons kumpulan antrean worklist per depo farmasi.
 /// </summary>
 public record PharmacyQueueWorklistResponse(
-    string DepoFarmasiId,
+    string LayananId,
     IReadOnlyList<PharmacyQueueWorklistItemResponse> Items,
     int TotalCount,
     int WaitingCount,
@@ -147,7 +147,7 @@ public record PharmacyLoketStatusResponse(
     string LoketKey,
     string DisplayName,
     LoketTypeEnum LoketType,
-    string DepoFarmasiId,
+    string LayananId,
     string AntrianId,
     int NoUrut,
     string QueueLabel,
@@ -268,10 +268,11 @@ public record PharmacyQueueCompleteHandoverResponse(
 /// </summary>
 public record PharmacyServicePointResponse(
     string ServicePointId,
-    string DepoFarmasiId,
+    string LayananId,
     string DisplayName,
     string QueuePrefix,
-    bool Active);
+    bool Active,
+    string? LayananName = null);
 
 #endregion
 

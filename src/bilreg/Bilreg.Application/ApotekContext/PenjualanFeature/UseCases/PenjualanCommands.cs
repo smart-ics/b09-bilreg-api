@@ -284,7 +284,7 @@ public class PenjualanCreateFromTelaahHandler : IRequestHandler<PenjualanCreateF
                     if (_publisher != null)
                     {
                         var spOpt = _servicePointRepo?.Get(entry.ServicePointId);
-                        var depoId = spOpt?.HasValue == true ? spOpt.Value.Value.DepoFarmasiId : "";
+                        var depoId = spOpt?.HasValue == true ? spOpt.Value.Value.LayananId : "";
                         await _publisher.PublishWorklistRefresh(depoId, cancellationToken);
                     }
                 }
@@ -496,7 +496,7 @@ public class PenjualanCreateFromTelaahHandler : IRequestHandler<PenjualanCreateF
 
                 var spOpt = _servicePointRepo?.Get(entry.ServicePointId);
                 if (spOpt?.HasValue == true)
-                    depoIdToRefresh = spOpt.Value.Value.DepoFarmasiId;
+                    depoIdToRefresh = spOpt.Value.Value.LayananId;
             }
         }
 
@@ -981,7 +981,7 @@ public class PenjualanCreateDirectHandler : IRequestHandler<PenjualanCreateDirec
 
                 var spOpt = _servicePointRepo?.Get(entry.ServicePointId);
                 if (spOpt?.HasValue == true)
-                    depoIdToRefresh = spOpt.Value.Value.DepoFarmasiId;
+                    depoIdToRefresh = spOpt.Value.Value.LayananId;
             }
         }
 
@@ -1167,7 +1167,7 @@ public class PenjualanCreateWalkInHandler : IRequestHandler<PenjualanCreateWalkI
 
                 var spOpt = _servicePointRepo?.Get(entry.ServicePointId);
                 if (spOpt?.HasValue == true)
-                    depoIdToRefresh = spOpt.Value.Value.DepoFarmasiId;
+                    depoIdToRefresh = spOpt.Value.Value.LayananId;
             }
         }
 

@@ -1,6 +1,8 @@
 using Bilreg.Application.AdmisiContext.AntrianFeature;
 using Bilreg.Application.AdmisiContext.AntrianFeature.UseCases;
+using Bilreg.Application.AdmisiContext.LayananFeature;
 using Bilreg.Domain.AdmisiContext.AntrianFeature;
+using Bilreg.Domain.AdmisiContext.LayananFeature;
 using FluentAssertions;
 using Moq;
 using Nuna.Lib.PatternHelper;
@@ -13,6 +15,7 @@ public class AdmissionQueueKioskUseCasesTest
 {
     private readonly Mock<IAdmissionQueueKioskRepo> _kioskRepoMock = new();
     private readonly Mock<IAdmissionServicePointRepo> _servicePointRepoMock = new();
+    private readonly Mock<ILayananRepo> _layananRepoMock = new();
     private readonly Mock<ITglJamProvider> _clockMock = new();
 
     private readonly DateTime _now = new(2026, 11, 18, 10, 0, 0);
@@ -23,7 +26,7 @@ public class AdmissionQueueKioskUseCasesTest
     }
 
     [Fact]
-    public async Task CreateKioskHandler_PharmacyOnlyActiveKiosk_SavesAndReturnsDepoFarmasiId()
+    public async Task CreateKioskHandler_PharmacyOnlyActiveKiosk_SavesAndReturnsLayananId()
     {
         _kioskRepoMock
             .Setup(r => r.LoadEntity(It.Is<IAdmissionQueueKioskKey>(k => k.StationId == "KIOSK-FARM-01")))
@@ -45,19 +48,19 @@ public class AdmissionQueueKioskUseCasesTest
             "Khusus farmasi",
             Array.Empty<AdmissionKioskServicePointDtoResponse>(),
             "admin-1",
-            "DEPO-FAR-01");
+            "LYAPT");
 
         var response = await sut.Handle(cmd, CancellationToken.None);
 
         savedModel.Should().NotBeNull();
-        savedModel!.DepoFarmasiId.Should().Be("DEPO-FAR-01");
+        savedModel!.LayananId.Should().Be("LYAPT");
         savedModel.ServicePoints.Should().BeEmpty();
         response.StationId.Should().Be("KIOSK-FARM-01");
-        response.DepoFarmasiId.Should().Be("DEPO-FAR-01");
+        response.LayananId.Should().Be("LYAPT");
     }
 
     [Fact]
-    public async Task UpdateKioskHandler_UpdatesAndReturnsDepoFarmasiId()
+    public async Task UpdateKioskHandler_UpdatesAndReturnsLayananId()
     {
         var existing = AdmissionQueueKioskModel.Load(
             "KIOSK-01",
@@ -93,19 +96,19 @@ public class AdmissionQueueKioskUseCasesTest
             "Updated notes",
             "2",
             "admin-2",
-            "DEPO-FAR-02");
+            "LYIGD");
 
         var response = await sut.Handle(cmd, CancellationToken.None);
 
         savedModel.Should().NotBeNull();
-        savedModel!.DepoFarmasiId.Should().Be("DEPO-FAR-02");
+        savedModel!.LayananId.Should().Be("LYIGD");
         savedModel.RowVersion.Should().Be(3);
-        response.DepoFarmasiId.Should().Be("DEPO-FAR-02");
+        response.LayananId.Should().Be("LYIGD");
         response.DisplayName.Should().Be("Kiosk Hybrid");
     }
 
     [Fact]
-    public async Task GetKioskBootConfigHandler_PharmacyOnlyActiveKiosk_ReturnsBootConfigWithDepoFarmasiId()
+    public async Task GetKioskBootConfigHandler_PharmacyOnlyActiveKiosk_ReturnsBootConfigWithLayananIdAndName()
     {
         var kiosk = AdmissionQueueKioskModel.Create(
             "KIOSK-FARM-01",
@@ -117,24 +120,28 @@ public class AdmissionQueueKioskUseCasesTest
             Array.Empty<AdmissionKioskServicePointMapping>(),
             "admin-1",
             _now,
-            "DEPO-FAR-01");
+            "LYAPT");
 
         _kioskRepoMock
             .Setup(r => r.LoadEntity(It.Is<IAdmissionQueueKioskKey>(k => k.StationId == "KIOSK-FARM-01")))
             .Returns(MayBe.From(kiosk));
+        _layananRepoMock
+            .Setup(r => r.LoadEntity(It.Is<ILayananKey>(k => k.LayananId == "LYAPT")))
+            .Returns(MayBe.From(LayananType.Default with { LayananId = "LYAPT", LayananName = "Apotek Rawat Jalan" }));
 
-        var sut = new GetKioskBootConfigHandler(_kioskRepoMock.Object);
+        var sut = new GetKioskBootConfigHandler(_kioskRepoMock.Object, _layananRepoMock.Object);
 
         var response = await sut.Handle(new GetKioskBootConfigQry("KIOSK-FARM-01"), CancellationToken.None);
 
         response.DeviceId.Should().Be("KIOSK-FARM-01");
         response.Role.Should().Be("kiosk");
         response.ServicePointIds.Should().BeEmpty();
-        response.DepoFarmasiId.Should().Be("DEPO-FAR-01");
+        response.LayananId.Should().Be("LYAPT");
+        response.LayananName.Should().Be("Apotek Rawat Jalan");
     }
 
     [Fact]
-    public async Task GetKioskBootConfigHandler_ActiveKioskWithoutServicePointAndDepo_ThrowsKioskMappingRequired()
+    public async Task GetKioskBootConfigHandler_ActiveKioskWithoutServicePointAndLayanan_ThrowsKioskMappingRequired()
     {
         var kiosk = AdmissionQueueKioskModel.Load(
             "KIOSK-EMPTY",

@@ -347,7 +347,7 @@ public class PharmacyQueueMapDemandHandler : IRequestHandler<PharmacyQueueMapDem
 
         // 8. Siarkan hint penyegaran worklist ke depo SignalR
         var spOpt = _servicePointRepo.Get(entry.ServicePointId);
-        var depoId = spOpt.HasValue ? spOpt.Value.DepoFarmasiId : string.Empty;
+        var depoId = spOpt.HasValue ? spOpt.Value.LayananId : string.Empty;
         await _publisher.PublishWorklistRefresh(depoId, cancellationToken);
 
         return new PharmacyQueueMapDemandResponse(

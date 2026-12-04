@@ -178,7 +178,7 @@ public class PharmacyQueueV1ControllerTest
 
         capturedCmd.Should().NotBeNull();
         capturedCmd!.ServicePointId.Should().Be("SP01");
-        capturedCmd.DepoFarmasiId.Should().Be("DEPO01");
+        capturedCmd.LayananId.Should().Be("DEPO01");
         capturedCmd.UserId.Should().Be("PETUGAS_01");
     }
 
@@ -234,7 +234,7 @@ public class PharmacyQueueV1ControllerTest
         // Arrange
         PharmacyQueueWorklistQry? capturedQry = null;
         var expectedResponse = new PharmacyQueueWorklistResponse(
-            DepoFarmasiId: "DEPO01",
+            LayananId: "DEPO01",
             Items: [],
             TotalCount: 0,
             WaitingCount: 0,
@@ -255,7 +255,7 @@ public class PharmacyQueueV1ControllerTest
         jsend.data.Should().Be(expectedResponse);
 
         capturedQry.Should().NotBeNull();
-        capturedQry!.DepoFarmasiId.Should().Be("DEPO01");
+        capturedQry!.LayananId.Should().Be("DEPO01");
         capturedQry.FilterTab.Should().Be("Menunggu");
         capturedQry.Phase.Should().Be(ApotekPhaseEnum.TAKEN);
     }
@@ -266,7 +266,7 @@ public class PharmacyQueueV1ControllerTest
         // Arrange
         PharmacyQueueWorklistQry? capturedQry = null;
         var expectedResponse = new PharmacyQueueWorklistResponse(
-            DepoFarmasiId: "DEPO01",
+            LayananId: "DEPO01",
             Items: [],
             TotalCount: 0,
             WaitingCount: 0,
@@ -285,7 +285,7 @@ public class PharmacyQueueV1ControllerTest
         // Assert
         result.Should().BeOfType<OkObjectResult>();
         capturedQry.Should().NotBeNull();
-        capturedQry!.DepoFarmasiId.Should().Be("DEPO01");
+        capturedQry!.LayananId.Should().Be("DEPO01");
         capturedQry.ServicePointIds.Should().BeEquivalentTo(filterPoints);
     }
 
@@ -612,7 +612,7 @@ public class PharmacyQueueV1ControllerTest
         jsend.data.Should().BeEquivalentTo(list);
 
         capturedQry.Should().NotBeNull();
-        capturedQry!.DepoFarmasiId.Should().Be("DEPO01");
+        capturedQry!.LayananId.Should().Be("DEPO01");
         capturedQry.ActiveOnly.Should().BeTrue();
     }
 

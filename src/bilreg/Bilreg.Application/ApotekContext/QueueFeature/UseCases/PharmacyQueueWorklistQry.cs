@@ -52,9 +52,9 @@ public class PharmacyQueueWorklistHandler : IRequestHandler<PharmacyQueueWorklis
         PharmacyQueueWorklistQry request,
         CancellationToken cancellationToken)
     {
-        Guard.Against.NullOrWhiteSpace(request.DepoFarmasiId, nameof(request.DepoFarmasiId));
+        Guard.Against.NullOrWhiteSpace(request.LayananId, nameof(request.LayananId));
 
-        var activeEntries = _queueEntryRepo.ListActiveByDepo(request.DepoFarmasiId);
+        var activeEntries = _queueEntryRepo.ListActiveByDepo(request.LayananId);
 
         if (request.ServicePointIds is { Count: > 0 })
         {
@@ -64,10 +64,10 @@ public class PharmacyQueueWorklistHandler : IRequestHandler<PharmacyQueueWorklis
             activeEntries = activeEntries.Where(e => allowedSpSet.Contains(e.ServicePointId)).ToList();
         }
 
-        var servicePoints = _servicePointRepo.ListByDepo(request.DepoFarmasiId)
+        var servicePoints = _servicePointRepo.ListByLayanan(request.LayananId)
             .ToDictionary(x => x.ServicePointId, StringComparer.OrdinalIgnoreCase);
 
-        var activeClaims = (_queueOpRepo?.ListLoketByDepo(request.DepoFarmasiId) ?? [])
+        var activeClaims = (_queueOpRepo?.ListLoketByDepo(request.LayananId) ?? [])
             .Where(l => l.ClaimState != LoketClaimStateEnum.Idle && !string.IsNullOrWhiteSpace(l.AntrianId))
             .GroupBy(l => (AntrianId: l.AntrianId.Trim().ToUpperInvariant(), l.NoUrut))
             .ToDictionary(g => g.Key, g => g.First());
@@ -229,7 +229,7 @@ public class PharmacyQueueWorklistHandler : IRequestHandler<PharmacyQueueWorklis
         var preparedCount = activeEntries.Count(x => x.ApotekPhase == ApotekPhaseEnum.SIAP_SERAH);
 
         var response = new PharmacyQueueWorklistResponse(
-            request.DepoFarmasiId,
+            request.LayananId,
             orderedItems,
             totalCount,
             waitingCount,

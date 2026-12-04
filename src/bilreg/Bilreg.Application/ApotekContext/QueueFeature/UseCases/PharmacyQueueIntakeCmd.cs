@@ -20,14 +20,14 @@ namespace Bilreg.Application.ApotekContext.QueueFeature.UseCases;
 /// </summary>
 public record PharmacyQueueIntakeCmd(
     string ServicePointId = "",
-    string DepoFarmasiId = "",
+    string LayananId = "",
     string RegId = "",
     string UserId = "KIOSK") : IRequest<PharmacyQueueIntakeResponse>
 {
     public PharmacyQueueIntakeCmd(PharmacyQueueIntakeReq req)
         : this(
             ServicePointId: req.ServicePointId ?? "",
-            DepoFarmasiId: req.DepoFarmasiId ?? "",
+            LayananId: req.LayananId ?? "",
             RegId: req.RegId ?? "",
             UserId: string.IsNullOrWhiteSpace(req.UserId) ? "KIOSK" : req.UserId)
     {
@@ -129,9 +129,9 @@ public class PharmacyQueueIntakeHandler : IRequestHandler<PharmacyQueueIntakeCmd
             response = CommitIntake(winner, servicePoint, sequenceTag, occurredAt, reg, request.UserId);
         }
 
-        var broadcastDepo = !string.IsNullOrWhiteSpace(servicePoint.DepoFarmasiId)
-            ? servicePoint.DepoFarmasiId
-            : request.DepoFarmasiId;
+        var broadcastDepo = !string.IsNullOrWhiteSpace(servicePoint.LayananId)
+            ? servicePoint.LayananId
+            : request.LayananId;
 
         await _publisher.PublishWorklistRefresh(broadcastDepo, cancellationToken);
         return response;
@@ -209,7 +209,7 @@ public class PharmacyQueueIntakeHandler : IRequestHandler<PharmacyQueueIntakeCmd
             trans.Complete();
         }
 
-        var waitingAheadCount = _queueEntries.ListByPhase(servicePoint.DepoFarmasiId, ApotekPhaseEnum.TAKEN)
+        var waitingAheadCount = _queueEntries.ListByPhase(servicePoint.LayananId, ApotekPhaseEnum.TAKEN)
             .Count(x => x.ServicePointId == servicePoint.ServicePointId && x.NoUrut < aptEntry.NoUrut);
 
         return new PharmacyQueueIntakeResponse(

@@ -2,7 +2,7 @@ CREATE TABLE BILRG_AptLoketCurrentCall (
     LoketKey VARCHAR(50) NOT NULL CONSTRAINT DF_BILRG_AptLoketCurrentCall_LoketKey DEFAULT(''),
     LoketType INT NOT NULL CONSTRAINT DF_BILRG_AptLoketCurrentCall_LoketType DEFAULT(1),
     DisplayName VARCHAR(50) NOT NULL CONSTRAINT DF_BILRG_AptLoketCurrentCall_DisplayName DEFAULT(''),
-    DepoFarmasiId VARCHAR(26) NOT NULL CONSTRAINT DF_BILRG_AptLoketCurrentCall_DepoFarmasiId DEFAULT(''),
+    LayananId VARCHAR(5) NOT NULL CONSTRAINT DF_BILRG_AptLoketCurrentCall_LayananId DEFAULT(''),
     AntrianId VARCHAR(26) NOT NULL CONSTRAINT DF_BILRG_AptLoketCurrentCall_AntrianId DEFAULT(''),
     NoUrut INT NOT NULL CONSTRAINT DF_BILRG_AptLoketCurrentCall_NoUrut DEFAULT(0),
     ClaimState INT NOT NULL CONSTRAINT DF_BILRG_AptLoketCurrentCall_ClaimState DEFAULT(0),
@@ -21,7 +21,7 @@ CREATE TABLE BILRG_AptLoketCurrentCall (
     CONSTRAINT PK_BILRG_AptLoketCurrentCall PRIMARY KEY CLUSTERED (LoketKey)
 );
 GO
-CREATE INDEX IX_BILRG_AptLoketCurrentCall_Depo_Type ON BILRG_AptLoketCurrentCall(DepoFarmasiId, LoketType);
+CREATE INDEX IX_BILRG_AptLoketCurrentCall_Layanan_Type ON BILRG_AptLoketCurrentCall(LayananId, LoketType);
 GO
 CREATE INDEX IX_BILRG_AptLoketCurrentCall_Queue ON BILRG_AptLoketCurrentCall(AntrianId, NoUrut);
 GO

@@ -262,7 +262,7 @@ public class PharmacyQueueIntakeHandlerTest
     public async Task Handle_RegId_Bpjs_Issues_PrefixA_Stores_RegId_Without_Auto_Mapping()
     {
         // Arrange
-        var servicePointBpjs = PharmacyServicePointModel.Create("SP-FAR-BPJS", "DEPO-FAR-01", "Antrean Resep BPJS", "A");
+        var servicePointBpjs = PharmacyServicePointModel.Create("SP-FAR-BPJS", "LYAPT", "Antrean Resep BPJS", "A");
         _servicePoints.Setup(x => x.Get("SP-FAR-BPJS")).Returns(MayBe.From(servicePointBpjs));
 
         var dokterReff = new DokterReff("D01", "dr. Budi, Sp.A");
@@ -294,7 +294,7 @@ public class PharmacyQueueIntakeHandlerTest
 
         _antrianFactory.Setup(x => x.Create(It.IsAny<ServicePointType>(), businessDate)).Returns(queue);
         _sequencer.Setup(x => x.GetNextNoUrut(It.IsAny<string>())).Returns(1);
-        _queueEntries.Setup(x => x.ListByPhase("DEPO-FAR-01", ApotekPhaseEnum.TAKEN)).Returns([]);
+        _queueEntries.Setup(x => x.ListByPhase("LYAPT", ApotekPhaseEnum.TAKEN)).Returns([]);
         _publisher.Setup(x => x.PublishWorklistRefresh(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .Returns(Task.CompletedTask);
 
@@ -334,7 +334,7 @@ public class PharmacyQueueIntakeHandlerTest
     public async Task Handle_RegId_Umum_Allocates_SP_FAR_UMUM_PrefixB()
     {
         // Arrange
-        var servicePointUmum = PharmacyServicePointModel.Create("SP-FAR-UMUM", "DEPO-FAR-01", "Antrean Obat Umum", "B");
+        var servicePointUmum = PharmacyServicePointModel.Create("SP-FAR-UMUM", "LYAPT", "Antrean Obat Umum", "B");
         _servicePoints.Setup(x => x.Get("SP-FAR-UMUM")).Returns(MayBe.From(servicePointUmum));
 
         var regUmum = new RegModel(
@@ -363,7 +363,7 @@ public class PharmacyQueueIntakeHandlerTest
 
         _antrianFactory.Setup(x => x.Create(It.IsAny<ServicePointType>(), businessDate)).Returns(queue);
         _sequencer.Setup(x => x.GetNextNoUrut(It.IsAny<string>())).Returns(2);
-        _queueEntries.Setup(x => x.ListByPhase("DEPO-FAR-01", ApotekPhaseEnum.TAKEN)).Returns([]);
+        _queueEntries.Setup(x => x.ListByPhase("LYAPT", ApotekPhaseEnum.TAKEN)).Returns([]);
         _publisher.Setup(x => x.PublishWorklistRefresh(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .Returns(Task.CompletedTask);
 
@@ -398,7 +398,7 @@ public class PharmacyQueueIntakeHandlerTest
     public async Task Handle_Antrean_Umum_Without_RegId_Allocates_SP_FAR_UMUM_PrefixB()
     {
         // Arrange
-        var servicePointUmum = PharmacyServicePointModel.Create("SP-FAR-UMUM", "DEPO-FAR-01", "Antrean Obat Umum", "B");
+        var servicePointUmum = PharmacyServicePointModel.Create("SP-FAR-UMUM", "LYAPT", "Antrean Obat Umum", "B");
         _servicePoints.Setup(x => x.Get("SP-FAR-UMUM")).Returns(MayBe.From(servicePointUmum));
 
         var businessDate = DateOnly.FromDateTime(_now);
@@ -412,7 +412,7 @@ public class PharmacyQueueIntakeHandlerTest
 
         _antrianFactory.Setup(x => x.Create(It.IsAny<ServicePointType>(), businessDate)).Returns(queue);
         _sequencer.Setup(x => x.GetNextNoUrut(It.IsAny<string>())).Returns(3);
-        _queueEntries.Setup(x => x.ListByPhase("DEPO-FAR-01", ApotekPhaseEnum.TAKEN)).Returns([]);
+        _queueEntries.Setup(x => x.ListByPhase("LYAPT", ApotekPhaseEnum.TAKEN)).Returns([]);
         _publisher.Setup(x => x.PublishWorklistRefresh(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .Returns(Task.CompletedTask);
 
