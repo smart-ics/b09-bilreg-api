@@ -45,7 +45,7 @@ public class RejectSessionHandler : IRequestHandler<RejectSessionCommand, Reject
             throw new KeyNotFoundException($"Stock opname session with ID '{request.SessionId}' not found.");
 
         var session = maybe.Value;
-        session.Reject(request.Disposition, request.Notes, request.RejectedBy, request.RejectedAt);
+        session.Reject(request.Disposition, request.Notes, request.RejectedBy, StockOpnameSessionModel.NormalizeToUtc(request.RejectedAt));
 
         _sessionRepo.SaveChanges(session);
 

@@ -10,6 +10,7 @@ using Bilreg.Infrastructure.InventoryContext.StockLedgerFeature;
 using Bilreg.Infrastructure.InventoryContext.OpnameFeature.Dals;
 using Bilreg.Infrastructure.InventoryContext.OpnameFeature.Repos;
 using Bilreg.Infrastructure.InventoryContext.OpnameFeature.Services;
+using Bilreg.Infrastructure.Shared.Helpers;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Bilreg.Infrastructure.InventoryContext;
@@ -45,7 +46,10 @@ public static class InventoryContextConfig
         services.AddScoped<IStockOpnameAdjustmentDal, StockOpnameAdjustmentDal>();
         services.AddScoped<IStockOpnameSessionRepo, StockOpnameSessionRepo>();
         services.AddScoped<IStockOpnameAdjustmentRepo, StockOpnameAdjustmentRepo>();
-        services.AddScoped<ISystemQuantityReconstructionService, SystemQuantityReconstructionService>();
+        services.AddScoped<ISystemQuantityReconstructionService>(sp =>
+            new SystemQuantityReconstructionService(
+                sp.GetRequiredService<ISqlDatabase>(),
+                sp.GetService<ISqlServerClock>()));
         services.AddScoped<IOpnameItemInfoProvider, OpnameItemInfoProvider>();
 
         return services;

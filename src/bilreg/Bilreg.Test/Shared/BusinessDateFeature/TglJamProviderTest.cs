@@ -110,5 +110,7 @@ public class TglJamProviderTest
             CallCount++;
             return value;
         }
+
+        public TimeSpan GetUtcOffset() => TimeSpan.FromHours(7);
     }
 }

@@ -747,5 +747,34 @@ public class SessionLifecycleCommandsTests
         await act.Should().ThrowAsync<InvalidOperationException>()
             .WithMessage("*Cannot cancel a rejected session*");
     }
+
+    [Fact]
+    public async Task CreateAndCancelSession_ShouldProduceUtcDateTimeKinds()
+    {
+        // Arrange
+        _sessionRepoMock.Setup(r => r.HasActiveSessionAtLocation("FAR01")).Returns(false);
+        var createHandler = new CreateSessionHandler(_sessionRepoMock.Object);
+        var unspecifiedCutoff = new DateTime(2026, 12, 4, 3, 0, 0, DateTimeKind.Unspecified);
+
+        // Act
+        var created = await createHandler.Handle(
+            new CreateSessionCommand("FAR01", SessionScopeEnum.Full, unspecifiedCutoff, "USR01", SessionId: "SES-UTC-01"),
+            CancellationToken.None);
+
+        // Assert
+        created.CutoffDate.Kind.Should().Be(DateTimeKind.Utc);
+        created.CreatedAt.Kind.Should().Be(DateTimeKind.Utc);
+
+        var session = CreateSampleSession("SES-UTC-01", status: SessionStatusEnum.Draft);
+        _sessionRepoMock.Setup(r => r.LoadEntity(It.Is<IStockOpnameSessionKey>(k => k.SessionId == "SES-UTC-01")))
+            .Returns(MayBe.From(session));
+
+        var cancelHandler = new CancelSessionHandler(_sessionRepoMock.Object);
+        var cancelled = await cancelHandler.Handle(
+            new CancelSessionCommand("SES-UTC-01", "Test", "USR01"),
+            CancellationToken.None);
+
+        cancelled.CancelledAt.Kind.Should().Be(DateTimeKind.Utc);
+    }
     #endregion
 }
