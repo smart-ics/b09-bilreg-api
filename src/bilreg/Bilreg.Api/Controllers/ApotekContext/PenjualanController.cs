@@ -285,5 +285,19 @@ public class PenjualanController : ControllerBase
         var result = await _mediator.Send(new PenjualanSearchResepQry(searchQuery, targetDate));
         return Ok(new JSendOk(result));
     }
+
+    /// <summary>
+    /// GET /api/v1/apotek/penjualan/search-obat: Pencarian obat/BMHP aktif untuk Mode 2 (Direct / Resep Kertas).
+    /// </summary>
+    [HttpGet("search-obat")]
+    public async Task<IActionResult> SearchObat(
+        [FromQuery] string keyword = "",
+        [FromQuery] string layananId = "",
+        [FromQuery] string? tipeJaminanId = null,
+        [FromQuery] int limit = 20)
+    {
+        var result = await _mediator.Send(new PenjualanSearchObatQry(keyword, layananId, tipeJaminanId, limit));
+        return Ok(new JSendOk(result));
+    }
 }
 

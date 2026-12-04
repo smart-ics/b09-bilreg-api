@@ -204,3 +204,43 @@ public class FakeRegRepo : Bilreg.Application.AdmisiContext.RegFeature.IRegRepo
         throw new NotImplementedException();
     }
 }
+
+public class InMemoryBrgRepo : Bilreg.Application.BrgContext.BrgFeature.IBrgRepo
+{
+    public Dictionary<string, Bilreg.Domain.BrgContext.BrgFeature.IBrg> Store { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    public void SaveChanges(Bilreg.Domain.BrgContext.BrgFeature.IBrg model) => Store[model.BrgId] = model;
+
+    public MayBe<Bilreg.Domain.BrgContext.BrgFeature.IBrg> LoadEntity(Bilreg.Domain.BrgContext.BrgFeature.IBrgKey key)
+        => Store.TryGetValue(key.BrgId, out var model)
+            ? MayBe.From(model)
+            : MayBe<Bilreg.Domain.BrgContext.BrgFeature.IBrg>.None;
+
+    public void DeleteEntity(Bilreg.Domain.BrgContext.BrgFeature.IBrgKey key) => Store.Remove(key.BrgId);
+
+    public IEnumerable<Bilreg.Application.BrgContext.BrgFeature.BrgView> ListData(string keyword)
+        => Store.Values
+            .Where(x => x.BrgName.Contains(keyword, StringComparison.OrdinalIgnoreCase)
+                     || x.BrgId.Contains(keyword, StringComparison.OrdinalIgnoreCase))
+            .Select(Bilreg.Application.BrgContext.BrgFeature.BrgView.FromModel)
+            .ToList();
+}
+
+public class InMemoryPakaiBrgRepo : Bilreg.Application.InventoryContext.PakaiBrgFeature.IPakaiBrgRepo
+{
+    public Dictionary<string, List<Bilreg.Application.InventoryContext.PakaiBrgFeature.PakaiBrgStokLokasiView>> StokByLayanan { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    public void SaveChanges(Bilreg.Domain.InventoryContext.PakaiBrgFeature.PakaiBrgModel model) { }
+
+    public MayBe<Bilreg.Domain.InventoryContext.PakaiBrgFeature.PakaiBrgModel> LoadEntity(Bilreg.Domain.InventoryContext.PakaiBrgFeature.IPakaiBrgKey key)
+        => MayBe<Bilreg.Domain.InventoryContext.PakaiBrgFeature.PakaiBrgModel>.None;
+
+    public IEnumerable<Bilreg.Domain.InventoryContext.PakaiBrgFeature.PakaiBrgModel> ListByLayanan(
+        Bilreg.Domain.AdmisiContext.LayananFeature.ILayananKey layanan,
+        Nuna.Lib.ValidationHelper.Periode periode)
+        => [];
+
+    public IEnumerable<Bilreg.Application.InventoryContext.PakaiBrgFeature.PakaiBrgStokLokasiView> ListStokLokasi(
+        Bilreg.Domain.AdmisiContext.LayananFeature.ILayananKey layanan)
+        => StokByLayanan.TryGetValue(layanan.LayananId, out var list) ? list : [];
+}

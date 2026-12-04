@@ -691,6 +691,78 @@ public class PenjualanApiTest
         data[0].GetProperty("isBilled").GetBoolean().Should().BeTrue();
     }
 
+    [Fact]
+    public async Task API13_SearchObat_unauthenticated_returns_401()
+    {
+        try
+        {
+            ApotekApiTestAuthHandler.IsAuthenticated = false;
+            var client = _factory.CreateUnauthenticatedClient();
+
+            var response = await client.GetAsync("/api/v1/apotek/penjualan/search-obat?keyword=para&layananId=FAR01");
+
+            response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        }
+        finally
+        {
+            ApotekApiTestAuthHandler.IsAuthenticated = true;
+        }
+    }
+
+    [Fact]
+    public async Task API14_SearchObat_returns_200_with_camelCase_fields_including_zero_stock()
+    {
+        var brg1 = new Moq.Mock<IBrg>();
+        brg1.Setup(x => x.BrgId).Returns("B01");
+        brg1.Setup(x => x.BrgName).Returns("Paracetamol 500mg");
+        brg1.Setup(x => x.IsAktif).Returns(true);
+        brg1.Setup(x => x.KetBarang).Returns("");
+        brg1.Setup(x => x.GroupRekDk).Returns(GroupRekDkType.Default);
+        brg1.Setup(x => x.SatuanKecil).Returns(new SatuanType("TAB", "Tablet"));
+
+        var brg2 = new Moq.Mock<IBrg>();
+        brg2.Setup(x => x.BrgId).Returns("B02");
+        brg2.Setup(x => x.BrgName).Returns("Paracetamol Sirup");
+        brg2.Setup(x => x.IsAktif).Returns(true);
+        brg2.Setup(x => x.KetBarang).Returns("");
+        brg2.Setup(x => x.GroupRekDk).Returns(GroupRekDkType.Default);
+        brg2.Setup(x => x.SatuanKecil).Returns(new SatuanType("BTL", "Botol"));
+
+        _factory.Harness.BrgRepo.SaveChanges(brg1.Object);
+        _factory.Harness.BrgRepo.SaveChanges(brg2.Object);
+        _factory.Harness.PakaiBrgRepo.StokByLayanan["FAR01"] =
+        [
+            new Bilreg.Application.InventoryContext.PakaiBrgFeature.PakaiBrgStokLokasiView(
+                "B01", "Paracetamol 500mg", 15m, "TAB", "Tablet", "", 1000m, [])
+        ];
+        _factory.Harness.PricingPort.CustomPrices["B01"] = new Bilreg.Application.ApotekContext.PenjualanFeature.TrkTarifItemPricingResult(
+            "B01", "JKN00", 1250m, 0m, 0m, 0m, 1000m, 25m, false, false, 0m);
+        _factory.Harness.PricingPort.CustomPrices["B02"] = new Bilreg.Application.ApotekContext.PenjualanFeature.TrkTarifItemPricingResult(
+            "B02", "JKN00", 8500m, 0m, 0m, 0m, 6800m, 25m, false, false, 0m);
+
+        var client = _factory.CreateAuthenticatedClient();
+
+        var response = await client.GetAsync("/api/v1/apotek/penjualan/search-obat?keyword=para&layananId=FAR01&tipeJaminanId=JKN00");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var data = await Data(response);
+        data.GetArrayLength().Should().Be(2);
+
+        data[0].GetProperty("brgId").GetString().Should().Be("B01");
+        data[0].GetProperty("brgName").GetString().Should().Be("Paracetamol 500mg");
+        data[0].GetProperty("satuanId").GetString().Should().Be("TAB");
+        data[0].GetProperty("satuanName").GetString().Should().Be("Tablet");
+        data[0].GetProperty("stok").GetDecimal().Should().Be(15m);
+        data[0].GetProperty("harga").GetDecimal().Should().Be(1250m);
+
+        data[1].GetProperty("brgId").GetString().Should().Be("B02");
+        data[1].GetProperty("brgName").GetString().Should().Be("Paracetamol Sirup");
+        data[1].GetProperty("satuanId").GetString().Should().Be("BTL");
+        data[1].GetProperty("satuanName").GetString().Should().Be("Botol");
+        data[1].GetProperty("stok").GetDecimal().Should().Be(0m);
+        data[1].GetProperty("harga").GetDecimal().Should().Be(8500m);
+    }
+
     #endregion
 
     #region Private Fixtures
