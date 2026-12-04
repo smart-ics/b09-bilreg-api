@@ -18,6 +18,7 @@ using Bilreg.Domain.LabContext.LabResultFeature;
 using Bilreg.Domain.PasienContext.PasienFeature;
 using Bilreg.Domain.Shared.Helpers.CommonValueObjects;
 using FluentAssertions;
+using Microsoft.Extensions.Options;
 using Moq;
 using Nuna.Lib.PatternHelper;
 using Xunit;
@@ -538,7 +539,8 @@ public class LabOrderGetHandlerTest
         var sut = new LabOrderGetHandler(
             _repo.Object,
             tindakanBarangRepo: tindakanBarangRepo.Object,
-            labOrderBomProcessor: bomProcessor.Object);
+            labOrderBomProcessor: bomProcessor.Object,
+            labOptions: Options.Create(new LabOptions { LayananLabId = "4LB01" }));
 
         // Act
         var result = await sut.Handle(new LabOrderGetQuery(order.OrderId), CancellationToken.None);
@@ -554,5 +556,54 @@ public class LabOrderGetHandlerTest
         bom.QtyKecilDeducted.Should().Be(0m);
         bom.PakaiBrgId.Should().BeEmpty();
         bom.IsVoid.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Handle_WhenOrderedAndNoRealizedRows_WithRequestLayananLabId_OverridesLabOptions()
+    {
+        var order = CreateSampleOrder();
+        _repo.Setup(r => r.LoadEntity(It.Is<ILabOrderKey>(k => k.OrderId == order.OrderId)))
+            .Returns(MayBe.From(order));
+
+        var tindakanBarangRepo = new Mock<ITindakanBarangRepo>();
+        tindakanBarangRepo.Setup(r => r.ListByTindakanId(order.OrderId)).Returns([]);
+
+        var bomProcessor = new Mock<ILabOrderBomProcessor>();
+        bomProcessor.Setup(p => p.PreviewRequirements(order, "4LB02"))
+            .Returns([]);
+
+        var sut = new LabOrderGetHandler(
+            _repo.Object,
+            tindakanBarangRepo: tindakanBarangRepo.Object,
+            labOrderBomProcessor: bomProcessor.Object,
+            labOptions: Options.Create(new LabOptions { LayananLabId = "4LB01" }));
+
+        await sut.Handle(new LabOrderGetQuery(order.OrderId, " 4LB02 "), CancellationToken.None);
+
+        bomProcessor.Verify(p => p.PreviewRequirements(order, "4LB02"), Times.Once);
+    }
+
+    [Fact]
+    public async Task Handle_WhenOrderedAndNoRealizedRows_WhenBothLayananLabIdMissing_ThrowsInvalidOperationException()
+    {
+        var order = CreateSampleOrder();
+        _repo.Setup(r => r.LoadEntity(It.Is<ILabOrderKey>(k => k.OrderId == order.OrderId)))
+            .Returns(MayBe.From(order));
+
+        var tindakanBarangRepo = new Mock<ITindakanBarangRepo>();
+        tindakanBarangRepo.Setup(r => r.ListByTindakanId(order.OrderId)).Returns([]);
+
+        var bomProcessor = new Mock<ILabOrderBomProcessor>();
+
+        var sut = new LabOrderGetHandler(
+            _repo.Object,
+            tindakanBarangRepo: tindakanBarangRepo.Object,
+            labOrderBomProcessor: bomProcessor.Object,
+            labOptions: Options.Create(new LabOptions { LayananLabId = "  " }));
+
+        var act = async () => await sut.Handle(new LabOrderGetQuery(order.OrderId, null), CancellationToken.None);
+
+        await act.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("*LayananLabId tidak ditemukan*");
     }
 }
