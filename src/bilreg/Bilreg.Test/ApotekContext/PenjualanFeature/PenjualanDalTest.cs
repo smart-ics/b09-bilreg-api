@@ -1,8 +1,10 @@
 using System.Data.SqlClient;
 using Bilreg.Application.ApotekContext.PenjualanFeature;
+using Bilreg.Application.BrgContext.PricingPolicyFeature;
 using Bilreg.Application.ChargeContext.PricingBarangFeature;
 using Bilreg.Domain.ApotekContext.PenjualanFeature;
 using Bilreg.Domain.ApotekContext.Shared;
+using Bilreg.Domain.BrgContext.PricingPolicyFeature;
 using Bilreg.Domain.ChargeContext.PricingBarangFeature;
 using Bilreg.Domain.PaymentContext.TrsBillFeature;
 using Bilreg.Infrastructure.ApotekContext.PenjualanFeature;
@@ -422,13 +424,21 @@ public class PenjualanDalTest
     public async Task TrkTarifPricingAdapter_CollaboratesWithPricingCalculator()
     {
         var mockCalculator = new Mock<IItemPricingCalculator>();
+        var mockHargaJualDal = new Mock<IBrgHargaJualDal>();
         var date = new DateTime(2026, 10, 18);
 
+        // Legacy price code resolution: JKN00 -> J1 (rawat jalan), J2 (rawat inap)
+        mockHargaJualDal
+            .Setup(x => x.ResolveTipeBrg("JKN00", false))
+            .Returns(new TipeBrgPricingConfig(
+                new TipeBrgReff("J1", "JAMINAN KESEHATAN"),
+                DefaultProfit: 0m, DefaultBiayaPerBarang: 0m, DefaultTax: 0m, DefaultDiskon: 0m));
+
         mockCalculator
-            .Setup(x => x.CalculateAsync("BRG01", "UM", date, 5, "TAB", It.IsAny<CancellationToken>()))
+            .Setup(x => x.CalculateAsync("BRG01", "J1", date, 5, "TAB", It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ItemPriceCalculationResultDto(
                 BarangId: "BRG01",
-                TipeHargaId: "UM",
+                TipeHargaId: "J1",
                 TransactionDate: date,
                 Qty: 5,
                 SatuanId: "TAB",
@@ -450,9 +460,9 @@ public class PenjualanDalTest
             .Setup(x => x.CalculateRounding(12345m, 100, RoundingModeEnum.Normal))
             .Returns(new RoundingEvaluationResultDto(12345m, 12300m, -45m, 100, RoundingModeEnum.Normal));
 
-        var sut = new TrkTarifPricingAdapter(mockCalculator.Object);
+        var sut = new TrkTarifPricingAdapter(mockCalculator.Object, mockHargaJualDal.Object);
 
-        var req = new TrkTarifItemPricingRequest("BRG01", "00000", date, 5m, "TAB");
+        var req = new TrkTarifItemPricingRequest("BRG01", "JKN00", date, 5m, "TAB");
         var result = await sut.CalculateItemPriceAsync(req);
 
         result.BrgId.Should().Be("BRG01");
@@ -460,11 +470,62 @@ public class PenjualanDalTest
         result.DiskonPersen.Should().Be(5m);
         result.BiayaPerObat_r.Should().Be(1000m);
         result.HnaApplied.Should().Be(2000m);
+        result.TipeHargaId.Should().Be("J1");
 
         var rounding = sut.CalculateRounding(12345m, 100, 1);
         rounding.TotalBeforeRounding.Should().Be(12345m);
         rounding.TotalAfterRounding.Should().Be(12300m);
         rounding.RoundingDifference.Should().Be(-45m);
+    }
+
+    [Theory]
+    [InlineData("00000", false, "RJ")]
+    [InlineData("00000", true, "RI")]
+    [InlineData("JKN00", false, "J1")]
+    [InlineData("JKN00", true, "J2")]
+    public async Task TrkTarifPricingAdapter_ResolvesLegacyPriceCode_AndPassesToCalculator(
+        string tipeJaminanId, bool isRanap, string expectedPriceCode)
+    {
+        var mockCalculator = new Mock<IItemPricingCalculator>();
+        var mockHargaJualDal = new Mock<IBrgHargaJualDal>();
+        var date = new DateTime(2026, 10, 18);
+
+        mockHargaJualDal
+            .Setup(x => x.ResolveTipeBrg(tipeJaminanId, isRanap))
+            .Returns(new TipeBrgPricingConfig(
+                new TipeBrgReff(expectedPriceCode, "TEST"),
+                DefaultProfit: 0m, DefaultBiayaPerBarang: 0m, DefaultTax: 0m, DefaultDiskon: 0m));
+
+        mockCalculator
+            .Setup(x => x.CalculateAsync("BRG01", expectedPriceCode, date, 1, "", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ItemPriceCalculationResultDto(
+                BarangId: "BRG01",
+                TipeHargaId: expectedPriceCode,
+                TransactionDate: date,
+                Qty: 1,
+                SatuanId: "",
+                Konversi: 1m,
+                HnaApplied: 1000m,
+                MarginPersenApplied: 25m,
+                HargaJualFixApplied: 0m,
+                IsFixedPriceApplied: false,
+                IsHetCapped: false,
+                HetNominal: 0m,
+                HargaJualSatuanDasar: 1250m,
+                HargaJualFinal: 1250m,
+                DiskonDefaultPersen: 0m,
+                BiayaTambahanItem: 0m,
+                BiayaPerObat_r: 0m,
+                BiayaPerResep_R: 0m));
+
+        var sut = new TrkTarifPricingAdapter(mockCalculator.Object, mockHargaJualDal.Object);
+
+        var req = new TrkTarifItemPricingRequest("BRG01", tipeJaminanId, date, 1m, "", isRanap);
+        var result = await sut.CalculateItemPriceAsync(req);
+
+        result.TipeHargaId.Should().Be(expectedPriceCode);
+        mockCalculator.Verify(x => x.CalculateAsync("BRG01", expectedPriceCode, date, 1, "", It.IsAny<CancellationToken>()), Times.Once);
+        mockCalculator.Verify(x => x.CalculateAsync("BRG01", It.Is<string>(c => c != expectedPriceCode), date, 1, "", It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]

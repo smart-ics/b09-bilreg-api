@@ -288,15 +288,18 @@ public class PenjualanController : ControllerBase
 
     /// <summary>
     /// GET /api/v1/apotek/penjualan/search-obat: Pencarian obat/BMHP aktif untuk Mode 2 (Direct / Resep Kertas).
+    /// Parameter isRanap=true memakai konteks penetapan harga rawat inap, selain itu rawat jalan.
+    /// Harga yang tidak dapat ditentukan diserialisasi sebagai null, bukan nol.
     /// </summary>
     [HttpGet("search-obat")]
     public async Task<IActionResult> SearchObat(
         [FromQuery] string keyword = "",
         [FromQuery] string layananId = "",
         [FromQuery] string? tipeJaminanId = null,
-        [FromQuery] int limit = 20)
+        [FromQuery] int limit = 20,
+        [FromQuery] bool isRanap = false)
     {
-        var result = await _mediator.Send(new PenjualanSearchObatQry(keyword, layananId, tipeJaminanId, limit));
+        var result = await _mediator.Send(new PenjualanSearchObatQry(keyword, layananId, tipeJaminanId, limit, isRanap));
         return Ok(new JSendOk(result));
     }
 }

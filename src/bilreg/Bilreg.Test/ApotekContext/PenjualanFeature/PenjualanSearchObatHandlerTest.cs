@@ -5,7 +5,9 @@ using Bilreg.Application.ChargeContext.PricingBarangFeature;
 using Bilreg.Application.InventoryContext.PakaiBrgFeature;
 using Bilreg.Domain.AdmisiContext.LayananFeature;
 using Bilreg.Domain.BrgContext.BrgFeature;
+using Bilreg.Domain.ChargeContext.PricingBarangFeature;
 using FluentAssertions;
+using Microsoft.Extensions.Logging;
 using Moq;
 using Nuna.Lib.PatternHelper;
 using Nuna.Lib.ValidationHelper;
@@ -18,6 +20,7 @@ public class PenjualanSearchObatHandlerTest
     private readonly Mock<IPakaiBrgRepo> _pakaiBrgRepo = new();
     private readonly Mock<ITrkTarifPricingPort> _pricingPort = new();
     private readonly Mock<ITglJamProvider> _tglJamProvider = new();
+    private readonly Mock<ILogger<PenjualanSearchObatHandler>> _logger = new();
     private readonly PenjualanSearchObatHandler _sut;
 
     public PenjualanSearchObatHandlerTest()
@@ -27,7 +30,8 @@ public class PenjualanSearchObatHandlerTest
             _brgRepo.Object,
             _pakaiBrgRepo.Object,
             _pricingPort.Object,
-            _tglJamProvider.Object);
+            _tglJamProvider.Object,
+            _logger.Object);
     }
 
     [Theory]
@@ -138,7 +142,7 @@ public class PenjualanSearchObatHandlerTest
     }
 
     [Fact]
-    public async Task Handle_when_HnaNotFoundException_thrown_falls_back_to_zero_harga_per_item()
+    public async Task Handle_when_HnaNotFoundException_thrown_returns_null_harga_and_logs_warning()
     {
         _brgRepo.Setup(x => x.ListData("obat")).Returns(
         [
@@ -158,9 +162,43 @@ public class PenjualanSearchObatHandlerTest
 
         result.Should().HaveCount(2);
         result[0].BrgId.Should().Be("B30");
-        result[0].Harga.Should().Be(0m);
+        result[0].Harga.Should().BeNull(); // nullable: null indicates unavailable
         result[1].BrgId.Should().Be("B31");
         result[1].Harga.Should().Be(4200m);
+
+        // Verify warning logger called with structured fields
+        _logger.Verify(
+            x => x.Log(
+                LogLevel.Warning,
+                It.IsAny<EventId>(),
+                It.Is<It.IsAnyType>((v, t) => v.ToString()!.Contains("harga jual tidak tersedia") &&
+                    v.ToString()!.Contains("BrgId=B30") &&
+                    v.ToString()!.Contains("TipeJaminanId=00000") &&
+                    v.ToString()!.Contains("IsRanap=False")),
+                It.IsAny<HnaNotFoundException>(),
+                It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task Handle_forwards_isRanap_to_pricing_request()
+    {
+        _brgRepo.Setup(x => x.ListData("para")).Returns(
+        [
+            new BrgView("B40", "Paracetamol Test", "", "GR1", IsAktif: true)
+        ]);
+        SetupBrgEntity("B40", "Paracetamol Test", "TAB", "Tablet");
+        _pakaiBrgRepo.Setup(x => x.ListStokLokasi(It.IsAny<ILayananKey>())).Returns([]);
+
+        TrkTarifItemPricingRequest? capturedRequest = null;
+        _pricingPort.Setup(x => x.CalculateItemPrice(It.IsAny<TrkTarifItemPricingRequest>()))
+            .Callback<TrkTarifItemPricingRequest>(req => capturedRequest = req)
+            .Returns(new TrkTarifItemPricingResult("B40", "00000", 1500m, 0m, 0m, 0m, 0m, 0m, false, false, 0m));
+
+        await _sut.Handle(new PenjualanSearchObatQry("para", "FAR01", IsRanap: true), default);
+
+        capturedRequest.Should().NotBeNull();
+        capturedRequest!.IsRanap.Should().BeTrue();
     }
 
     private void SetupBrgEntity(string brgId, string brgName, string satuanId, string satuanName)

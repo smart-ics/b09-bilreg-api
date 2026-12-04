@@ -49,6 +49,8 @@ public class InMemoryPenjualanRepo : IPenjualanRepo
 public class FakeTrkTarifPricingPort : ITrkTarifPricingPort
 {
     public Dictionary<string, TrkTarifItemPricingResult> CustomPrices { get; } = new();
+    public HashSet<string> UnavailablePriceBrgIds { get; } = new(StringComparer.OrdinalIgnoreCase);
+    public List<TrkTarifItemPricingRequest> CapturedRequests { get; } = new();
     public decimal DefaultHargaSatuan { get; set; } = 15000m;
     public decimal DefaultDiskon { get; set; } = 0m;
     public decimal DefaultBiaya_r { get; set; } = 1000m;
@@ -65,6 +67,11 @@ public class FakeTrkTarifPricingPort : ITrkTarifPricingPort
 
     public TrkTarifItemPricingResult CalculateItemPrice(TrkTarifItemPricingRequest request)
     {
+        CapturedRequests.Add(request);
+
+        if (UnavailablePriceBrgIds.Contains(request.BrgId))
+            throw new Bilreg.Application.ChargeContext.PricingBarangFeature.HnaNotFoundException(request.BrgId);
+
         if (CustomPrices.TryGetValue(request.BrgId, out var result))
             return result;
 

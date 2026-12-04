@@ -8,7 +8,8 @@ public record TrkTarifItemPricingRequest(
     string TipeJaminanId,
     DateTime TransactionDate,
     decimal Qty = 1,
-    string SatuanId = "");
+    string SatuanId = "",
+    bool IsRanap = false);
 
 /// <summary>
 /// Hasil evaluasi kalkulasi harga komersial barang, tuslah /r, embalase /R, diskon, dan snapshot HNA/HET.

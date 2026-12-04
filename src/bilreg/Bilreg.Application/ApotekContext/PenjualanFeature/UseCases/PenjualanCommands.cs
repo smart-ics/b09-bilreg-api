@@ -3,6 +3,7 @@ using Bilreg.Application.AdmisiContext.RegFeature;
 using Bilreg.Application.ApotekContext.QueueFeature;
 using Bilreg.Application.ApotekContext.Shared;
 using Bilreg.Application.ApotekContext.TelaahResepFeature;
+using Bilreg.Application.ChargeContext.PricingBarangFeature;
 using Bilreg.Application.PasienContext.PasienFeature;
 using Bilreg.Application.SalesContext.ResepFeature;
 using Bilreg.Domain.AdmisiContext.RegFeature;
@@ -16,6 +17,7 @@ using MediatR;
 using Nuna.Lib.AutoNumberHelper;
 using Nuna.Lib.PatternHelper;
 using Nuna.Lib.TransactionHelper;
+using Nuna.Lib.ValidationHelper;
 
 namespace Bilreg.Application.ApotekContext.PenjualanFeature.UseCases;
 
@@ -706,6 +708,7 @@ public class PenjualanCreateDirectHandler : IRequestHandler<PenjualanCreateDirec
     private readonly IPharmacyQueuePublisher? _publisher;
     private readonly ITrackerPharmacyPort? _trackerPort;
     private readonly IPharmacyServicePointRepo? _servicePointRepo;
+    private readonly ITglJamProvider? _tglJamProvider;
 
     public PenjualanCreateDirectHandler(
         IPenjualanRepo penjualanRepo,
@@ -718,7 +721,8 @@ public class PenjualanCreateDirectHandler : IRequestHandler<PenjualanCreateDirec
         IApotekQueueEntryRepo? queueEntryRepo = null,
         IPharmacyQueuePublisher? publisher = null,
         ITrackerPharmacyPort? trackerPort = null,
-        IPharmacyServicePointRepo? servicePointRepo = null)
+        IPharmacyServicePointRepo? servicePointRepo = null,
+        ITglJamProvider? tglJamProvider = null)
     {
         _penjualanRepo = penjualanRepo;
         _regRepo = regRepo;
@@ -731,6 +735,7 @@ public class PenjualanCreateDirectHandler : IRequestHandler<PenjualanCreateDirec
         _publisher = publisher;
         _trackerPort = trackerPort;
         _servicePointRepo = servicePointRepo;
+        _tglJamProvider = tglJamProvider;
     }
 
     public async Task<string> Handle(PenjualanCreateDirectCmd request, CancellationToken cancellationToken)
@@ -784,7 +789,8 @@ public class PenjualanCreateDirectHandler : IRequestHandler<PenjualanCreateDirec
             }
         }
 
-        var trsDate = request.TransactionDate ?? DateTime.Now;
+        var trsDate = request.TransactionDate ?? _tglJamProvider?.Now ?? DateTime.Now;
+        var isRanap = request.IsRanap ?? (reg.JenisReg == JenisRegEnum.RegInap);
         var penjualanId = !string.IsNullOrWhiteSpace(request.PenjualanId)
             ? request.PenjualanId
             : PenjualanModel.GenerateUniqueId();
@@ -794,12 +800,39 @@ public class PenjualanCreateDirectHandler : IRequestHandler<PenjualanCreateDirec
 
         foreach (var item in request.Items)
         {
-            var pricing = _pricingPort.CalculateItemPrice(new TrkTarifItemPricingRequest(
-                BrgId: item.BrgId,
-                TipeJaminanId: tipeJaminanId,
-                TransactionDate: trsDate,
-                Qty: item.Qty,
-                SatuanId: item.SatuanId));
+            TrkTarifItemPricingResult pricing;
+            try
+            {
+                pricing = _pricingPort.CalculateItemPrice(new TrkTarifItemPricingRequest(
+                    BrgId: item.BrgId,
+                    TipeJaminanId: tipeJaminanId,
+                    TransactionDate: trsDate,
+                    Qty: item.Qty,
+                    SatuanId: item.SatuanId,
+                    IsRanap: isRanap));
+            }
+            catch (Exception ex) when (ex is HnaNotFoundException or KeyNotFoundException)
+            {
+                if (item.CustomHargaSatuan == null)
+                {
+                    throw new ApotekDomainException(
+                        $"Harga jual tidak tersedia untuk barang '{item.BrgId}' - {item.BrgName}. " +
+                        $"Tetapkan Harga Jual Fix atau terbitkan batch HNA terlebih dahulu.");
+                }
+
+                pricing = new TrkTarifItemPricingResult(
+                    BrgId: item.BrgId,
+                    TipeHargaId: tipeJaminanId,
+                    HargaSatuan: item.CustomHargaSatuan.Value,
+                    DiskonPersen: 0m,
+                    BiayaPerObat_r: 0m,
+                    BiayaPerResep_R: 0m,
+                    HnaApplied: 0m,
+                    MarginPersenApplied: 0m,
+                    IsFixedPriceApplied: false,
+                    IsHetCapped: false,
+                    HetNominal: 0m);
+            }
 
             var hargaSatuan = item.CustomHargaSatuan ?? pricing.HargaSatuan;
             var diskon = item.CustomDiskon ?? Math.Round(item.Qty * hargaSatuan * pricing.DiskonPersen / 100m, 2);
@@ -865,7 +898,6 @@ public class PenjualanCreateDirectHandler : IRequestHandler<PenjualanCreateDirec
 
         using var trans = TransHelper.NewScope();
 
-        var isRanap = request.IsRanap ?? (reg.JenisReg == JenisRegEnum.RegInap);
         if (isRanap)
         {
             var chargeReq = new TrkBillingChargeRequest(

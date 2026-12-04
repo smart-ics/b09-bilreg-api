@@ -763,6 +763,52 @@ public class PenjualanApiTest
         data[1].GetProperty("harga").GetDecimal().Should().Be(8500m);
     }
 
+    [Fact]
+    public async Task API15_SearchObat_binds_isRanap_and_serializes_unavailable_price_as_null()
+    {
+        _factory.Harness.PricingPort.CapturedRequests.Clear();
+        _factory.Harness.PricingPort.UnavailablePriceBrgIds.Clear();
+
+        var brgPriced = new Moq.Mock<IBrg>();
+        brgPriced.Setup(x => x.BrgId).Returns("B01");
+        brgPriced.Setup(x => x.BrgName).Returns("Paracetamol 500mg");
+        brgPriced.Setup(x => x.IsAktif).Returns(true);
+        brgPriced.Setup(x => x.KetBarang).Returns("");
+        brgPriced.Setup(x => x.GroupRekDk).Returns(GroupRekDkType.Default);
+        brgPriced.Setup(x => x.SatuanKecil).Returns(new SatuanType("TAB", "Tablet"));
+
+        var brgUnpriced = new Moq.Mock<IBrg>();
+        brgUnpriced.Setup(x => x.BrgId).Returns("B03");
+        brgUnpriced.Setup(x => x.BrgName).Returns("Paracetamol Tanpa Harga");
+        brgUnpriced.Setup(x => x.IsAktif).Returns(true);
+        brgUnpriced.Setup(x => x.KetBarang).Returns("");
+        brgUnpriced.Setup(x => x.GroupRekDk).Returns(GroupRekDkType.Default);
+        brgUnpriced.Setup(x => x.SatuanKecil).Returns(new SatuanType("TAB", "Tablet"));
+
+        _factory.Harness.BrgRepo.SaveChanges(brgPriced.Object);
+        _factory.Harness.BrgRepo.SaveChanges(brgUnpriced.Object);
+        _factory.Harness.PricingPort.CustomPrices["B01"] = new Bilreg.Application.ApotekContext.PenjualanFeature.TrkTarifItemPricingResult(
+            "B01", "JKN00", 1250m, 0m, 0m, 0m, 1000m, 25m, false, false, 0m);
+        _factory.Harness.PricingPort.UnavailablePriceBrgIds.Add("B03");
+
+        var client = _factory.CreateAuthenticatedClient();
+
+        var response = await client.GetAsync("/api/v1/apotek/penjualan/search-obat?keyword=para&layananId=FAR01&tipeJaminanId=JKN00&isRanap=true");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var data = await Data(response);
+        data.GetArrayLength().Should().Be(2);
+
+        data[0].GetProperty("brgId").GetString().Should().Be("B01");
+        data[0].GetProperty("harga").GetDecimal().Should().Be(1250m);
+
+        data[1].GetProperty("brgId").GetString().Should().Be("B03");
+        data[1].GetProperty("harga").ValueKind.Should().Be(System.Text.Json.JsonValueKind.Null);
+
+        _factory.Harness.PricingPort.CapturedRequests.Should().NotBeEmpty();
+        _factory.Harness.PricingPort.CapturedRequests.Should().OnlyContain(r => r.IsRanap);
+    }
+
     #endregion
 
     #region Private Fixtures

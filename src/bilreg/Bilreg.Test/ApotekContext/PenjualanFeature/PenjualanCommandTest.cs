@@ -554,6 +554,89 @@ public class PenjualanCommandTest
         _publisher.Verify(x => x.PublishWorklistRefresh("DEP01", It.IsAny<CancellationToken>()), Times.Once);
     }
 
+    [Fact]
+    public async Task CreateDirect_uses_tglJamProvider_when_TransactionDate_omitted_and_forwards_isRanap()
+    {
+        var reg = SeedReg("REG010", "00000", isRanap: true);
+        var fixedNow = new DateTime(2024, 6, 6, 14, 30, 0);
+        var clock = new Bilreg.Test.Shared.TestTglJamProvider(fixedNow);
+        var sut = new PenjualanCreateDirectHandler(
+            _penjualanRepo, _regRepo, _pricingPort, _billingChargePort, _auth,
+            tglJamProvider: clock);
+
+        var items = new List<PenjualanDirectItemInput>
+        {
+            new("BRG01", "Paracetamol 500mg", "TAB", "Tablet", 2m)
+        };
+
+        var cmd = new PenjualanCreateDirectCmd(
+            UserId: "USER01",
+            RegId: "REG010",
+            DokterId: "DOK001",
+            LayananId: "FAR01",
+            Items: items);
+
+        var penjualanId = await sut.Handle(cmd, default);
+
+        var stored = _penjualanRepo.LoadEntity(new PenjualanKey(penjualanId)).Value;
+        stored.PenjualanDate.Should().Be(fixedNow);
+        _pricingPort.CapturedRequests.Should().ContainSingle(r =>
+            r.BrgId == "BRG01" &&
+            r.TransactionDate == fixedNow &&
+            r.IsRanap);
+    }
+
+    [Fact]
+    public async Task CreateDirect_throws_domain_error_when_price_unavailable_and_no_custom_price()
+    {
+        var reg = SeedReg("REG011", "00000", isRanap: false);
+        _pricingPort.UnavailablePriceBrgIds.Add("BRG_NO_HNA");
+        var sut = new PenjualanCreateDirectHandler(_penjualanRepo, _regRepo, _pricingPort, _billingChargePort, _auth);
+
+        var items = new List<PenjualanDirectItemInput>
+        {
+            new("BRG_NO_HNA", "Obat Tanpa HNA", "TAB", "Tablet", 1m)
+        };
+
+        var cmd = new PenjualanCreateDirectCmd(
+            UserId: "USER01",
+            RegId: "REG011",
+            DokterId: "DOK001",
+            LayananId: "FAR01",
+            Items: items);
+
+        var act = () => sut.Handle(cmd, default);
+        await act.Should().ThrowAsync<ApotekDomainException>()
+            .WithMessage("*BRG_NO_HNA*Obat Tanpa HNA*");
+    }
+
+    [Fact]
+    public async Task CreateDirect_succeeds_when_price_unavailable_but_custom_harga_provided()
+    {
+        var reg = SeedReg("REG012", "00000", isRanap: false);
+        _pricingPort.UnavailablePriceBrgIds.Add("BRG_NO_HNA");
+        var sut = new PenjualanCreateDirectHandler(_penjualanRepo, _regRepo, _pricingPort, _billingChargePort, _auth);
+
+        var items = new List<PenjualanDirectItemInput>
+        {
+            new("BRG_NO_HNA", "Obat Tanpa HNA", "TAB", "Tablet", 1m, CustomHargaSatuan: 5000m)
+        };
+
+        var cmd = new PenjualanCreateDirectCmd(
+            UserId: "USER01",
+            RegId: "REG012",
+            DokterId: "DOK001",
+            LayananId: "FAR01",
+            Items: items);
+
+        var penjualanId = await sut.Handle(cmd, default);
+        penjualanId.Should().StartWith("DU");
+
+        var stored = _penjualanRepo.LoadEntity(new PenjualanKey(penjualanId)).Value;
+        stored.Items.Should().ContainSingle();
+        stored.Items[0].HargaSatuan.Should().Be(5000m);
+    }
+
     #endregion
 
     #region 3. PenjualanCreateWalkInCmd Tests

@@ -4,6 +4,7 @@ using Bilreg.Application.InventoryContext.PakaiBrgFeature;
 using Bilreg.Domain.AdmisiContext.LayananFeature;
 using Bilreg.Domain.BrgContext.BrgFeature;
 using MediatR;
+using Microsoft.Extensions.Logging;
 using Nuna.Lib.ValidationHelper;
 
 namespace Bilreg.Application.ApotekContext.PenjualanFeature.UseCases;
@@ -18,11 +19,14 @@ public record PenjualanSearchObatQry(
     string Keyword,
     string LayananId,
     string? TipeJaminanId = null,
-    int Limit = 20
+    int Limit = 20,
+    bool IsRanap = false
 ) : IRequest<IReadOnlyList<PenjualanSearchObatResponse>>;
 
 /// <summary>
 /// Item hasil pencarian obat/BMHP untuk Mode 2 (Penjualan Direct / Resep Kertas).
+/// <see cref="Harga"/> bernilai <c>null</c> menandakan harga jual belum dapat ditentukan
+/// (misalnya snapshot HNA belum berlaku); bukan harga nol.
 /// </summary>
 public record PenjualanSearchObatResponse(
     string BrgId,
@@ -30,7 +34,7 @@ public record PenjualanSearchObatResponse(
     string SatuanId,
     string SatuanName,
     decimal Stok,
-    decimal Harga
+    decimal? Harga
 );
 
 #endregion
@@ -52,17 +56,20 @@ public class PenjualanSearchObatHandler : IRequestHandler<PenjualanSearchObatQry
     private readonly IPakaiBrgRepo _pakaiBrgRepo;
     private readonly ITrkTarifPricingPort _pricingPort;
     private readonly ITglJamProvider? _tglJamProvider;
+    private readonly ILogger<PenjualanSearchObatHandler>? _logger;
 
     public PenjualanSearchObatHandler(
         IBrgRepo brgRepo,
         IPakaiBrgRepo pakaiBrgRepo,
         ITrkTarifPricingPort pricingPort,
-        ITglJamProvider? tglJamProvider = null)
+        ITglJamProvider? tglJamProvider = null,
+        ILogger<PenjualanSearchObatHandler>? logger = null)
     {
         _brgRepo = brgRepo;
         _pakaiBrgRepo = pakaiBrgRepo;
         _pricingPort = pricingPort;
         _tglJamProvider = tglJamProvider;
+        _logger = logger;
     }
 
     public Task<IReadOnlyList<PenjualanSearchObatResponse>> Handle(
@@ -93,6 +100,7 @@ public class PenjualanSearchObatHandler : IRequestHandler<PenjualanSearchObatQry
             : DefaultTipeJaminanId;
 
         var transactionDate = _tglJamProvider?.Now ?? DateTime.Now;
+        var isRanap = request.IsRanap;
         var results = new List<PenjualanSearchObatResponse>(activeItems.Count);
 
         foreach (var item in activeItems)
@@ -102,7 +110,7 @@ public class PenjualanSearchObatHandler : IRequestHandler<PenjualanSearchObatQry
             var satuanName = brgOpt.HasValue ? brgOpt.Value.SatuanKecil?.SatuanName ?? string.Empty : string.Empty;
 
             var stok = stokMap.TryGetValue(item.BrgId, out var totalStok) ? totalStok : 0m;
-            var harga = ResolveHarga(item.BrgId, effectiveTipeJaminanId, transactionDate, satuanId);
+            var harga = ResolveHarga(item.BrgId, effectiveTipeJaminanId, transactionDate, satuanId, isRanap);
 
             results.Add(new PenjualanSearchObatResponse(
                 BrgId: item.BrgId,
@@ -116,11 +124,17 @@ public class PenjualanSearchObatHandler : IRequestHandler<PenjualanSearchObatQry
         return Task.FromResult<IReadOnlyList<PenjualanSearchObatResponse>>(results);
     }
 
-    private decimal ResolveHarga(
+    /// <summary>
+    /// Menghitung harga jual satuan untuk satu item. Mengembalikan <c>null</c> bila harga
+    /// tidak dapat ditentukan (<see cref="HnaNotFoundException"/> / <see cref="KeyNotFoundException"/>),
+    /// dan mencatat peringatan berisi konteks penetapan harga.
+    /// </summary>
+    private decimal? ResolveHarga(
         string brgId,
         string tipeJaminanId,
         DateTime transactionDate,
-        string satuanId)
+        string satuanId,
+        bool isRanap)
     {
         try
         {
@@ -129,18 +143,40 @@ public class PenjualanSearchObatHandler : IRequestHandler<PenjualanSearchObatQry
                 TipeJaminanId: tipeJaminanId,
                 TransactionDate: transactionDate,
                 Qty: 1,
-                SatuanId: satuanId));
+                SatuanId: satuanId,
+                IsRanap: isRanap));
 
             return pricing.HargaSatuan;
         }
-        catch (HnaNotFoundException)
+        catch (HnaNotFoundException ex)
         {
-            return 0m;
+            LogPricingFailure(brgId, tipeJaminanId, isRanap, transactionDate, ex);
+            return null;
         }
-        catch (KeyNotFoundException)
+        catch (KeyNotFoundException ex)
         {
-            return 0m;
+            LogPricingFailure(brgId, tipeJaminanId, isRanap, transactionDate, ex);
+            return null;
         }
+    }
+
+    private void LogPricingFailure(
+        string brgId,
+        string tipeJaminanId,
+        bool isRanap,
+        DateTime transactionDate,
+        Exception ex)
+    {
+        if (_logger is not { } logger)
+            return;
+
+        logger.LogWarning(
+            ex,
+            "search-obat: harga jual tidak tersedia untuk BrgId={BrgId} (TipeJaminanId={TipeJaminanId}, IsRanap={IsRanap}, TransactionDate={TransactionDate:yyyy-MM-dd}); harga dikembalikan sebagai null.",
+            brgId,
+            tipeJaminanId,
+            isRanap,
+            transactionDate);
     }
 }
 
