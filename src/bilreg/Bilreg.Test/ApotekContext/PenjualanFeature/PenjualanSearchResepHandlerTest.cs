@@ -1,4 +1,5 @@
 using Bilreg.Application.ApotekContext.PenjualanFeature.UseCases;
+using Bilreg.Application.SalesContext.ResepFeature.UseCases;
 using Nuna.Lib.ValidationHelper;
 using Bilreg.Domain.AdmisiContext.LayananFeature;
 using Bilreg.Domain.AdmisiContext.RegFeature;
@@ -342,6 +343,65 @@ public class PenjualanSearchResepHandlerTest
         kp102.TelaahResepId.Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task Racik_prescription_item_returns_populated_ordered_ListItemRacik()
+    {
+        // Arrange
+        var resep = SeedResepRacik("KP-RACIK-01", "REG-RACIK", "MR-RACIK", "Pasien Racik");
+
+        // Act
+        var result = await _sut.Handle(new PenjualanSearchResepQry("KP-RACIK-01"), default);
+
+        // Assert
+        result.Should().ContainSingle();
+        var response = result.First();
+        response.Items.Should().ContainSingle();
+        var item = response.Items.First();
+        item.IsRacik.Should().BeTrue();
+        item.ListItemRacik.Should().NotBeNull();
+        item.ListItemRacik.Should().HaveCount(2);
+
+        // Verify ordered by NoUrut
+        var comp1 = item.ListItemRacik[0];
+        comp1.NoUrut.Should().Be(1);
+        comp1.BrgId.Should().Be("BRG-RACIK-01");
+        comp1.BrgName.Should().Be("Komponen A");
+        comp1.SatuanId.Should().Be("TAB");
+        comp1.SatuanName.Should().Be("Tablet");
+        comp1.Qty.Should().Be(10m);
+        comp1.Dosis.Should().Be(5m);
+        comp1.DosisTxt.Should().Be("5 tablet");
+
+        var comp2 = item.ListItemRacik[1];
+        comp2.NoUrut.Should().Be(2);
+        comp2.BrgId.Should().Be("BRG-RACIK-02");
+        comp2.BrgName.Should().Be("Komponen B");
+        comp2.SatuanId.Should().Be("BTL");
+        comp2.SatuanName.Should().Be("Botol");
+        comp2.Qty.Should().Be(5m);
+        comp2.Dosis.Should().Be(2.5m);
+        comp2.DosisTxt.Should().Be("2.5 ml");
+    }
+
+    [Fact]
+    public async Task Non_racik_prescription_item_returns_empty_ListItemRacik()
+    {
+        // Arrange
+        var resep = SeedResep("KP-NONRACIK-01", "REG-NONRACIK", "MR-NONRACIK", "Pasien Non Racik", ("B01", "Paracetamol", 10m));
+
+        // Act
+        var result = await _sut.Handle(new PenjualanSearchResepQry("KP-NONRACIK-01"), default);
+
+        // Assert
+        result.Should().ContainSingle();
+        var response = result.First();
+        response.Items.Should().ContainSingle();
+        var item = response.Items.First();
+        item.IsRacik.Should().BeFalse();
+        item.ListItemRacik.Should().NotBeNull();
+        item.ListItemRacik.Should().BeEmpty();
+    }
+
     #region Helpers
 
     private ResepModel SeedResep(
@@ -374,6 +434,48 @@ public class PenjualanSearchResepHandlerTest
             var brg = BrgObatType.Default with { BrgId = brgId, BrgName = brgName };
             resep.AddObat(brg, SatuanType.Default, qty, 0, "3x1", "Sesudah Makan", "");
         }
+
+        _resepRepo.SaveChanges(resep);
+        return resep;
+    }
+
+    private ResepModel SeedResepRacik(
+        string resepId,
+        string regId,
+        string pasienId,
+        string pasienName)
+    {
+        var regReff = new RegReff(regId, pasienId, pasienName);
+        var resep = new ResepModel(
+            resepId: resepId,
+            reg: regReff,
+            bodyMetric: BodyMetricType.Default(),
+            dokter: DokterType.Default.ToReff(),
+            layanan: LayananType.Default.ToReff(),
+            layananStok: LayananType.Default.ToReff(),
+            urgenitas: UrgenitasType.Default,
+            tipeBrg: TipeBrgType.Default.ToReff(),
+            iter: 0,
+            description: "Test Racik Prescription",
+            tglRencanaPeriksa: DateTime.Today,
+            resepAsalReffId: AppConst.DASH,
+            voidReason: AppConst.DASH,
+            auditTrail: AuditTrailType.Create("doctor", DateTime.Now),
+            listObat: []);
+
+        // Add racik obat with components
+        var brgRacik = BrgObatType.Default with { BrgId = "BRG-RACIK-WADAH", BrgName = "Racikan Campuran" };
+        var satuan = SatuanType.Default;
+        resep.AddObat(brgRacik, satuan, 1m, 0, "3x1", "Sesudah Makan", "");
+
+        // Get the added obat and add racik components
+        var obatRacik = resep.ListObat.First();
+
+        var brgComp1 = BrgObatType.Default with { BrgId = "BRG-RACIK-01", BrgName = "Komponen A" };
+        obatRacik.AddItemRacik(brgComp1, SatuanType.Default, 10m, 5m, "5 tablet");
+
+        var brgComp2 = BrgObatType.Default with { BrgId = "BRG-RACIK-02", BrgName = "Komponen B" };
+        obatRacik.AddItemRacik(brgComp2, SatuanType.Default, 5m, 2.5m, "2.5 ml");
 
         _resepRepo.SaveChanges(resep);
         return resep;

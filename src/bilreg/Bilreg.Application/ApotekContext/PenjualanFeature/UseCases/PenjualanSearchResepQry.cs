@@ -2,6 +2,7 @@ using Ardalis.GuardClauses;
 using Bilreg.Application.ApotekContext.QueueFeature;
 using Bilreg.Application.ApotekContext.TelaahResepFeature;
 using Bilreg.Application.SalesContext.ResepFeature;
+using Bilreg.Application.SalesContext.ResepFeature.UseCases;
 using Bilreg.Domain.ApotekContext.PenjualanFeature;
 using Nuna.Lib.ValidationHelper;
 using Bilreg.Domain.ApotekContext.QueueFeature;
@@ -81,7 +82,8 @@ public record PenjualanSearchResepItemResponse(
     string AcceptedBrgId,
     string AcceptedBrgName,
     decimal AcceptedQty,
-    string Reason
+    string Reason,
+    IReadOnlyList<ResepGetListItemRacikResponse> ListItemRacik
 );
 
 #endregion
@@ -248,6 +250,25 @@ public class PenjualanSearchResepHandler : IRequestHandler<PenjualanSearchResepQ
                     }
                 }
 
+                // Map ListItemRacik to ResepGetListItemRacikResponse
+                IReadOnlyList<ResepGetListItemRacikResponse> listItemRacik = Array.Empty<ResepGetListItemRacikResponse>();
+                if (obat.IsRacik)
+                {
+                    listItemRacik = obat.ListItemRacik
+                        .OrderBy(x => x.NoUrut)
+                        .Select(itemRacik => new ResepGetListItemRacikResponse(
+                            itemRacik.NoUrut,
+                            itemRacik.Brg.BrgId,
+                            itemRacik.Brg.BrgName,
+                            itemRacik.Satuan.SatuanId,
+                            itemRacik.Satuan.SatuanName,
+                            itemRacik.Qty,
+                            itemRacik.Dosis,
+                            itemRacik.DosisTxt
+                        ))
+                        .ToList();
+                }
+
                 items.Add(new PenjualanSearchResepItemResponse(
                     NoUrut: obat.NoUrut,
                     BrgId: obat.Brg.BrgId,
@@ -262,7 +283,8 @@ public class PenjualanSearchResepHandler : IRequestHandler<PenjualanSearchResepQ
                     AcceptedBrgId: acceptedBrgId,
                     AcceptedBrgName: acceptedBrgName,
                     AcceptedQty: acceptedQty,
-                    Reason: reason
+                    Reason: reason,
+                    ListItemRacik: listItemRacik
                 ));
             }
 
