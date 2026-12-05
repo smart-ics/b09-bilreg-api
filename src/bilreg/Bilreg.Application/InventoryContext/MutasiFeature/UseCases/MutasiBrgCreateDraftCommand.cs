@@ -2,6 +2,7 @@ using System.Data;
 using Ardalis.GuardClauses;
 using Bilreg.Application.AdmisiContext.LayananFeature;
 using Bilreg.Application.BrgContext.BrgFeature;
+using Bilreg.Application.InventoryContext.StockLedgerFeature.Ports;
 using Bilreg.Domain.AdmisiContext.LayananFeature;
 using Bilreg.Domain.BrgContext.BrgFeature;
 using Bilreg.Domain.InventoryContext.MutasiFeature;
@@ -40,7 +41,7 @@ public class MutasiBrgCreateDraftHandler : IRequestHandler<MutasiBrgCreateDraftC
     private readonly IBrgRepo? _brgRepo;
     private readonly ISatuanRepo? _satuanRepo;
     private readonly ISqlDatabase? _sqlDatabase;
-    private readonly IStokLokasiDal? _stokLokasiDal;
+    private readonly ILegacyStockReadPort? _legacyStockReadPort;
 
     public MutasiBrgCreateDraftHandler(
         ILayananRepo layananRepo,
@@ -50,7 +51,7 @@ public class MutasiBrgCreateDraftHandler : IRequestHandler<MutasiBrgCreateDraftC
         IBrgRepo? brgRepo = null,
         ISatuanRepo? satuanRepo = null,
         ISqlDatabase? sqlDatabase = null,
-        IStokLokasiDal? stokLokasiDal = null)
+        ILegacyStockReadPort? legacyStockReadPort = null)
     {
         _layananRepo = layananRepo;
         _orderMutasiRepo = orderMutasiRepo;
@@ -59,7 +60,7 @@ public class MutasiBrgCreateDraftHandler : IRequestHandler<MutasiBrgCreateDraftC
         _brgRepo = brgRepo;
         _satuanRepo = satuanRepo;
         _sqlDatabase = sqlDatabase;
-        _stokLokasiDal = stokLokasiDal;
+        _legacyStockReadPort = legacyStockReadPort;
     }
 
     public Task<MutasiBrgCreateDraftResponse> Handle(MutasiBrgCreateDraftCommand request, CancellationToken cancellationToken)
@@ -138,10 +139,10 @@ public class MutasiBrgCreateDraftHandler : IRequestHandler<MutasiBrgCreateDraftC
             ? ValidateAndCreateItems(request.Items, asal.LayananId)
             : [];
 
-        if (_stokLokasiDal is not null && validatedItems.Count > 0)
+        if (_legacyStockReadPort is not null && validatedItems.Count > 0)
         {
             MutasiBrgBatchValidationHelper.ValidateBatchAvailability(
-                _stokLokasiDal,
+                _legacyStockReadPort,
                 asal.LayananId,
                 validatedItems.Select(x => (x.Brg.BrgId, x.BatchNo, x.ExpiredDate, x.QtyKirim)));
         }
@@ -231,7 +232,7 @@ public class MutasiBrgCreateDraftHandler : IRequestHandler<MutasiBrgCreateDraftC
                 layananAsalId,
                 item.BatchNo ?? string.Empty,
                 item.ExpiredDate,
-                _stokLokasiDal);
+                _legacyStockReadPort);
 
             result.Add(MutasiBrgItemModel.Create(
                 brg: brg.ToReff(),

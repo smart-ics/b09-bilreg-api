@@ -1,14 +1,15 @@
-using System.Data;
-using System.Data.SqlClient;
 using Bilreg.Application.AdmisiContext.LayananFeature;
 using Bilreg.Application.BrgContext.BrgFeature;
 using Bilreg.Application.InventoryContext.LogistikMedisFeature;
 using Bilreg.Application.InventoryContext.LogistikMedisFeature.UseCases;
 using Bilreg.Application.InventoryContext.MutasiFeature;
+using Bilreg.Application.InventoryContext.StockLedgerFeature.UseCases;
 using Bilreg.Domain.AdmisiContext.LayananFeature;
 using Bilreg.Domain.BrgContext.BrgFeature;
+using Bilreg.Domain.InventoryContext;
 using Bilreg.Domain.InventoryContext.MutasiFeature;
 using FluentAssertions;
+using MediatR;
 using Moq;
 using Nuna.Lib.PatternHelper;
 using Nuna.Lib.ValidationHelper;
@@ -20,8 +21,7 @@ public class LogistikMedisBatchCommandsTest
 {
     private readonly Mock<IOrderMutasiRepo> _orderMutasiRepoMock = new();
     private readonly Mock<IMutasiBrgRepo> _mutasiBrgRepoMock = new();
-    private readonly Mock<IMutasiBrgMovementService> _movementServiceMock = new();
-    private readonly Mock<ISqlDatabase> _sqlDatabaseMock = new();
+    private readonly Mock<IMediator> _mediatorMock = new();
     private readonly Mock<ILayananRepo> _layananRepoMock = new();
     private readonly Mock<IBrgRepo> _brgRepoMock = new();
     private readonly Mock<ISatuanRepo> _satuanRepoMock = new();
@@ -29,9 +29,10 @@ public class LogistikMedisBatchCommandsTest
 
     public LogistikMedisBatchCommandsTest()
     {
-        _sqlDatabaseMock
-            .Setup(x => x.ExecuteTransaction(It.IsAny<Action<SqlConnection, SqlTransaction>>()))
-            .Callback<Action<SqlConnection, SqlTransaction>>(action => action(null!, null!));
+        _mediatorMock
+            .Setup(x => x.Send(It.IsAny<PostStockTransferConsequenceCommand>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new PostStockTransferConsequenceResult(
+                PostStockTransferOutcomeEnum.Success, [], 0m, string.Empty, string.Empty, string.Empty));
 
         SetupLayanan("LY01", "Poli Anak");
         SetupLayanan("GD01", "Gudang Farmasi");
@@ -50,8 +51,7 @@ public class LogistikMedisBatchCommandsTest
     private LogistikMedisMutasiKeluarDispatchBatchHandler CreateDispatchBatchHandler() =>
         new(
             _mutasiBrgRepoMock.Object,
-            _movementServiceMock.Object,
-            _sqlDatabaseMock.Object,
+            _mediatorMock.Object,
             _layananRepoMock.Object,
             _brgRepoMock.Object,
             _satuanRepoMock.Object,
@@ -228,8 +228,8 @@ public class LogistikMedisBatchCommandsTest
 
         MutasiBrgModel? savedMutasi = null;
         _mutasiBrgRepoMock
-            .Setup(x => x.SaveChanges(It.IsAny<MutasiBrgModel>(), It.IsAny<IDbConnection>(), It.IsAny<IDbTransaction>()))
-            .Callback<MutasiBrgModel, IDbConnection, IDbTransaction>((m, _, _) => savedMutasi = m);
+            .Setup(x => x.SaveChanges(It.IsAny<MutasiBrgModel>()))
+            .Callback<MutasiBrgModel>(m => savedMutasi = m);
 
         var sut = CreateDispatchBatchHandler();
         var cmd = new LogistikMedisMutasiKeluarDispatchBatchCommand(
@@ -255,9 +255,14 @@ public class LogistikMedisBatchCommandsTest
         savedMutasi.ListItem[0].BatchNo.Should().Be("FEFO-01");
         savedMutasi.ListItem[0].ExpiredDate.Should().Be("2026-10-15");
 
-        _sqlDatabaseMock.Verify(x => x.ExecuteTransaction(It.IsAny<Action<SqlConnection, SqlTransaction>>()), Times.Once);
-        _movementServiceMock.Verify(x => x.DeductStock(savedMutasi, It.IsAny<SqlConnection>(), It.IsAny<SqlTransaction>()), Times.Once);
-        _mutasiBrgRepoMock.Verify(x => x.SaveChanges(savedMutasi, It.IsAny<IDbConnection>(), It.IsAny<IDbTransaction>()), Times.Once);
+        _mediatorMock.Verify(x => x.Send(
+            It.Is<PostStockTransferConsequenceCommand>(c =>
+                c.SourceLayananId == "GD01" &&
+                c.DestLayananId == InventoryLocationIds.LogisticsTransitLayananId &&
+                c.TrsReffId == savedMutasi.MutasiBrgId &&
+                c.StrictBatchFilter),
+            It.IsAny<CancellationToken>()), Times.Exactly(2));
+        _mutasiBrgRepoMock.Verify(x => x.SaveChanges(savedMutasi), Times.Once);
     }
 
     [Fact]
@@ -275,7 +280,8 @@ public class LogistikMedisBatchCommandsTest
         var act = () => sut.Handle(cmd, CancellationToken.None);
 
         await act.Should().ThrowAsync<ArgumentException>();
-        _sqlDatabaseMock.Verify(x => x.ExecuteTransaction(It.IsAny<Action<SqlConnection, SqlTransaction>>()), Times.Never);
+        _mediatorMock.Verify(x => x.Send(It.IsAny<PostStockTransferConsequenceCommand>(), It.IsAny<CancellationToken>()), Times.Never);
+        _mutasiBrgRepoMock.Verify(x => x.SaveChanges(It.IsAny<MutasiBrgModel>()), Times.Never);
     }
 
     [Fact]
@@ -296,7 +302,8 @@ public class LogistikMedisBatchCommandsTest
         var act = () => sut.Handle(cmd, CancellationToken.None);
 
         await act.Should().ThrowAsync<ArgumentException>();
-        _sqlDatabaseMock.Verify(x => x.ExecuteTransaction(It.IsAny<Action<SqlConnection, SqlTransaction>>()), Times.Never);
+        _mediatorMock.Verify(x => x.Send(It.IsAny<PostStockTransferConsequenceCommand>(), It.IsAny<CancellationToken>()), Times.Never);
+        _mutasiBrgRepoMock.Verify(x => x.SaveChanges(It.IsAny<MutasiBrgModel>()), Times.Never);
     }
 
     [Fact]
@@ -309,8 +316,8 @@ public class LogistikMedisBatchCommandsTest
 
         MutasiBrgModel? savedMutasi = null;
         _mutasiBrgRepoMock
-            .Setup(x => x.SaveChanges(It.IsAny<MutasiBrgModel>(), It.IsAny<IDbConnection>(), It.IsAny<IDbTransaction>()))
-            .Callback<MutasiBrgModel, IDbConnection, IDbTransaction>((m, _, _) => savedMutasi = m);
+            .Setup(x => x.SaveChanges(It.IsAny<MutasiBrgModel>()))
+            .Callback<MutasiBrgModel>(m => savedMutasi = m);
 
         var sut = CreateDispatchBatchHandler();
         var cmd = new LogistikMedisMutasiKeluarDispatchBatchCommand(
@@ -344,8 +351,8 @@ public class LogistikMedisBatchCommandsTest
 
         MutasiBrgModel? savedMutasi = null;
         _mutasiBrgRepoMock
-            .Setup(x => x.SaveChanges(It.IsAny<MutasiBrgModel>(), It.IsAny<IDbConnection>(), It.IsAny<IDbTransaction>()))
-            .Callback<MutasiBrgModel, IDbConnection, IDbTransaction>((m, _, _) => savedMutasi = m);
+            .Setup(x => x.SaveChanges(It.IsAny<MutasiBrgModel>()))
+            .Callback<MutasiBrgModel>(m => savedMutasi = m);
 
         var sut = CreateDispatchBatchHandler();
         var cmd = new LogistikMedisMutasiKeluarDispatchBatchCommand(
@@ -393,7 +400,8 @@ public class LogistikMedisBatchCommandsTest
         var act = () => sut.Handle(cmd, CancellationToken.None);
 
         await act.Should().ThrowAsync<InvalidOperationException>();
-        _sqlDatabaseMock.Verify(x => x.ExecuteTransaction(It.IsAny<Action<SqlConnection, SqlTransaction>>()), Times.Never);
+        _mediatorMock.Verify(x => x.Send(It.IsAny<PostStockTransferConsequenceCommand>(), It.IsAny<CancellationToken>()), Times.Never);
+        _mutasiBrgRepoMock.Verify(x => x.SaveChanges(It.IsAny<MutasiBrgModel>()), Times.Never);
     }
 
     [Fact]
@@ -429,7 +437,8 @@ public class LogistikMedisBatchCommandsTest
         var act = () => sut.Handle(cmd, CancellationToken.None);
 
         await act.Should().ThrowAsync<InvalidOperationException>();
-        _sqlDatabaseMock.Verify(x => x.ExecuteTransaction(It.IsAny<Action<SqlConnection, SqlTransaction>>()), Times.Never);
+        _mediatorMock.Verify(x => x.Send(It.IsAny<PostStockTransferConsequenceCommand>(), It.IsAny<CancellationToken>()), Times.Never);
+        _mutasiBrgRepoMock.Verify(x => x.SaveChanges(It.IsAny<MutasiBrgModel>()), Times.Never);
     }
 
     [Fact]
@@ -482,13 +491,12 @@ public class LogistikMedisBatchCommandsTest
 
         MutasiBrgModel? savedMutasi = null;
         _mutasiBrgRepoMock
-            .Setup(x => x.SaveChanges(It.IsAny<MutasiBrgModel>(), It.IsAny<IDbConnection>(), It.IsAny<IDbTransaction>()))
-            .Callback<MutasiBrgModel, IDbConnection, IDbTransaction>((m, _, _) => savedMutasi = m);
+            .Setup(x => x.SaveChanges(It.IsAny<MutasiBrgModel>()))
+            .Callback<MutasiBrgModel>(m => savedMutasi = m);
 
         var sut = new LogistikMedisMutasiKeluarDispatchBatchHandler(
             _mutasiBrgRepoMock.Object,
-            _movementServiceMock.Object,
-            _sqlDatabaseMock.Object,
+            _mediatorMock.Object,
             _layananRepoMock.Object,
             _brgRepoMock.Object,
             _satuanRepoMock.Object,
@@ -553,7 +561,7 @@ public class LogistikMedisBatchCommandsTest
         orderMutasi.ListItem.First().QtyTerpenuhi.Should().Be(5m);
         orderMutasi.ListItem.First().SisaBackorder.Should().Be(0m);
         _orderMutasiRepoMock.Verify(
-            x => x.SaveChanges(orderMutasi, It.IsAny<IDbConnection>(), It.IsAny<IDbTransaction>()),
+            x => x.SaveChanges(orderMutasi),
             Times.Once);
     }
 
@@ -594,7 +602,7 @@ public class LogistikMedisBatchCommandsTest
         orderMutasi.ListItem.First().QtyTerpenuhi.Should().Be(10m);
         orderMutasi.ListItem.First().SisaBackorder.Should().Be(0m);
         _orderMutasiRepoMock.Verify(
-            x => x.SaveChanges(orderMutasi, It.IsAny<IDbConnection>(), It.IsAny<IDbTransaction>()),
+            x => x.SaveChanges(orderMutasi),
             Times.Exactly(2));
     }
 
@@ -627,7 +635,7 @@ public class LogistikMedisBatchCommandsTest
         await act.Should().ThrowAsync<ArgumentException>()
             .WithMessage("*melebihi sisa permintaan*");
         _orderMutasiRepoMock.Verify(
-            x => x.SaveChanges(It.IsAny<OrderMutasiModel>(), It.IsAny<IDbConnection>(), It.IsAny<IDbTransaction>()),
+            x => x.SaveChanges(It.IsAny<OrderMutasiModel>()),
             Times.Never);
     }
 

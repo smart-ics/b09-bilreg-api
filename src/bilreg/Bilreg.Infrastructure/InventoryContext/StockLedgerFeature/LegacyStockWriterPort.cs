@@ -1,11 +1,11 @@
 using System.Data;
 using System.Data.SqlClient;
 using Ardalis.GuardClauses;
+using Bilreg.Application.InventoryContext.StockLedgerFeature;
 using Bilreg.Application.InventoryContext.StockLedgerFeature.Ports;
 using Bilreg.Infrastructure.Shared.Helpers;
 using Dapper;
 using Microsoft.Extensions.Options;
-using Nuna.Lib.AutoNumberHelper;
 using Nuna.Lib.DataAccessHelper;
 
 namespace Bilreg.Infrastructure.InventoryContext.StockLedgerFeature;
@@ -395,6 +395,6 @@ public class LegacyStockWriterPort : ILegacyStockWriterPort
         if (!string.IsNullOrWhiteSpace(preassigned))
             return preassigned.Trim();
 
-        return NunaId.NewLegacyCompact(prefix);
+        return LegacyStockIdGenerator.NextId(prefix);
     }
 }
