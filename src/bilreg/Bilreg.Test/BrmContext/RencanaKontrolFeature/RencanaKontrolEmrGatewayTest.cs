@@ -108,6 +108,64 @@ public class RencanaKontrolEmrGatewayTest : IDisposable
     }
 
     [Fact]
+    public async Task ListByPasienId_WhenUpstreamUsesEmr25FieldNames_MapsToBrmRencanaKontrolItemDto()
+    {
+        var body = """
+        {
+            "status": "success",
+            "code": "200",
+            "data": [
+                {
+                    "rencanaKontrolId": "01KMQ1M9PRY7EY728TV6C1ZWDY",
+                    "regId": "RG01743668",
+                    "pasienId": "337502200208594",
+                    "pasienName": "NAUFALYN ALESHA RABBANI, AN",
+                    "tglTerbit": "2026-03-27T15:16:26.567",
+                    "dokterPerujukId": "DR00144",
+                    "dokterPerujukName": "dr. ASMAUL KHOLIFIA, M. Sc, Sp. A",
+                    "reffId": "CH-2603-00DA39",
+                    "tglRencanaKontrol": "2026-04-13T00:00:00",
+                    "layananTujuanId": "2RJ05",
+                    "layananTujuanName": "POLI ANAK",
+                    "dokterTujuanName": "dr. ASMAUL KHOLIFIA, M. Sc, Sp. A",
+                    "dokterTujuanId": "DR00144",
+                    "alasanKontrol": "Kontrol tumbuh kembang",
+                    "eocTypeId": "-",
+                    "eocTypeName": "-"
+                }
+            ]
+        }
+        """;
+
+        _server
+            .Given(Request.Create()
+                .WithPath("/api/RencanaKontrols/337502200208594/List")
+                .UsingGet())
+            .RespondWith(Response.Create()
+                .WithStatusCode(200)
+                .WithHeader("Content-Type", "application/json")
+                .WithBody(body));
+
+        var result = await _sut.ListByPasienId("337502200208594");
+
+        result.Success.Should().BeTrue();
+        result.StatusCode.Should().Be(200);
+        var items = result.Data!.ToList();
+        items.Should().HaveCount(1);
+        items[0].RencanaKontrolId.Should().Be("01KMQ1M9PRY7EY728TV6C1ZWDY");
+        items[0].RegId.Should().Be("RG01743668");
+        items[0].PasienId.Should().Be("337502200208594");
+        items[0].TglKontrol.Should().Be("2026-04-13T00:00:00");
+        items[0].LayananId.Should().Be("2RJ05");
+        items[0].LayananName.Should().Be("POLI ANAK");
+        items[0].DokterId.Should().Be("DR00144");
+        items[0].DokterName.Should().Be("dr. ASMAUL KHOLIFIA, M. Sc, Sp. A");
+        items[0].Keterangan.Should().Be("Kontrol tumbuh kembang");
+        items[0].EocTypeId.Should().Be("-");
+        items[0].EocTypeName.Should().Be("-");
+    }
+
+    [Fact]
     public async Task ListByPasienId_WhenPasienIdIsEmpty_ReturnsBadRequestWithoutCallingUpstream()
     {
         var result = await _sut.ListByPasienId("   ");

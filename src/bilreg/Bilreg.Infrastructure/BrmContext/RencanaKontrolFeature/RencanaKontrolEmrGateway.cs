@@ -39,18 +39,59 @@ public class RencanaKontrolEmrGateway : IRencanaKontrolEmrGateway
         _restClientFactory = restClientFactory;
     }
 
-    public Task<BrmGatewayResult<IEnumerable<BrmRencanaKontrolItemDto>>> ListByPasienId(
+    public async Task<BrmGatewayResult<IEnumerable<BrmRencanaKontrolItemDto>>> ListByPasienId(
         string pasienId,
         CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(pasienId))
-            return Task.FromResult(BrmGatewayResult<IEnumerable<BrmRencanaKontrolItemDto>>.Fail(400, "Parameter pasienId wajib diisi."));
+            return BrmGatewayResult<IEnumerable<BrmRencanaKontrolItemDto>>.Fail(400, "Parameter pasienId wajib diisi.");
 
         var request = new RestRequest($"/api/RencanaKontrols/{Uri.EscapeDataString(pasienId)}/List", Method.Get)
         {
             Timeout = TimeSpan.FromSeconds(DefaultTimeoutSeconds)
         };
-        return ExecuteAsync<IEnumerable<BrmRencanaKontrolItemDto>>(request, allowEmptySuccess: false, ct);
+        var result = await ExecuteAsync<IEnumerable<EmrRencanaKontrolItemDto>>(request, allowEmptySuccess: false, ct);
+        if (!result.Success)
+            return BrmGatewayResult<IEnumerable<BrmRencanaKontrolItemDto>>.Fail(result.StatusCode, result.ErrorMessage ?? UpstreamUnavailableMessage);
+
+        var mapped = (result.Data ?? []).Select(MapToBrmItem).ToList();
+        return BrmGatewayResult<IEnumerable<BrmRencanaKontrolItemDto>>.Ok(mapped);
+    }
+
+    private static BrmRencanaKontrolItemDto MapToBrmItem(EmrRencanaKontrolItemDto item) => new()
+    {
+        RencanaKontrolId = item.RencanaKontrolId,
+        RegId = item.RegId,
+        PasienId = item.PasienId,
+        TglKontrol = item.TglRencanaKontrol ?? item.TglKontrol,
+        LayananId = item.LayananTujuanId ?? item.LayananId,
+        LayananName = item.LayananTujuanName ?? item.LayananName,
+        DokterId = item.DokterTujuanId ?? item.DokterId,
+        DokterName = item.DokterTujuanName ?? item.DokterName,
+        EocTypeId = item.EocTypeId,
+        EocTypeName = item.EocTypeName,
+        Keterangan = !string.IsNullOrWhiteSpace(item.AlasanKontrol) ? item.AlasanKontrol : item.Keterangan
+    };
+
+    private sealed record EmrRencanaKontrolItemDto
+    {
+        public string RencanaKontrolId { get; init; } = string.Empty;
+        public string? RegId { get; init; }
+        public string PasienId { get; init; } = string.Empty;
+        public string? TglRencanaKontrol { get; init; }
+        public string? TglKontrol { get; init; }
+        public string? LayananTujuanId { get; init; }
+        public string? LayananTujuanName { get; init; }
+        public string? LayananId { get; init; }
+        public string? LayananName { get; init; }
+        public string? DokterTujuanId { get; init; }
+        public string? DokterTujuanName { get; init; }
+        public string? DokterId { get; init; }
+        public string? DokterName { get; init; }
+        public string? EocTypeId { get; init; }
+        public string? EocTypeName { get; init; }
+        public string? AlasanKontrol { get; init; }
+        public string? Keterangan { get; init; }
     }
 
     public Task<BrmGatewayResult<string>> PatchEocType(
