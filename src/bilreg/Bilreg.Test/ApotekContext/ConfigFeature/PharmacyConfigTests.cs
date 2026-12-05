@@ -132,6 +132,6 @@ public class PharmacyConfigTests
 
         var putMethod = typeof(PharmacyConfigController).GetMethod(nameof(PharmacyConfigController.ReplaceByKey));
         var authAttr = putMethod!.GetCustomAttributes(typeof(AuthorizeAttribute), inherit: false).Cast<AuthorizeAttribute>().Single();
-        authAttr.Roles.Should().Contain("Administrator");
+        authAttr.Policy.Should().Be(Bilreg.Api.Authorization.ApotekConfigPolicies.PolicyName);
     }
 }

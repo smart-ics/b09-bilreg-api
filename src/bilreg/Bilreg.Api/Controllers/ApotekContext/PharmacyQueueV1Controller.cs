@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Bilreg.Api.Authorization;
 using Bilreg.Application.ApotekContext.QueueFeature;
 using Bilreg.Application.ApotekContext.QueueFeature.UseCases;
 using Bilreg.Application.Shared;
@@ -465,7 +466,7 @@ public class PharmacyQueueV1Controller : ControllerBase
     /// Dibatasi hanya untuk peran Administrator dan ApotekerSupervisor.
     /// </summary>
     [HttpPut("lokets/{loketKey}/service-points")]
-    [Authorize(Roles = "Administrator,ApotekerSupervisor,Celestial")]
+    [Authorize(Policy = ApotekConfigPolicies.PolicyName)]
     public async Task<IActionResult> UpdateLoketServicePoints(
         [FromRoute] string loketKey,
         [FromBody] PharmacyQueueUpdateLoketServicePointsRequest request)

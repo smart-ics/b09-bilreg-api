@@ -1,3 +1,4 @@
+using Bilreg.Api.Authorization;
 using Bilreg.Application.ApotekContext.ConfigFeature;
 using Bilreg.Application.ApotekContext.Shared;
 using Bilreg.Application.Shared;
@@ -39,7 +40,7 @@ public class PharmacyConfigController : ControllerBase
     }
 
     [HttpPut("{configKey}")]
-    [Authorize(Roles = "Administrator,ApotekerSupervisor,Celestial")]
+    [Authorize(Policy = ApotekConfigPolicies.PolicyName)]
     public async Task<IActionResult> ReplaceByKey(
         [FromRoute] string configKey,
         [FromBody] ReplaceAptConfigRequest request)

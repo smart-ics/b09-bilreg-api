@@ -186,8 +186,12 @@ public static class PresentationService
             options.AddPolicy(AdmissionQueueSupervisorOperationPolicies.PolicyName, policy =>
                 policy.RequireAuthenticatedUser()
                     .AddRequirements(new PermissionRequirement(AdmissionQueueSupervisorOperationPolicies.PermissionId)));
+            options.AddPolicy(ApotekConfigPolicies.PolicyName, policy =>
+                policy.RequireAuthenticatedUser()
+                    .AddRequirements(new CaseInsensitiveRoleRequirement(ApotekConfigPolicies.AllowedRoles)));
         });
         services.AddScoped<IAuthorizationHandler, PermissionAuthorizationHandler>();
+        services.AddScoped<IAuthorizationHandler, CaseInsensitiveRoleAuthorizationHandler>();
         services.AddSignalR();
         services.AddScoped<IWardCockpitEventPublisher, SignalRWardCockpitEventPublisher>();
         services.AddScoped<ICurrentUserContext, HttpCurrentUserContext>();
