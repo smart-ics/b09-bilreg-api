@@ -19,7 +19,9 @@ public record LayananDto(
     string fs_nm_layanan_tipe_dk,
     string fs_nm_instalasi_dk,
     string fs_nm_unit,
-    string fs_nm_layanan_bpjs)
+    string fs_nm_layanan_bpjs,
+    string fs_kd_medis = "",
+    string fs_nm_medis = "")
 {
     public static LayananDto FromModel(LayananType model)
         => new(
@@ -37,7 +39,9 @@ public record LayananDto(
             model.TipeLayananDk.TipeLayananDkName,
             model.InstalasiDk.InstalasiDkName,
             model.UnitPcc.UnitName,
-            model.PoliBpjs.PoliBpjsName);
+            model.PoliBpjs.PoliBpjsName,
+            model.DokterId,
+            model.DokterName);
 
     public LayananType ToModel()
     {
@@ -54,6 +58,10 @@ public record LayananDto(
             : new PoliBpjsReff(fs_kd_layanan_bpjs, fs_nm_layanan_bpjs);
         
         return new LayananType(fs_kd_layanan, fs_nm_layanan, fb_aktif, 
-            instalasi, layananDk, tipeLayananDk, instalasiDk, unitPcc, poliBpjs);
+            instalasi, layananDk, tipeLayananDk, instalasiDk, unitPcc, poliBpjs)
+        {
+            DokterId = fs_kd_medis?.Trim() ?? string.Empty,
+            DokterName = fs_nm_medis?.Trim() ?? string.Empty,
+        };
     }
 }
