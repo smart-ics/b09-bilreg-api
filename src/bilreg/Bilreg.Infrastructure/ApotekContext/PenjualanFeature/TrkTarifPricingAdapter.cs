@@ -15,6 +15,7 @@ public class TrkTarifPricingAdapter : ITrkTarifPricingPort
 {
     private readonly IItemPricingCalculator _pricingCalculator;
     private readonly IBrgHargaJualDal _brgHargaJualDal;
+    private readonly ITipeHargaRepo _tipeHargaRepo;
 
     // Scoped adapter: cache resolved price-type codes per (tipeJaminanId, isRanap) so a
     // search loop does not repeat the legacy guarantee lookup for every item.
@@ -22,10 +23,12 @@ public class TrkTarifPricingAdapter : ITrkTarifPricingPort
 
     public TrkTarifPricingAdapter(
         IItemPricingCalculator pricingCalculator,
-        IBrgHargaJualDal brgHargaJualDal)
+        IBrgHargaJualDal brgHargaJualDal,
+        ITipeHargaRepo tipeHargaRepo)
     {
         _pricingCalculator = pricingCalculator ?? throw new ArgumentNullException(nameof(pricingCalculator));
         _brgHargaJualDal = brgHargaJualDal ?? throw new ArgumentNullException(nameof(brgHargaJualDal));
+        _tipeHargaRepo = tipeHargaRepo ?? throw new ArgumentNullException(nameof(tipeHargaRepo));
     }
 
     public async Task<TrkTarifItemPricingResult> CalculateItemPriceAsync(
@@ -76,6 +79,16 @@ public class TrkTarifPricingAdapter : ITrkTarifPricingPort
             result.TotalBeforeRounding,
             result.TotalAfterRounding,
             result.RoundingDifference);
+    }
+
+    public decimal GetBiayaPerResepR(string tipeJaminanId, bool isRanap = false)
+    {
+        var tipeHargaId = ResolveTipeHargaId(tipeJaminanId, isRanap);
+        return _tipeHargaRepo
+            .LoadEntity(TipeHargaModel.Key(tipeHargaId))
+            .Match(
+                onSome: model => model.BiayaPerResep_R,
+                onNone: () => 0m);
     }
 
     private string ResolveTipeHargaId(string tipeJaminanId, bool isRanap)

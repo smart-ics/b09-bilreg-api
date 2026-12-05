@@ -41,6 +41,21 @@ public record PenjualanCreateFromTelaahCmd(
 ) : IRequest<IReadOnlyList<string>>;
 
 /// <summary>
+/// Input baris komponen bahan untuk item racikan pada penjualan langsung (Jenis 2).
+/// </summary>
+public record PenjualanDirectRacikComponentInput(
+    string BrgId,
+    string BrgName,
+    string SatuanId,
+    string SatuanName,
+    decimal Qty,
+    decimal? CustomHargaSatuan = null,
+    decimal? CustomDiskon = null,
+    decimal? CustomBiaya = null,
+    decimal? CustomTaxProsen = null,
+    string EtiketCatatan = "");
+
+/// <summary>
 /// Input baris item untuk penjualan langsung (Jenis 2).
 /// </summary>
 public record PenjualanDirectItemInput(
@@ -61,7 +76,8 @@ public record PenjualanDirectItemInput(
     string EtiketCatatan = "",
     bool IsRacik = false,
     bool IsKomponen = false,
-    string RacikId = "");
+    string RacikId = "",
+    IReadOnlyList<PenjualanDirectRacikComponentInput>? RacikComponents = null);
 
 /// <summary>
 /// Command penerbitan tagihan farmasi Jenis 2 terikat nomor registrasi aktif tanpa e-resep.
@@ -800,48 +816,77 @@ public class PenjualanCreateDirectHandler : IRequestHandler<PenjualanCreateDirec
 
         foreach (var item in request.Items)
         {
-            TrkTarifItemPricingResult pricing;
-            try
+            if (item.IsRacik)
             {
-                pricing = _pricingPort.CalculateItemPrice(new TrkTarifItemPricingRequest(
-                    BrgId: item.BrgId,
-                    TipeJaminanId: tipeJaminanId,
-                    TransactionDate: trsDate,
-                    Qty: item.Qty,
-                    SatuanId: item.SatuanId,
-                    IsRanap: isRanap));
-            }
-            catch (Exception ex) when (ex is HnaNotFoundException or KeyNotFoundException)
-            {
-                if (item.CustomHargaSatuan == null)
+                if (item.RacikComponents == null || item.RacikComponents.Count == 0)
+                    throw new ApotekDomainException("Item racikan wajib memiliki minimal satu komponen bahan.");
+
+                var parentBrgId = string.IsNullOrWhiteSpace(item.BrgId) ? "RACIK" : item.BrgId;
+                var parentItemId = $"{penjualanId}{noUrut:D3}";
+                var racikFee = item.CustomFee ?? _pricingPort.GetBiayaPerResepR(tipeJaminanId, isRanap);
+                var racikNilaiKlaim = string.Equals(tipeJaminanId, "JKN00", StringComparison.OrdinalIgnoreCase)
+                    ? racikFee
+                    : 0m;
+
+                domainItems.Add(PenjualanItemModel.Create(
+                    noUrut: noUrut++,
+                    penjualanItemId: parentItemId,
+                    brgId: parentBrgId,
+                    brgName: item.BrgName,
+                    satuanId: item.SatuanId,
+                    satuanName: item.SatuanName,
+                    qty: item.Qty,
+                    hargaSatuan: 0m,
+                    diskon: 0m,
+                    biaya: 0m,
+                    taxProsen: item.CustomTaxProsen ?? 0m,
+                    taxRupiah: 0m,
+                    fee: racikFee,
+                    etiket: item.Etiket,
+                    etiketQty: item.EtiketQty,
+                    etiketHari: item.EtiketHari,
+                    etiketKdPakai: item.EtiketKdPakai,
+                    etiketCatatan: item.EtiketCatatan,
+                    isRacik: true,
+                    isKomponen: false,
+                    racikId: "",
+                    isBeliBebas: false,
+                    nilaiKlaim: racikNilaiKlaim));
+
+                foreach (var comp in item.RacikComponents)
                 {
-                    throw new ApotekDomainException(
-                        $"Harga jual tidak tersedia untuk barang '{item.BrgId}' - {item.BrgName}. " +
-                        $"Tetapkan Harga Jual Fix atau terbitkan batch HNA terlebih dahulu.");
+                    var compItemId = $"{penjualanId}{noUrut:D3}";
+                    domainItems.Add(BuildPricedLineItem(
+                        noUrut: noUrut++,
+                        penjualanItemId: compItemId,
+                        brgId: comp.BrgId,
+                        brgName: comp.BrgName,
+                        satuanId: comp.SatuanId,
+                        satuanName: comp.SatuanName,
+                        qty: comp.Qty,
+                        tipeJaminanId: tipeJaminanId,
+                        trsDate: trsDate,
+                        isRanap: isRanap,
+                        customHargaSatuan: comp.CustomHargaSatuan,
+                        customDiskon: comp.CustomDiskon,
+                        customBiaya: comp.CustomBiaya,
+                        customTaxProsen: comp.CustomTaxProsen,
+                        fee: 0m,
+                        etiket: "",
+                        etiketQty: 0m,
+                        etiketHari: 0m,
+                        etiketKdPakai: "",
+                        etiketCatatan: comp.EtiketCatatan,
+                        isRacik: false,
+                        isKomponen: true,
+                        racikId: parentItemId));
                 }
 
-                pricing = new TrkTarifItemPricingResult(
-                    BrgId: item.BrgId,
-                    TipeHargaId: tipeJaminanId,
-                    HargaSatuan: item.CustomHargaSatuan.Value,
-                    DiskonPersen: 0m,
-                    BiayaPerObat_r: 0m,
-                    BiayaPerResep_R: 0m,
-                    HnaApplied: 0m,
-                    MarginPersenApplied: 0m,
-                    IsFixedPriceApplied: false,
-                    IsHetCapped: false,
-                    HetNominal: 0m);
+                continue;
             }
 
-            var hargaSatuan = item.CustomHargaSatuan ?? pricing.HargaSatuan;
-            var diskon = item.CustomDiskon ?? Math.Round(item.Qty * hargaSatuan * pricing.DiskonPersen / 100m, 2);
-            var biaya = item.CustomBiaya ?? pricing.BiayaPerObat_r;
-            var fee = item.CustomFee ?? (item.IsRacik ? pricing.BiayaPerResep_R : 0m);
-            var taxProsen = item.CustomTaxProsen ?? 0m;
-
             var itemId = $"{penjualanId}{noUrut:D3}";
-            var lineItem = PenjualanItemModel.Create(
+            domainItems.Add(BuildPricedLineItem(
                 noUrut: noUrut++,
                 penjualanItemId: itemId,
                 brgId: item.BrgId,
@@ -849,24 +894,22 @@ public class PenjualanCreateDirectHandler : IRequestHandler<PenjualanCreateDirec
                 satuanId: item.SatuanId,
                 satuanName: item.SatuanName,
                 qty: item.Qty,
-                hargaSatuan: hargaSatuan,
-                diskon: diskon,
-                biaya: biaya,
-                taxProsen: taxProsen,
-                taxRupiah: 0m,
-                fee: fee,
+                tipeJaminanId: tipeJaminanId,
+                trsDate: trsDate,
+                isRanap: isRanap,
+                customHargaSatuan: item.CustomHargaSatuan,
+                customDiskon: item.CustomDiskon,
+                customBiaya: item.CustomBiaya,
+                customTaxProsen: item.CustomTaxProsen,
+                fee: item.CustomFee ?? 0m,
                 etiket: item.Etiket,
                 etiketQty: item.EtiketQty,
                 etiketHari: item.EtiketHari,
                 etiketKdPakai: item.EtiketKdPakai,
                 etiketCatatan: item.EtiketCatatan,
-                isRacik: item.IsRacik,
+                isRacik: false,
                 isKomponen: item.IsKomponen,
-                racikId: item.RacikId,
-                isBeliBebas: false,
-                nilaiKlaim: string.Equals(tipeJaminanId, "JKN00", StringComparison.OrdinalIgnoreCase) ? (item.Qty * hargaSatuan - diskon + biaya + fee) : 0m);
-
-            domainItems.Add(lineItem);
+                racikId: item.RacikId));
         }
 
         var pembulatan = request.Pembulatan;
@@ -993,6 +1036,99 @@ public class PenjualanCreateDirectHandler : IRequestHandler<PenjualanCreateDirec
         }
 
         return model.PenjualanId;
+    }
+
+    private PenjualanItemModel BuildPricedLineItem(
+        int noUrut,
+        string penjualanItemId,
+        string brgId,
+        string brgName,
+        string satuanId,
+        string satuanName,
+        decimal qty,
+        string tipeJaminanId,
+        DateTime trsDate,
+        bool isRanap,
+        decimal? customHargaSatuan,
+        decimal? customDiskon,
+        decimal? customBiaya,
+        decimal? customTaxProsen,
+        decimal fee,
+        string etiket,
+        decimal etiketQty,
+        decimal etiketHari,
+        string etiketKdPakai,
+        string etiketCatatan,
+        bool isRacik,
+        bool isKomponen,
+        string racikId)
+    {
+        TrkTarifItemPricingResult pricing;
+        try
+        {
+            pricing = _pricingPort.CalculateItemPrice(new TrkTarifItemPricingRequest(
+                BrgId: brgId,
+                TipeJaminanId: tipeJaminanId,
+                TransactionDate: trsDate,
+                Qty: qty,
+                SatuanId: satuanId,
+                IsRanap: isRanap));
+        }
+        catch (Exception ex) when (ex is HnaNotFoundException or KeyNotFoundException)
+        {
+            if (customHargaSatuan == null)
+            {
+                throw new ApotekDomainException(
+                    $"Harga jual tidak tersedia untuk barang '{brgId}' - {brgName}. " +
+                    $"Tetapkan Harga Jual Fix atau terbitkan batch HNA terlebih dahulu.");
+            }
+
+            pricing = new TrkTarifItemPricingResult(
+                BrgId: brgId,
+                TipeHargaId: tipeJaminanId,
+                HargaSatuan: customHargaSatuan.Value,
+                DiskonPersen: 0m,
+                BiayaPerObat_r: 0m,
+                BiayaPerResep_R: 0m,
+                HnaApplied: 0m,
+                MarginPersenApplied: 0m,
+                IsFixedPriceApplied: false,
+                IsHetCapped: false,
+                HetNominal: 0m);
+        }
+
+        var hargaSatuan = customHargaSatuan ?? pricing.HargaSatuan;
+        var diskon = customDiskon ?? Math.Round(qty * hargaSatuan * pricing.DiskonPersen / 100m, 2);
+        var biaya = customBiaya ?? pricing.BiayaPerObat_r;
+        var taxProsen = customTaxProsen ?? 0m;
+        var nilaiKlaim = string.Equals(tipeJaminanId, "JKN00", StringComparison.OrdinalIgnoreCase)
+            ? (qty * hargaSatuan - diskon + biaya + fee)
+            : 0m;
+
+        return PenjualanItemModel.Create(
+            noUrut: noUrut,
+            penjualanItemId: penjualanItemId,
+            brgId: brgId,
+            brgName: brgName,
+            satuanId: satuanId,
+            satuanName: satuanName,
+            qty: qty,
+            hargaSatuan: hargaSatuan,
+            diskon: diskon,
+            biaya: biaya,
+            taxProsen: taxProsen,
+            taxRupiah: 0m,
+            fee: fee,
+            etiket: etiket,
+            etiketQty: etiketQty,
+            etiketHari: etiketHari,
+            etiketKdPakai: etiketKdPakai,
+            etiketCatatan: etiketCatatan,
+            isRacik: isRacik,
+            isKomponen: isKomponen,
+            racikId: racikId,
+            isBeliBebas: false,
+            nilaiKlaim: nilaiKlaim);
     }
 }
 

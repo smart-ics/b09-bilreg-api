@@ -60,6 +60,12 @@ public interface ITrkTarifPricingPort
         decimal totalBeforeRounding,
         int roundingIncrement = 100,
         int roundingMode = 1);
+
+    /// <summary>
+    /// Mengambil tarif jasa racik/embalase per resep (<c>/R</c>) berdasarkan tipe jaminan dan status rawat inap,
+    /// tanpa memerlukan <c>BrgId</c> master barang.
+    /// </summary>
+    decimal GetBiayaPerResepR(string tipeJaminanId, bool isRanap = false);
 }
 
 /// <summary>
@@ -75,6 +81,9 @@ public class FailClosedTrkTarifPricingPort : ITrkTarifPricingPort
 
     public TrkTarifItemPricingResult CalculateItemPrice(TrkTarifItemPricingRequest request)
         => throw new InvalidOperationException($"ITrkTarifPricingPort adapter is not configured. Unable to calculate price for item '{request.BrgId}'.");
+
+    public decimal GetBiayaPerResepR(string tipeJaminanId, bool isRanap = false)
+        => throw new InvalidOperationException($"ITrkTarifPricingPort adapter is not configured. Unable to resolve BiayaPerResep_R for TipeJaminanId '{tipeJaminanId}'.");
 
     public TrkTarifRoundingResult CalculateRounding(
         decimal totalBeforeRounding,

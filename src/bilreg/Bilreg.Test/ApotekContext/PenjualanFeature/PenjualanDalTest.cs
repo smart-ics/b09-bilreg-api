@@ -12,6 +12,7 @@ using Bilreg.Infrastructure.PaymentContext.TrsBillingFeature;
 using Bilreg.Infrastructure.Shared.Helpers;
 using FluentAssertions;
 using Moq;
+using Nuna.Lib.PatternHelper;
 using Nuna.Lib.TransactionHelper;
 using Xunit;
 
@@ -460,7 +461,7 @@ public class PenjualanDalTest
             .Setup(x => x.CalculateRounding(12345m, 100, RoundingModeEnum.Normal))
             .Returns(new RoundingEvaluationResultDto(12345m, 12300m, -45m, 100, RoundingModeEnum.Normal));
 
-        var sut = new TrkTarifPricingAdapter(mockCalculator.Object, mockHargaJualDal.Object);
+        var sut = new TrkTarifPricingAdapter(mockCalculator.Object, mockHargaJualDal.Object, Mock.Of<ITipeHargaRepo>());
 
         var req = new TrkTarifItemPricingRequest("BRG01", "JKN00", date, 5m, "TAB");
         var result = await sut.CalculateItemPriceAsync(req);
@@ -518,7 +519,7 @@ public class PenjualanDalTest
                 BiayaPerObat_r: 0m,
                 BiayaPerResep_R: 0m));
 
-        var sut = new TrkTarifPricingAdapter(mockCalculator.Object, mockHargaJualDal.Object);
+        var sut = new TrkTarifPricingAdapter(mockCalculator.Object, mockHargaJualDal.Object, Mock.Of<ITipeHargaRepo>());
 
         var req = new TrkTarifItemPricingRequest("BRG01", tipeJaminanId, date, 1m, "", isRanap);
         var result = await sut.CalculateItemPriceAsync(req);
@@ -526,6 +527,64 @@ public class PenjualanDalTest
         result.TipeHargaId.Should().Be(expectedPriceCode);
         mockCalculator.Verify(x => x.CalculateAsync("BRG01", expectedPriceCode, date, 1, "", It.IsAny<CancellationToken>()), Times.Once);
         mockCalculator.Verify(x => x.CalculateAsync("BRG01", It.Is<string>(c => c != expectedPriceCode), date, 1, "", It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Theory]
+    [InlineData("00000", false, "RJ", 2500)]
+    [InlineData("00000", true, "RI", 5000)]
+    [InlineData("JKN00", false, "J1", 0)]
+    [InlineData("JKN00", true, "J2", 3000)]
+    public void TrkTarifPricingAdapter_GetBiayaPerResepR_ResolvesRawatJalanAndRawatInap(
+        string tipeJaminanId, bool isRanap, string expectedTipeHargaId, decimal expectedBiayaPerResepR)
+    {
+        var mockCalculator = new Mock<IItemPricingCalculator>();
+        var mockHargaJualDal = new Mock<IBrgHargaJualDal>();
+        var mockTipeHargaRepo = new Mock<ITipeHargaRepo>();
+
+        mockHargaJualDal
+            .Setup(x => x.ResolveTipeBrg(tipeJaminanId, isRanap))
+            .Returns(new TipeBrgPricingConfig(
+                new TipeBrgReff(expectedTipeHargaId, "TEST"),
+                DefaultProfit: 0m, DefaultBiayaPerBarang: 0m, DefaultTax: 0m, DefaultDiskon: 0m));
+
+        var tipeHarga = TipeHargaModel.Create(
+            expectedTipeHargaId, "TEST", 0m, 1000m, expectedBiayaPerResepR, 0m, 0m, true);
+        mockTipeHargaRepo
+            .Setup(x => x.LoadEntity(It.Is<ITipeHargaKey>(k => k.TipeHargaId == expectedTipeHargaId)))
+            .Returns(MayBe.From(tipeHarga));
+
+        var sut = new TrkTarifPricingAdapter(mockCalculator.Object, mockHargaJualDal.Object, mockTipeHargaRepo.Object);
+
+        var actual = sut.GetBiayaPerResepR(tipeJaminanId, isRanap);
+
+        actual.Should().Be(expectedBiayaPerResepR);
+        mockHargaJualDal.Verify(x => x.ResolveTipeBrg(tipeJaminanId, isRanap), Times.Once);
+        mockTipeHargaRepo.Verify(x => x.LoadEntity(It.Is<ITipeHargaKey>(k => k.TipeHargaId == expectedTipeHargaId)), Times.Once);
+        mockCalculator.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public void TrkTarifPricingAdapter_GetBiayaPerResepR_WhenTipeHargaNotFound_ReturnsZero()
+    {
+        var mockCalculator = new Mock<IItemPricingCalculator>();
+        var mockHargaJualDal = new Mock<IBrgHargaJualDal>();
+        var mockTipeHargaRepo = new Mock<ITipeHargaRepo>();
+
+        mockHargaJualDal
+            .Setup(x => x.ResolveTipeBrg("00000", false))
+            .Returns(new TipeBrgPricingConfig(
+                new TipeBrgReff("RJ", "RAWAT JALAN"),
+                DefaultProfit: 0m, DefaultBiayaPerBarang: 0m, DefaultTax: 0m, DefaultDiskon: 0m));
+
+        mockTipeHargaRepo
+            .Setup(x => x.LoadEntity(It.IsAny<ITipeHargaKey>()))
+            .Returns(MayBe<TipeHargaModel>.None);
+
+        var sut = new TrkTarifPricingAdapter(mockCalculator.Object, mockHargaJualDal.Object, mockTipeHargaRepo.Object);
+
+        var actual = sut.GetBiayaPerResepR("00000", false);
+
+        actual.Should().Be(0m);
     }
 
     [Fact]

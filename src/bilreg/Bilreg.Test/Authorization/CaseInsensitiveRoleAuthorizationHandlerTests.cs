@@ -14,7 +14,8 @@ public class CaseInsensitiveRoleAuthorizationHandlerTests
         var principal = new ClaimsPrincipal(identity);
         return new AuthorizationHandlerContext(
             [new CaseInsensitiveRoleRequirement(["Administrator", "ApotekerSupervisor", "Celestial"])],
-            principal);
+            principal,
+            null);
     }
 
     [Theory]
@@ -50,7 +51,8 @@ public class CaseInsensitiveRoleAuthorizationHandlerTests
         var identity = new ClaimsIdentity(new List<Claim>(), "Test");
         var context = new AuthorizationHandlerContext(
             [new CaseInsensitiveRoleRequirement(["Celestial"])],
-            new ClaimsPrincipal(identity));
+            new ClaimsPrincipal(identity),
+            null);
         var handler = new CaseInsensitiveRoleAuthorizationHandler();
 
         await handler.HandleAsync(context);

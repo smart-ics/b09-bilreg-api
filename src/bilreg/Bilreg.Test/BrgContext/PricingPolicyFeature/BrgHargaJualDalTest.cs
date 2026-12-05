@@ -63,7 +63,7 @@ public class BrgHargaJualDalTest
             tipeHargaRepo,
             hnaBatchRepo,
             brgSatuanDal);
-        var adapter = new TrkTarifPricingAdapter(calculator, _sut);
+        var adapter = new TrkTarifPricingAdapter(calculator, _sut, tipeHargaRepo);
 
         var result = await adapter.CalculateItemPriceAsync(new TrkTarifItemPricingRequest(
             BrgId: "1.PARA.0",

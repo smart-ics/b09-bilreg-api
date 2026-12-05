@@ -105,6 +105,9 @@ public class FakeTrkTarifPricingPort : ITrkTarifPricingPort
 
         return new TrkTarifRoundingResult(totalBeforeRounding, rounded, rounded - totalBeforeRounding);
     }
+
+    public decimal GetBiayaPerResepR(string tipeJaminanId, bool isRanap = false)
+        => DefaultBiaya_R;
 }
 
 public class FakeTrkBillingChargePort : ITrkBillingChargePort

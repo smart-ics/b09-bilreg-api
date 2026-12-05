@@ -637,6 +637,127 @@ public class PenjualanCommandTest
         stored.Items[0].HargaSatuan.Should().Be(5000m);
     }
 
+    [Fact]
+    public async Task CreateDirect_with_mixed_single_and_racik_creates_parent_and_components_atomically()
+    {
+        // Arrange
+        SeedReg("REG013", "00000", isRanap: false);
+        _pricingPort.DefaultBiaya_R = 3500m;
+        var sut = new PenjualanCreateDirectHandler(_penjualanRepo, _regRepo, _pricingPort, _billingChargePort, _auth);
+
+        var items = new List<PenjualanDirectItemInput>
+        {
+            new("BRG01", "Paracetamol 500mg", "TAB", "Tablet", 10m),
+            new(
+                BrgId: "",
+                BrgName: "Puyer Batuk Anak",
+                SatuanId: "BKS",
+                SatuanName: "Bungkus",
+                Qty: 10m,
+                Etiket: "3 x 1 bks",
+                IsRacik: true,
+                RacikComponents:
+                [
+                    new PenjualanDirectRacikComponentInput("BRG02", "Ambroxol 30mg", "TAB", "Tablet", 5m, EtiketCatatan: "1/2 tab"),
+                    new PenjualanDirectRacikComponentInput("BRG03", "CTM 4mg", "TAB", "Tablet", 2.5m)
+                ])
+        };
+
+        var cmd = new PenjualanCreateDirectCmd(
+            UserId: "USER01",
+            RegId: "REG013",
+            DokterId: "DOK001",
+            LayananId: "FAR01",
+            Items: items);
+
+        // Act
+        var penjualanId = await sut.Handle(cmd, default);
+
+        // Assert
+        var stored = _penjualanRepo.LoadEntity(new PenjualanKey(penjualanId)).Value;
+        stored.Items.Should().HaveCount(4);
+
+        var single = stored.Items[0];
+        single.NoUrut.Should().Be(1);
+        single.BrgId.Should().Be("BRG01");
+        single.IsRacik.Should().BeFalse();
+        single.IsKomponen.Should().BeFalse();
+        single.Fee.Should().Be(0m);
+
+        var parent = stored.Items[1];
+        parent.NoUrut.Should().Be(2);
+        parent.PenjualanItemId.Should().Be($"{penjualanId}002");
+        parent.BrgId.Should().Be("RACIK");
+        parent.BrgName.Should().Be("Puyer Batuk Anak");
+        parent.SatuanId.Should().Be("BKS");
+        parent.Qty.Should().Be(10m);
+        parent.HargaSatuan.Should().Be(0m);
+        parent.Diskon.Should().Be(0m);
+        parent.Biaya.Should().Be(0m);
+        parent.Fee.Should().Be(3500m);
+        parent.IsRacik.Should().BeTrue();
+        parent.IsKomponen.Should().BeFalse();
+        parent.RacikId.Should().BeEmpty();
+
+        var comp1 = stored.Items[2];
+        comp1.NoUrut.Should().Be(3);
+        comp1.PenjualanItemId.Should().Be($"{penjualanId}003");
+        comp1.BrgId.Should().Be("BRG02");
+        comp1.Qty.Should().Be(5m);
+        comp1.Fee.Should().Be(0m);
+        comp1.IsRacik.Should().BeFalse();
+        comp1.IsKomponen.Should().BeTrue();
+        comp1.RacikId.Should().Be(parent.PenjualanItemId);
+        comp1.EtiketCatatan.Should().Be("1/2 tab");
+
+        var comp2 = stored.Items[3];
+        comp2.NoUrut.Should().Be(4);
+        comp2.PenjualanItemId.Should().Be($"{penjualanId}004");
+        comp2.BrgId.Should().Be("BRG03");
+        comp2.Qty.Should().Be(2.5m);
+        comp2.Fee.Should().Be(0m);
+        comp2.IsRacik.Should().BeFalse();
+        comp2.IsKomponen.Should().BeTrue();
+        comp2.RacikId.Should().Be(parent.PenjualanItemId);
+
+        _pricingPort.CapturedRequests.Select(r => r.BrgId)
+            .Should().BeEquivalentTo(new[] { "BRG01", "BRG02", "BRG03" });
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CreateDirect_throws_when_racik_has_no_components(bool useEmptyList)
+    {
+        // Arrange
+        SeedReg("REG014", "00000", isRanap: false);
+        var sut = new PenjualanCreateDirectHandler(_penjualanRepo, _regRepo, _pricingPort, _billingChargePort, _auth);
+
+        var items = new List<PenjualanDirectItemInput>
+        {
+            new(
+                BrgId: "",
+                BrgName: "Puyer Kosong",
+                SatuanId: "BKS",
+                SatuanName: "Bungkus",
+                Qty: 10m,
+                IsRacik: true,
+                RacikComponents: useEmptyList ? Array.Empty<PenjualanDirectRacikComponentInput>() : null)
+        };
+
+        var cmd = new PenjualanCreateDirectCmd(
+            UserId: "USER01",
+            RegId: "REG014",
+            DokterId: "DOK001",
+            LayananId: "FAR01",
+            Items: items);
+
+        // Act & Assert
+        var act = () => sut.Handle(cmd, default);
+        await act.Should().ThrowAsync<ApotekDomainException>()
+            .WithMessage("*wajib memiliki minimal satu komponen bahan*");
+    }
+
     #endregion
 
     #region 3. PenjualanCreateWalkInCmd Tests
