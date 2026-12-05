@@ -2,11 +2,14 @@ using System.Data;
 using System.Data.SqlClient;
 using Bilreg.Application.InventoryContext.MutasiFeature;
 using Bilreg.Application.InventoryContext.MutasiFeature.UseCases;
+using Bilreg.Application.InventoryContext.RequestStokFeature;
 using Bilreg.Application.Shared.AuditLogFeature;
 using Bilreg.Domain.AdmisiContext.LayananFeature;
 using Bilreg.Domain.BrgContext.BrgFeature;
 using Bilreg.Domain.InventoryContext.MutasiFeature;
+using Bilreg.Domain.InventoryContext.RequestStokFeature;
 using Bilreg.Domain.Shared.AuditLogFeature;
+using Bilreg.Domain.Shared.Helpers.CommonValueObjects;
 using FluentAssertions;
 using Moq;
 using Nuna.Lib.PatternHelper;
@@ -22,12 +25,26 @@ public class TerimaMutasiConfirmHandlerTest
     private readonly Mock<ITerimaMutasiMovementService> _movementServiceMock = new();
     private readonly Mock<ISqlDatabase> _sqlDatabaseMock = new();
     private readonly Mock<IAuditRepo> _auditRepoMock = new();
+    private readonly Mock<IRequestStokRepo> _requestStokRepoMock = new();
+    private readonly Mock<IRequestStokRefreshNotifier> _refreshNotifierMock = new();
 
     public TerimaMutasiConfirmHandlerTest()
     {
         _sqlDatabaseMock
             .Setup(x => x.ExecuteTransaction(It.IsAny<Action<SqlConnection, SqlTransaction>>()))
             .Callback<Action<SqlConnection, SqlTransaction>>(action => action(null!, null!));
+
+        _requestStokRepoMock
+            .Setup(x => x.LoadByLayananBrgForUpdate(
+                It.IsAny<string>(),
+                It.IsAny<string>(),
+                It.IsAny<IDbConnection>(),
+                It.IsAny<IDbTransaction>()))
+            .Returns(MayBe<RequestStokModel>.None);
+
+        _refreshNotifierMock
+            .Setup(x => x.NotifyRefreshAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
     }
 
     private TerimaMutasiConfirmHandler CreateSut() =>
@@ -36,7 +53,9 @@ public class TerimaMutasiConfirmHandlerTest
             _terimaMutasiRepoMock.Object,
             _movementServiceMock.Object,
             _sqlDatabaseMock.Object,
-            _auditRepoMock.Object);
+            _auditRepoMock.Object,
+            requestStokRepo: _requestStokRepoMock.Object,
+            refreshNotifier: _refreshNotifierMock.Object);
 
     private static MutasiBrgModel CreateDispatchedMutasi(
         string id = "MT2600001A",
@@ -338,5 +357,221 @@ public class TerimaMutasiConfirmHandlerTest
         savedAudit.Should().NotBeNull();
         savedAudit!.EventTime.Should().Be(businessNow);
         auditSavedInsideTransaction.Should().BeFalse();
+    }
+
+    private static RequestStokModel CreateOpenRequestStok(
+        string layananId,
+        string brgId,
+        decimal requestQty,
+        decimal receivedQty = 0m,
+        bool isClosed = false)
+    {
+        return new RequestStokModel(
+            Ulid.NewUlid().ToString(),
+            new BrgReff(brgId, $"Barang {brgId}"),
+            new LayananReff(layananId, "Depo Rawat Inap"),
+            requestQty,
+            receivedQty,
+            isClosed,
+            new SatuanReff("STR", "Strip"),
+            GroupRekDkType.Default,
+            new DateTime(2026, 11, 25, 10, 0, 0),
+            AuditTrailType.Create("USR_REQ", new DateTime(2026, 11, 25, 10, 0, 0)));
+    }
+
+    [Fact]
+    public async Task Handle_PartialFulfillment_UpdatesReceivedQtyAndKeepsRequestStokOpen()
+    {
+        // Arrange: B001 receives 12 of 20, B002 receives 5 of 10
+        var mutasi = CreateDispatchedMutasi("MT2600001A", layananTujuanId: "L02");
+        _mutasiBrgRepoMock
+            .Setup(x => x.LoadEntityForUpdate(
+                It.Is<IMutasiBrgKey>(k => k.MutasiBrgId == "MT2600001A"),
+                It.IsAny<IDbConnection>(),
+                It.IsAny<IDbTransaction>()))
+            .Returns(MayBe.From(mutasi));
+
+        var reqB001 = CreateOpenRequestStok("L02", "B001", requestQty: 20m, receivedQty: 2m);
+        var reqB002 = CreateOpenRequestStok("L02", "B002", requestQty: 10m, receivedQty: 0m);
+
+        var inTransaction = false;
+        var savedInsideTransaction = true;
+        _sqlDatabaseMock
+            .Setup(x => x.ExecuteTransaction(It.IsAny<Action<SqlConnection, SqlTransaction>>()))
+            .Callback<Action<SqlConnection, SqlTransaction>>(action =>
+            {
+                inTransaction = true;
+                action(null!, null!);
+                inTransaction = false;
+            });
+
+        _requestStokRepoMock
+            .Setup(x => x.LoadByLayananBrgForUpdate("L02", "B001", It.IsAny<IDbConnection>(), It.IsAny<IDbTransaction>()))
+            .Returns(MayBe.From(reqB001));
+        _requestStokRepoMock
+            .Setup(x => x.LoadByLayananBrgForUpdate("L02", "B002", It.IsAny<IDbConnection>(), It.IsAny<IDbTransaction>()))
+            .Returns(MayBe.From(reqB002));
+        _requestStokRepoMock
+            .Setup(x => x.SaveChanges(It.IsAny<RequestStokModel>(), It.IsAny<IDbConnection>(), It.IsAny<IDbTransaction>()))
+            .Callback<RequestStokModel, IDbConnection, IDbTransaction>((_, _, _) =>
+            {
+                if (!inTransaction)
+                    savedInsideTransaction = false;
+            });
+
+        var sut = CreateSut();
+        var command = new TerimaMutasiConfirmCommand("MT2600001A", "L02", "USR_TERIMA");
+
+        // Act
+        await sut.Handle(command, CancellationToken.None);
+
+        // Assert
+        savedInsideTransaction.Should().BeTrue();
+        reqB001.ReceivedQty.Should().Be(14m);
+        reqB001.IsClosed.Should().BeFalse();
+        reqB002.ReceivedQty.Should().Be(5m);
+        reqB002.IsClosed.Should().BeFalse();
+
+        _requestStokRepoMock.Verify(
+            x => x.SaveChanges(reqB001, It.IsAny<IDbConnection>(), It.IsAny<IDbTransaction>()),
+            Times.Once);
+        _requestStokRepoMock.Verify(
+            x => x.SaveChanges(reqB002, It.IsAny<IDbConnection>(), It.IsAny<IDbTransaction>()),
+            Times.Once);
+        _refreshNotifierMock.Verify(
+            x => x.NotifyRefreshAsync("L02", "TerimaMutasiConfirm", It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task Handle_FullAndOverFulfillment_AutoClosesRequestStok()
+    {
+        // Arrange: B001 exact (12/12), B002 exceeds (3 + 5 = 8 >= 6)
+        var mutasi = CreateDispatchedMutasi("MT2600001A", layananTujuanId: "L02");
+        _mutasiBrgRepoMock
+            .Setup(x => x.LoadEntityForUpdate(
+                It.Is<IMutasiBrgKey>(k => k.MutasiBrgId == "MT2600001A"),
+                It.IsAny<IDbConnection>(),
+                It.IsAny<IDbTransaction>()))
+            .Returns(MayBe.From(mutasi));
+
+        var reqB001 = CreateOpenRequestStok("L02", "B001", requestQty: 12m, receivedQty: 0m);
+        var reqB002 = CreateOpenRequestStok("L02", "B002", requestQty: 6m, receivedQty: 3m);
+
+        _requestStokRepoMock
+            .Setup(x => x.LoadByLayananBrgForUpdate("L02", "B001", It.IsAny<IDbConnection>(), It.IsAny<IDbTransaction>()))
+            .Returns(MayBe.From(reqB001));
+        _requestStokRepoMock
+            .Setup(x => x.LoadByLayananBrgForUpdate("L02", "B002", It.IsAny<IDbConnection>(), It.IsAny<IDbTransaction>()))
+            .Returns(MayBe.From(reqB002));
+
+        var sut = CreateSut();
+        var command = new TerimaMutasiConfirmCommand("MT2600001A", "L02", "USR_TERIMA");
+
+        // Act
+        await sut.Handle(command, CancellationToken.None);
+
+        // Assert
+        reqB001.ReceivedQty.Should().Be(12m);
+        reqB001.IsClosed.Should().BeTrue();
+        reqB001.OutstandingQty.Should().Be(0m);
+
+        reqB002.ReceivedQty.Should().Be(8m);
+        reqB002.IsClosed.Should().BeTrue();
+        reqB002.OutstandingQty.Should().Be(0m);
+
+        _requestStokRepoMock.Verify(
+            x => x.SaveChanges(reqB001, It.IsAny<IDbConnection>(), It.IsAny<IDbTransaction>()),
+            Times.Once);
+        _requestStokRepoMock.Verify(
+            x => x.SaveChanges(reqB002, It.IsAny<IDbConnection>(), It.IsAny<IDbTransaction>()),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task Handle_WhenNoOpenRequestStokExists_SucceedsAsSafeNoOp_AndNotifiesAfterCommit()
+    {
+        // Arrange: B001 has no RequestStok, B002 has already-closed RequestStok
+        var mutasi = CreateDispatchedMutasi("MT2600001A", layananTujuanId: "L02");
+        _mutasiBrgRepoMock
+            .Setup(x => x.LoadEntityForUpdate(
+                It.Is<IMutasiBrgKey>(k => k.MutasiBrgId == "MT2600001A"),
+                It.IsAny<IDbConnection>(),
+                It.IsAny<IDbTransaction>()))
+            .Returns(MayBe.From(mutasi));
+
+        var closedB002 = CreateOpenRequestStok("L02", "B002", requestQty: 5m, receivedQty: 5m, isClosed: true);
+        _requestStokRepoMock
+            .Setup(x => x.LoadByLayananBrgForUpdate("L02", "B001", It.IsAny<IDbConnection>(), It.IsAny<IDbTransaction>()))
+            .Returns(MayBe<RequestStokModel>.None);
+        _requestStokRepoMock
+            .Setup(x => x.LoadByLayananBrgForUpdate("L02", "B002", It.IsAny<IDbConnection>(), It.IsAny<IDbTransaction>()))
+            .Returns(MayBe.From(closedB002));
+
+        var inTransaction = false;
+        var notifiedInsideTransaction = false;
+        _sqlDatabaseMock
+            .Setup(x => x.ExecuteTransaction(It.IsAny<Action<SqlConnection, SqlTransaction>>()))
+            .Callback<Action<SqlConnection, SqlTransaction>>(action =>
+            {
+                inTransaction = true;
+                action(null!, null!);
+                inTransaction = false;
+            });
+
+        _refreshNotifierMock
+            .Setup(x => x.NotifyRefreshAsync("L02", "TerimaMutasiConfirm", It.IsAny<CancellationToken>()))
+            .Callback(() =>
+            {
+                if (inTransaction)
+                    notifiedInsideTransaction = true;
+            })
+            .Returns(Task.CompletedTask);
+
+        var sut = CreateSut();
+        var command = new TerimaMutasiConfirmCommand("MT2600001A", "L02", "USR_TERIMA");
+
+        // Act
+        var result = await sut.Handle(command, CancellationToken.None);
+
+        // Assert
+        result.State.Should().Be(nameof(TerimaMutasiStateEnum.Received));
+        closedB002.ReceivedQty.Should().Be(5m);
+        _requestStokRepoMock.Verify(
+            x => x.SaveChanges(It.IsAny<RequestStokModel>(), It.IsAny<IDbConnection>(), It.IsAny<IDbTransaction>()),
+            Times.Never);
+        notifiedInsideTransaction.Should().BeFalse();
+        _refreshNotifierMock.Verify(
+            x => x.NotifyRefreshAsync("L02", "TerimaMutasiConfirm", It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task Handle_WhenRefreshNotifierThrows_StillSucceedsBestEffort()
+    {
+        // Arrange
+        var mutasi = CreateDispatchedMutasi("MT2600001A", layananTujuanId: "L02");
+        _mutasiBrgRepoMock
+            .Setup(x => x.LoadEntityForUpdate(
+                It.Is<IMutasiBrgKey>(k => k.MutasiBrgId == "MT2600001A"),
+                It.IsAny<IDbConnection>(),
+                It.IsAny<IDbTransaction>()))
+            .Returns(MayBe.From(mutasi));
+
+        _refreshNotifierMock
+            .Setup(x => x.NotifyRefreshAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("SignalR hub unavailable"));
+
+        var sut = CreateSut();
+        var command = new TerimaMutasiConfirmCommand("MT2600001A", "L02", "USR_TERIMA");
+
+        // Act
+        var result = await sut.Handle(command, CancellationToken.None);
+
+        // Assert
+        result.State.Should().Be(nameof(TerimaMutasiStateEnum.Received));
+        _refreshNotifierMock.Verify(
+            x => x.NotifyRefreshAsync("L02", "TerimaMutasiConfirm", It.IsAny<CancellationToken>()),
+            Times.Once);
     }
 }

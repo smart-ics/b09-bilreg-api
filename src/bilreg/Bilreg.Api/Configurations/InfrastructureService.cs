@@ -178,6 +178,7 @@ public static class InfrastructureService
             .AddScoped<Bilreg.Application.ApotekContext.InvoiceFeature.IPaymentClearancePort, Bilreg.Application.ApotekContext.Shared.FailClosedPaymentClearancePort>()
             .AddScoped<Bilreg.Application.ApotekContext.QueueFeature.IPaymentClearancePort, FailClosedPharmacyPaymentClearancePort>()
             .AddScoped<IPharmacyQueuePublisher, SignalRPharmacyQueuePublisher>()
+            .AddScoped<Bilreg.Application.InventoryContext.RequestStokFeature.IRequestStokRefreshNotifier, Bilreg.Api.Hubs.SignalRRequestStokRefreshNotifier>()
             .AddScoped<ITataRekeningChargePort, FailClosedTataRekeningChargePort>()
             .AddScoped<ITataRekeningInvoicePermissionPort, DenyTataRekeningInvoicePermissionPort>()
             .AddScoped<ISepFornasPort, FailClosedSepFornasPort>()

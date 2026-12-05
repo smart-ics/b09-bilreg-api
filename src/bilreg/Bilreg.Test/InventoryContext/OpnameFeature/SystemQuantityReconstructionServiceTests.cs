@@ -1,8 +1,10 @@
 using Bilreg.Application.InventoryContext.OpnameFeature.Ports;
 using Bilreg.Domain.InventoryContext.OpnameFeature;
 using Bilreg.Infrastructure.InventoryContext.OpnameFeature.Services;
+using Bilreg.Infrastructure.Shared.Helpers;
 using Dapper;
 using FluentAssertions;
+using Moq;
 using Xunit;
 
 namespace Bilreg.Test.InventoryContext.OpnameFeature;
@@ -142,5 +144,78 @@ public class SystemQuantityReconstructionServiceTests
 
         // Assert
         act.Should().Throw<ArgumentNullException>();
+    }
+
+    [Theory]
+    [InlineData(7, "2026-12-04 10:00:00")]  // WIB (+07:00)
+    [InlineData(8, "2026-12-04 11:00:00")]  // WITA (+08:00)
+    [InlineData(9, "2026-12-04 12:00:00")]  // WIT (+09:00)
+    public async Task ReconstructBalancesAsync_WithSqlServerClockOffset_ConvertsUtcCutoffToServerLocalTime(
+        int offsetHours,
+        string expectedCutoffTimeStr)
+    {
+        // Arrange
+        var utcCutoff = new DateTime(2026, 12, 4, 3, 0, 0, DateTimeKind.Utc);
+        var clockMock = new Mock<ISqlServerClock>();
+        clockMock.Setup(c => c.GetUtcOffset()).Returns(TimeSpan.FromHours(offsetHours));
+
+        DynamicParameters? capturedParameters = null;
+        var sut = new SystemQuantityReconstructionService((sql, dp, ct) =>
+        {
+            capturedParameters = dp;
+            return Task.FromResult<IEnumerable<ReconstructedRowDto>>([]);
+        }, clockMock.Object);
+
+        // Act
+        await sut.ReconstructBalancesAsync("LYN01", utcCutoff);
+
+        // Assert
+        capturedParameters.Should().NotBeNull();
+        capturedParameters!.Get<string>("CutoffTimeStr").Should().Be(expectedCutoffTimeStr);
+    }
+
+    [Fact]
+    public async Task ReconstructBalancesAsync_WithUnspecifiedCutoff_TreatsAsUtcAndAppliesServerOffset()
+    {
+        // Arrange
+        var unspecifiedCutoff = new DateTime(2026, 12, 4, 3, 0, 0, DateTimeKind.Unspecified);
+        var clockMock = new Mock<ISqlServerClock>();
+        clockMock.Setup(c => c.GetUtcOffset()).Returns(TimeSpan.FromHours(8)); // WITA (+08:00)
+
+        DynamicParameters? capturedParameters = null;
+        var sut = new SystemQuantityReconstructionService((sql, dp, ct) =>
+        {
+            capturedParameters = dp;
+            return Task.FromResult<IEnumerable<ReconstructedRowDto>>([]);
+        }, clockMock.Object);
+
+        // Act
+        await sut.ReconstructBalancesAsync("LYN01", unspecifiedCutoff);
+
+        // Assert
+        capturedParameters!.Get<string>("CutoffTimeStr").Should().Be("2026-12-04 11:00:00");
+    }
+
+    [Fact]
+    public async Task ReconstructBalancesAsync_WithLocalCutoff_ConvertsToUtcFirstThenAppliesServerOffset()
+    {
+        // Arrange
+        var localCutoff = new DateTime(2026, 12, 4, 10, 0, 0, DateTimeKind.Local);
+        var expectedServerLocal = localCutoff.ToUniversalTime() + TimeSpan.FromHours(9); // WIT (+09:00)
+        var clockMock = new Mock<ISqlServerClock>();
+        clockMock.Setup(c => c.GetUtcOffset()).Returns(TimeSpan.FromHours(9));
+
+        DynamicParameters? capturedParameters = null;
+        var sut = new SystemQuantityReconstructionService((sql, dp, ct) =>
+        {
+            capturedParameters = dp;
+            return Task.FromResult<IEnumerable<ReconstructedRowDto>>([]);
+        }, clockMock.Object);
+
+        // Act
+        await sut.ReconstructBalancesAsync("LYN01", localCutoff);
+
+        // Assert
+        capturedParameters!.Get<string>("CutoffTimeStr").Should().Be(expectedServerLocal.ToString("yyyy-MM-dd HH:mm:ss"));
     }
 }

@@ -144,6 +144,30 @@ public class RegJalanCreateHandlerTest
     }
 
     [Fact]
+    public async Task Handle_WhenWalkInRegistrationSuccess_ThenEnqueuesEmrPayloadWithEmptyBookingId()
+    {
+        // Arrange
+        var cmd = CreateCommand();
+        SetupSuccessfulWalkIn(cmd, "RG00000001");
+        EmrAntrianOutboundQueueModel? capturedQueue = null;
+        _emrQueueRepo.Setup(x => x.SaveChanges(It.IsAny<EmrAntrianOutboundQueueModel>()))
+            .Callback<EmrAntrianOutboundQueueModel>(q => capturedQueue = q);
+
+        // Act
+        await _sut.Handle(cmd, CancellationToken.None);
+
+        // Assert
+        _emrQueueRepo.Verify(x => x.SaveChanges(It.IsAny<EmrAntrianOutboundQueueModel>()), Times.Once);
+        capturedQueue.Should().NotBeNull();
+        var payload = System.Text.Json.JsonSerializer.Deserialize<AddAntrianEmrByRegCommand>(
+            capturedQueue!.PayloadJson,
+            new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+        payload.Should().NotBeNull();
+        payload!.RegId.Should().Be("RG00000001");
+        payload.BookingId.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Handle_WhenExceptionOccursBeforeTransactionCommit_ThenEventIsNotPublished()
     {
         // Arrange: pasien repo throws exception before registration persistence/commit

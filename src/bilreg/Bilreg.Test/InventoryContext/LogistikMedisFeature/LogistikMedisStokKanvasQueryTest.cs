@@ -157,6 +157,42 @@ public class LogistikMedisStokKanvasQueryTest
     }
 
     [Fact]
+    public async Task Handle_IncludesZeroQtyStokBatchItems_WithEmptyBatchesAndPendingRequestQty()
+    {
+        // ARRANGE
+        _bffDalMock.Setup(x => x.ListStokBatch("LY01")).Returns(
+        [
+            new LogistikMedisStokBatchRowDto("BRG-ZERO", "Betadine 60ml", "BTL", "Botol", "OBT", "B-EMPTY", "2027-05-01", 15000m, 0m),
+            new LogistikMedisStokBatchRowDto("BRG-MIX", "NaCl 0.9%", "BTL", "Botol", "OBT", "B-0", "2026-06-01", 8000m, 0m),
+            new LogistikMedisStokBatchRowDto("BRG-MIX", "NaCl 0.9%", "BTL", "Botol", "OBT", "B-1", "2027-08-01", 8500m, 12m),
+        ]);
+        _bffDalMock.Setup(x => x.ListBarangLayanan("LY01")).Returns([]);
+        _bffDalMock.Setup(x => x.ListPendingOrderQty("LY01")).Returns(
+        [
+            new LogistikMedisAggQtyRowDto("BRG-ZERO", "Betadine 60ml", "BTL", "Botol", "OBT", 6m),
+        ]);
+        _bffDalMock.Setup(x => x.ListIncomingMutasiQty("LY01")).Returns([]);
+
+        var sut = CreateSut();
+
+        // ACT
+        var result = (await sut.Handle(new LogistikMedisStokKanvasQuery("LY01"), CancellationToken.None)).ToList();
+
+        // ASSERT
+        result.Should().HaveCount(2);
+
+        var zeroItem = result.Single(x => x.BrgId == "BRG-ZERO");
+        zeroItem.TotalStok.Should().Be(0m);
+        zeroItem.Batches.Should().BeEmpty();
+        zeroItem.NearestTglEd.Should().BeEmpty();
+        zeroItem.PendingRequestQty.Should().Be(6m);
+
+        var mixItem = result.Single(x => x.BrgId == "BRG-MIX");
+        mixItem.TotalStok.Should().Be(12m);
+        mixItem.Batches.Should().ContainSingle(b => b.NoBatch == "B-1" && b.QtySisa == 12m);
+    }
+
+    [Fact]
     public async Task Handle_GivenBlankLayananId_ThrowsArgumentException()
     {
         var sut = CreateSut();

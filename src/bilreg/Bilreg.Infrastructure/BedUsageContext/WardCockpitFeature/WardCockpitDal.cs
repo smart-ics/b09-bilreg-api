@@ -322,15 +322,29 @@ public class WardCockpitDal : IWardCockpitDal
                   AND tb_baby.fn_tarif = 0
                   AND (tb_baby.fd_tgl_out = '' OR tb_baby.fd_tgl_out = '3000-01-01' OR tb_baby.fd_tgl_out IS NULL)
                   AND (tb_baby.fd_tgl_void = '' OR tb_baby.fd_tgl_void = '3000-01-01' OR tb_baby.fd_tgl_void IS NULL)
-            ) THEN CAST(1 AS BIT) ELSE CAST(0 AS BIT) END AS IsBayi
+            ) THEN CAST(1 AS BIT) ELSE CAST(0 AS BIT) END AS IsBayi,
+            ISNULL(t.PakaiBedId, '') AS PakaiBedId,
+            ISNULL(t.LayananId, '') AS LayananId
         FROM BILRG_Tindakan t
         LEFT JOIN td_peg peg ON t.CrtUser = peg.fs_kd_peg
-        WHERE t.RegId IN (
-            SELECT occ.fs_kd_reg
+        WHERE EXISTS (
+            SELECT 1
             FROM ta_trs_bed occ
+            INNER JOIN ta_bed bd ON occ.fs_kd_bed = bd.fs_kd_bed
+            INNER JOIN ta_kamar km ON bd.fs_kd_kamar = km.fs_kd_kamar
+            LEFT JOIN ta_bangsal bs ON km.fs_kd_bangsal = bs.fs_kd_bangsal
             WHERE occ.fs_kd_bed = @BedId
               AND (occ.fd_tgl_out = '' OR occ.fd_tgl_out = '3000-01-01' OR occ.fd_tgl_out IS NULL)
               AND (occ.fd_tgl_void = '' OR occ.fd_tgl_void = '3000-01-01' OR occ.fd_tgl_void IS NULL)
+              AND (
+                  (ISNULL(t.PakaiBedId, '') <> '' AND t.PakaiBedId = occ.fs_kd_trs)
+                  OR (
+                      ISNULL(t.PakaiBedId, '') = ''
+                      AND t.RegId = occ.fs_kd_reg
+                      AND t.LayananId = ISNULL(bs.fs_kd_layanan, '')
+                      AND t.TindakanDate >= ISNULL(TRY_CONVERT(DATETIME, occ.fd_tgl_in + ' ' + occ.fs_jam_in), '2000-01-01')
+                  )
+              )
         )
         AND (t.VodDate = '3000-01-01' OR t.VodDate IS NULL)
 
@@ -351,7 +365,9 @@ public class WardCockpitDal : IWardCockpitDal
                   AND tb_baby.fn_tarif = 0
                   AND (tb_baby.fd_tgl_out = '' OR tb_baby.fd_tgl_out = '3000-01-01' OR tb_baby.fd_tgl_out IS NULL)
                   AND (tb_baby.fd_tgl_void = '' OR tb_baby.fd_tgl_void = '3000-01-01' OR tb_baby.fd_tgl_void IS NULL)
-            ) THEN CAST(1 AS BIT) ELSE CAST(0 AS BIT) END AS IsBayi
+            ) THEN CAST(1 AS BIT) ELSE CAST(0 AS BIT) END AS IsBayi,
+            ISNULL(b.PakaiBedId, '') AS PakaiBedId,
+            ISNULL(b.LayananId, '') AS LayananId
         FROM BILRG_BhpRanap b
         LEFT JOIN td_peg peg ON b.CrtUser = peg.fs_kd_peg
         LEFT JOIN ta_trs_bed occ_b ON b.PakaiBedId = occ_b.fs_kd_trs
@@ -859,6 +875,10 @@ public class WardCockpitDal : IWardCockpitDal
         );
 
         var tabTindakan = (tindakanRows ?? [])
+            .Where(t => t.IsBayi
+                || string.IsNullOrWhiteSpace(t.PakaiBedId)
+                || string.IsNullOrWhiteSpace(bedRow.PakaiBedId)
+                || string.Equals(t.PakaiBedId, bedRow.PakaiBedId, StringComparison.OrdinalIgnoreCase))
             .Select(t => new WardCockpitBedDetailTindakanDto(
                 TglJam: t.TglJam,
                 ItemTindakan: t.ItemTindakan,
@@ -867,7 +887,9 @@ public class WardCockpitDal : IWardCockpitDal
                 TindakanId: t.TindakanId ?? string.Empty,
                 HasJasaDokter: t.HasJasaDokter,
                 RegId: t.RegId ?? string.Empty,
-                IsBayi: t.IsBayi
+                IsBayi: t.IsBayi,
+                PakaiBedId: t.PakaiBedId ?? string.Empty,
+                LayananId: t.LayananId ?? string.Empty
             ))
             .ToList();
 

@@ -75,9 +75,9 @@ public class LabOrderController : ControllerBase
     }
 
     [HttpGet("{orderId}")]
-    public async Task<IActionResult> Get(string orderId)
+    public async Task<IActionResult> Get(string orderId, [FromQuery] string? layananLabId = null)
     {
-        var response = await _mediator.Send(new LabOrderGetQuery(orderId));
+        var response = await _mediator.Send(new LabOrderGetQuery(orderId, layananLabId));
         return Ok(new JSendOk(response));
     }
 

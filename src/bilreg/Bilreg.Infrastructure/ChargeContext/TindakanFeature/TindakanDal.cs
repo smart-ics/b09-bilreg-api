@@ -375,7 +375,7 @@ public class TindakanDal : ITindakanDal
                 ISNULL(TRY_CONVERT(DATETIME, tb.UPDTGL + ' ' + tb.UPDJAM), '3000-01-01') AS UpdDate,
                 '' AS VodUser,
                 CONVERT(DATETIME, '3000-01-01') AS VodDate,
-                '' AS PakaiBedId
+                ISNULL(aa.PakaiBedId, '') AS PakaiBedId
             FROM
                 BILRG_TindakanBarang tb
                 INNER JOIN BILRG_Tindakan aa ON tb.TindakanId = aa.TindakanId

@@ -49,7 +49,7 @@ public class LogistikMedisStokKanvasHandler
 
         var layananId = request.LayananId.Trim();
         var stokRows = (_bffDal.ListStokBatch(layananId) ?? [])
-            .Where(x => !string.IsNullOrWhiteSpace(x.BrgId) && x.QtySisa > 0)
+            .Where(x => !string.IsNullOrWhiteSpace(x.BrgId) && x.QtySisa >= 0)
             .ToList();
         var barangLayananRows = (_bffDal.ListBarangLayanan(layananId) ?? [])
             .Where(x => !string.IsNullOrWhiteSpace(x.BrgId))
@@ -62,6 +62,7 @@ public class LogistikMedisStokKanvasHandler
             .ToList();
 
         var batchesByBrg = stokRows
+            .Where(x => x.QtySisa > 0)
             .GroupBy(x => x.BrgId.Trim(), StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.OrdinalIgnoreCase);
 

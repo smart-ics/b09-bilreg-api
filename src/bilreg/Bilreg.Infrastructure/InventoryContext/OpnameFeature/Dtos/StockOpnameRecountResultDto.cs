@@ -95,7 +95,7 @@ public record StockOpnameRecountResultDto(
             discrepancyReason: ParseReason(DiscrepancyReason),
             notes: SupervisorNotes ?? string.Empty,
             recountedBy: SupervisorUserId ?? string.Empty,
-            recountTime: RecountTimestamp
+            recountTime: StockOpnameSessionModel.NormalizeToUtc(RecountTimestamp)
         );
     }
 

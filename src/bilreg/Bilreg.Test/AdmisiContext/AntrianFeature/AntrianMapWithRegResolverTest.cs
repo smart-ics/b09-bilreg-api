@@ -200,6 +200,95 @@ public class AntrianMapWithRegResolverTest
         result.Value.Item2.NoUrut.Should().Be(2);
     }
 
+    [Fact]
+    public void Resolve_WhenHeaderNotFoundAndListDetilHasFoSlots1To4_AllocatesSlot5AndPreservesFoSlots()
+    {
+        // Arrange
+        _antrianMapRepo.Setup(x => x.Find(_jadwal, _tgl)).Returns(MayBe<AntrianMapModel>.None);
+        var foDetils = new[]
+        {
+            new AntrianMapDetilModel(1, "Pasien FO 1", "P101", "BO0163332A", "AUTO", true),
+            new AntrianMapDetilModel(2, "Pasien FO 2", "P102", "BO0163336A", "AUTO", true),
+            new AntrianMapDetilModel(3, "Pasien FO 3", "P103", "BO0163338A", "AUTO", true),
+            new AntrianMapDetilModel(4, "Pasien FO 4", "P104", "BO0163356A", "AUTO", true),
+        };
+        _antrianMapRepo.Setup(x => x.ListDetil(_jadwal, _tgl)).Returns(foDetils);
+        _getGrupJaminanJetliService
+            .Setup(x => x.Execute(It.IsAny<GetGrupJaminanJetliRequest>()))
+            .Returns(new GetGrupJaminanJetliResponse(TipeJaminanType.Default.ToReff(), "NON-JKN", "UMUM"));
+
+        var reg = CreateReg("RG00891618", "AROFIQ, TN", "P999");
+
+        // Act
+        var result = _sut.Resolve(_jadwal, _tgl, reg);
+
+        // Assert
+        result.IsSuccess.Should().BeTrue();
+        var (map, allocatedSlot) = result.Value;
+        allocatedSlot.NoUrut.Should().Be(5);
+        allocatedSlot.ReffId.Should().Be("RG00891618");
+        allocatedSlot.PasienName.Should().Be("AROFIQ, TN");
+
+        map.ListMap.Should().HaveCount(5);
+        map.ListMap.First(x => x.NoUrut == 1).ReffId.Should().Be("BO0163332A");
+        map.ListMap.First(x => x.NoUrut == 2).ReffId.Should().Be("BO0163336A");
+        map.ListMap.First(x => x.NoUrut == 3).ReffId.Should().Be("BO0163338A");
+        map.ListMap.First(x => x.NoUrut == 4).ReffId.Should().Be("BO0163356A");
+        _antrianMapRepo.Verify(x => x.ListDetil(_jadwal, _tgl), Times.Once);
+    }
+
+    [Fact]
+    public void Resolve_WhenHeaderNotFoundAndListDetilEmpty_SeedsMapAndAllocatesSlot1()
+    {
+        // Arrange
+        _antrianMapRepo.Setup(x => x.Find(_jadwal, _tgl)).Returns(MayBe<AntrianMapModel>.None);
+        _antrianMapRepo.Setup(x => x.ListDetil(_jadwal, _tgl)).Returns([]);
+        _getGrupJaminanJetliService
+            .Setup(x => x.Execute(It.IsAny<GetGrupJaminanJetliRequest>()))
+            .Returns(new GetGrupJaminanJetliResponse(TipeJaminanType.Default.ToReff(), "NON-JKN", "UMUM"));
+
+        var reg = CreateReg("RG00000001", "Pasien A", "P001");
+
+        // Act
+        var result = _sut.Resolve(_jadwal, _tgl, reg);
+
+        // Assert
+        result.IsSuccess.Should().BeTrue();
+        var (map, allocatedSlot) = result.Value;
+        allocatedSlot.NoUrut.Should().Be(1);
+        allocatedSlot.ReffId.Should().Be("RG00000001");
+        map.ListMap.Should().HaveCount(_jadwal.MaxPasien);
+        _antrianMapRepo.Verify(x => x.ListDetil(_jadwal, _tgl), Times.Once);
+    }
+
+    [Fact]
+    public void Resolve_WhenHeaderFoundWithEmptyListMapAndListDetilHasFoSlots_LoadsDetilBeforeSeeding()
+    {
+        // Arrange
+        var headerWithoutDetil = AntrianMapModel.CreateFromJadwal(_jadwal, _tgl, seedMap: false);
+        _antrianMapRepo.Setup(x => x.Find(_jadwal, _tgl)).Returns(MayBe.From(headerWithoutDetil));
+        var foDetils = new[]
+        {
+            new AntrianMapDetilModel(1, "Pasien FO 1", "P101", "BO01", "AUTO", true),
+            new AntrianMapDetilModel(2, "Pasien FO 2", "P102", "BO02", "AUTO", true),
+        };
+        _antrianMapRepo.Setup(x => x.ListDetil(_jadwal, _tgl)).Returns(foDetils);
+        _getGrupJaminanJetliService
+            .Setup(x => x.Execute(It.IsAny<GetGrupJaminanJetliRequest>()))
+            .Returns(new GetGrupJaminanJetliResponse(TipeJaminanType.Default.ToReff(), "NON-JKN", "UMUM"));
+
+        var reg = CreateReg("RG00000099", "Pasien Baru", "P099");
+
+        // Act
+        var result = _sut.Resolve(_jadwal, _tgl, reg);
+
+        // Assert
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Item2.NoUrut.Should().Be(3);
+        result.Value.Item1.ListMap.First(x => x.NoUrut == 1).ReffId.Should().Be("BO01");
+        result.Value.Item1.ListMap.First(x => x.NoUrut == 2).ReffId.Should().Be("BO02");
+    }
+
     private static RegModel CreateReg(string regId, string pasienName, string pasienId) => new(
         regId,
         new DateOnly(2025, 10, 24),

@@ -119,4 +119,102 @@ public class OpnameItemInfoProviderTests
         // Assert
         result.Should().BeEmpty();
     }
+
+    [Fact]
+    public void GetHpp_WhenTbStokHasPositiveHpp_QueriesTbStokOnlyWithoutFallback()
+    {
+        // Arrange
+        var executedSqls = new List<string>();
+        var provider = new OpnameItemInfoProvider((sql, _) =>
+        {
+            executedSqls.Add(sql);
+            return sql.Contains("FROM tb_stok", StringComparison.OrdinalIgnoreCase)
+                ? 15000m
+                : 9000m;
+        });
+
+        // Act
+        var result = provider.GetHpp("BRG-001");
+
+        // Assert
+        result.Should().Be(15000m);
+        executedSqls.Should().HaveCount(1);
+        executedSqls[0].Should().Contain("FROM tb_stok");
+        executedSqls[0].Should().Contain("WHERE fs_kd_barang = @BrgId AND fn_hpp > 0");
+        executedSqls[0].Should().Contain("ORDER BY fd_tgl_mutasi DESC, fs_jam_mutasi DESC");
+        executedSqls.Should().NotContain(s => s.Contains("BILRG_Stok", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void GetHpp_WhenTbStokHasNoPositiveHpp_FallsBackToTbBukuWithoutBilrgStokBatch()
+    {
+        // Arrange
+        var executedSqls = new List<string>();
+        var provider = new OpnameItemInfoProvider((sql, _) =>
+        {
+            executedSqls.Add(sql);
+            return sql.Contains("FROM tb_buku", StringComparison.OrdinalIgnoreCase)
+                ? 11250m
+                : null;
+        });
+
+        // Act
+        var result = provider.GetHpp("BRG-002");
+
+        // Assert
+        result.Should().Be(11250m);
+        executedSqls.Should().HaveCount(2);
+        executedSqls[0].Should().Contain("FROM tb_stok");
+        executedSqls[1].Should().Contain("FROM tb_buku");
+        executedSqls[1].Should().Contain("WHERE fs_kd_barang = @BrgId AND fn_hpp > 0");
+        executedSqls[1].Should().Contain("ORDER BY fd_tgl_jam_mutasi DESC, fs_kd_trs DESC");
+        executedSqls.Should().NotContain(s => s.Contains("BILRG_Stok", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void GetHpp_WhenNeitherTbStokNorTbBukuHasPositiveHpp_ReturnsZero()
+    {
+        // Arrange
+        var executedSqls = new List<string>();
+        var provider = new OpnameItemInfoProvider((sql, _) =>
+        {
+            executedSqls.Add(sql);
+            return null;
+        });
+
+        // Act
+        var result = provider.GetHpp("BRG-UNKNOWN");
+
+        // Assert
+        result.Should().Be(0m);
+        executedSqls.Should().HaveCount(2);
+        executedSqls[0].Should().Contain("FROM tb_stok");
+        executedSqls[1].Should().Contain("FROM tb_buku");
+    }
+
+    [Fact]
+    public void GetHpp_TrimsBrgIdBeforeQueryingLegacyTables()
+    {
+        // Arrange
+        string? capturedBrgId = null;
+        var provider = new OpnameItemInfoProvider((_, param) =>
+        {
+            capturedBrgId = param?.GetType().GetProperty("BrgId")?.GetValue(param) as string;
+            return 8500m;
+        });
+
+        // Act
+        var result = provider.GetHpp("  BRG-003  ");
+
+        // Assert
+        result.Should().Be(8500m);
+        capturedBrgId.Should().Be("BRG-003");
+    }
+
+    [Fact]
+    public void LegacySqlQueries_ShouldNotReferenceBilrgStokTables()
+    {
+        OpnameItemInfoProvider.SqlTbStokHpp.Should().NotContain("BILRG_Stok");
+        OpnameItemInfoProvider.SqlTbBukuHpp.Should().NotContain("BILRG_Stok");
+    }
 }

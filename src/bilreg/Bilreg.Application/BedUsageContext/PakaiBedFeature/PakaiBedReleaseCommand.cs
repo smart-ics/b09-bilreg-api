@@ -181,8 +181,19 @@ public class PakaiBedReleaseCommandHandler : IRequestHandler<PakaiBedReleaseComm
                 if (!string.IsNullOrWhiteSpace(checkRegId))
                 {
                     var targetPkbId = babyPakaiBed?.PakaiBedId ?? request.PakaiBedId;
+                    var targetLayananId = (babyPakaiBed ?? pakaiBed).Layanan?.LayananId;
+                    var targetTglJamIn = (babyPakaiBed ?? pakaiBed).Periode.Masuk.Timestamp;
+                    var targetPkbIds = string.IsNullOrWhiteSpace(targetPkbId)
+                        ? Array.Empty<string>()
+                        : new[] { targetPkbId.Trim() };
                     var activeTindakans = _tindakanRepo.ListDataTdkJual(RegModel.Key(checkRegId))
-                        ?.Where(t => t.PakaiBedId == targetPkbId || string.IsNullOrWhiteSpace(t.PakaiBedId))
+                        ?.Where(t => UseCases.PakaiBedDeleteCommandHandler.IsTransactionMatchingPakaiBed(
+                            t.PakaiBedId,
+                            t.Layanan?.LayananId,
+                            t.TransaksiDate,
+                            targetPkbIds,
+                            targetLayananId,
+                            targetTglJamIn))
                         ?.ToList() ?? [];
 
                     if (activeTindakans.Count > 0)
@@ -244,8 +255,17 @@ public class PakaiBedReleaseCommandHandler : IRequestHandler<PakaiBedReleaseComm
         {
             if (_tindakanRepo != null)
             {
+                var targetPkbIds = string.IsNullOrWhiteSpace(request.PakaiBedId)
+                    ? Array.Empty<string>()
+                    : new[] { request.PakaiBedId.Trim() };
                 var activeTindakans = _tindakanRepo.ListDataTdkJual(RegModel.Key(pakaiBed.Reg.RegId))
-                    ?.Where(t => t.PakaiBedId == request.PakaiBedId || string.IsNullOrWhiteSpace(t.PakaiBedId))
+                    ?.Where(t => UseCases.PakaiBedDeleteCommandHandler.IsTransactionMatchingPakaiBed(
+                        t.PakaiBedId,
+                        t.Layanan?.LayananId,
+                        t.TransaksiDate,
+                        targetPkbIds,
+                        pakaiBed.Layanan?.LayananId,
+                        pakaiBed.Periode.Masuk.Timestamp))
                     ?.ToList() ?? [];
 
                 if (activeTindakans.Count > 0)
