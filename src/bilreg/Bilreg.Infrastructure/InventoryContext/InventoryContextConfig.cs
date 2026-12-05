@@ -22,13 +22,11 @@ public static class InventoryContextConfig
         services.AddScoped<IMutasiBrgDal, MutasiBrgDal>();
         services.AddScoped<IMutasiBrgItemDal, MutasiBrgItemDal>();
         services.AddScoped<IMutasiBrgRepo, MutasiBrgRepo>();
-        services.AddScoped<IMutasiBrgMovementService, MutasiBrgMovementService>();
         services.AddScoped<ITerimaMutasiDal, TerimaMutasiDal>();
         services.AddScoped<ITerimaMutasiItemDal, TerimaMutasiItemDal>();
         services.AddScoped<ITerimaMutasiRepo, TerimaMutasiRepo>();
         services.AddScoped<ITerimaMutasiMovementService, TerimaMutasiMovementService>();
         services.AddScoped<ISqlDatabase, SqlDatabase>();
-        services.AddScoped<Bilreg.Application.InventoryContext.MutasiFeature.IStokLokasiDal, StokLokasiDal>();
 
         // LogistikMedisFeature (BFF)
         services.AddScoped<ILogistikMedisBffDal, LogistikMedisBffDal>();
