@@ -1,4 +1,5 @@
 using Ardalis.GuardClauses;
+using Bilreg.Application.InventoryContext.StockLedgerFeature.Ports;
 using MediatR;
 
 namespace Bilreg.Application.InventoryContext.MutasiFeature.UseCases;
@@ -27,11 +28,11 @@ public record MutasiBrgStokBatchResponse(
 public class MutasiBrgListStokLokasiHandler
     : IRequestHandler<MutasiBrgListStokLokasiQuery, IEnumerable<MutasiBrgListStokLokasiResponse>>
 {
-    private readonly IStokLokasiDal _stokLokasiDal;
+    private readonly ILegacyStockReadPort _legacyStockReadPort;
 
-    public MutasiBrgListStokLokasiHandler(IStokLokasiDal stokLokasiDal)
+    public MutasiBrgListStokLokasiHandler(ILegacyStockReadPort legacyStockReadPort)
     {
-        _stokLokasiDal = stokLokasiDal;
+        _legacyStockReadPort = legacyStockReadPort;
     }
 
     public Task<IEnumerable<MutasiBrgListStokLokasiResponse>> Handle(
@@ -41,28 +42,30 @@ public class MutasiBrgListStokLokasiHandler
         Guard.Against.Null(request, nameof(request));
         Guard.Against.NullOrWhiteSpace(request.LayananId, nameof(request.LayananId));
 
-        var list = _stokLokasiDal.ListStokLokasi(request.LayananId) ?? [];
+        var rows = _legacyStockReadPort.ListLocationStockItems(request.LayananId) ?? [];
 
-        var filtered = list.Where(x => x.TotalStok > 0);
+        var groupedByBrg = rows
+            .Where(x => x.QtySisa > 0)
+            .GroupBy(x => x.BrgId.Trim());
 
         if (!string.IsNullOrWhiteSpace(request.Keyword))
         {
             var kw = request.Keyword.Trim();
-            filtered = filtered.Where(x =>
-                x.BrgName.Contains(kw, StringComparison.OrdinalIgnoreCase) ||
-                x.BrgId.Contains(kw, StringComparison.OrdinalIgnoreCase));
+            groupedByBrg = groupedByBrg.Where(g =>
+            {
+                var first = g.First();
+                return first.BrgName.Trim().Contains(kw, StringComparison.OrdinalIgnoreCase) ||
+                       g.Key.Contains(kw, StringComparison.OrdinalIgnoreCase);
+            });
         }
 
-        var response = filtered.Select(x => new MutasiBrgListStokLokasiResponse(
-            x.BrgId,
-            x.BrgName,
-            x.TotalStok,
-            x.SatuanId,
-            x.SatuanName,
-            x.GroupRekDkId,
-            x.HppDefault,
-            x.Batches
-                .Where(b => b.QtySisa > 0)
+        var response = groupedByBrg.Select(group =>
+        {
+            var first = group.First();
+            var hppDefault = group.FirstOrDefault(b => b.Hpp > 0)?.Hpp ?? first.Hpp;
+            var totalStok = group.Sum(b => b.QtySisa);
+
+            var batches = group
                 .OrderBy(b => b.TglEd)
                 .Select(b => new
                 {
@@ -78,9 +81,19 @@ public class MutasiBrgListStokLokasiHandler
                     g.Key.NoBatch,
                     g.Key.TglEd,
                     g.Sum(b => b.QtySisa),
-                    g.FirstOrDefault(b => b.Hpp > 0)?.Hpp ?? x.HppDefault
-                )).ToList()
-        ));
+                    g.FirstOrDefault(b => b.Hpp > 0)?.Hpp ?? hppDefault
+                )).ToList();
+
+            return new MutasiBrgListStokLokasiResponse(
+                group.Key,
+                first.BrgName.Trim(),
+                totalStok,
+                first.SatuanId.Trim(),
+                first.SatuanName.Trim(),
+                first.GroupRekDkId.Trim(),
+                hppDefault,
+                batches);
+        });
 
         return Task.FromResult(response);
     }
