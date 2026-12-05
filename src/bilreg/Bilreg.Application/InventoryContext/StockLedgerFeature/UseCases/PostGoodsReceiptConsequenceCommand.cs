@@ -77,18 +77,28 @@ public class PostGoodsReceiptConsequenceHandler
             throw new ArgumentException("TrsReffId must not exceed 10 characters.", nameof(request.TrsReffId));
         if (request.BrgMasukReffId.Trim().Length > 10)
             throw new ArgumentException("BrgMasukReffId must not exceed 10 characters.", nameof(request.BrgMasukReffId));
+        if (!string.IsNullOrWhiteSpace(request.NoBatch) && request.NoBatch.Trim().Length > 15)
+            throw new ArgumentException("NoBatch must not exceed 15 characters.", nameof(request.NoBatch));
+        if (!string.IsNullOrWhiteSpace(request.PoReffId) && request.PoReffId.Trim().Length > 10)
+            throw new ArgumentException("PoReffId must not exceed 10 characters.", nameof(request.PoReffId));
+        if (!string.IsNullOrWhiteSpace(request.SatuanId) && request.SatuanId.Trim().Length > 3)
+            throw new ArgumentException("SatuanId must not exceed 3 characters.", nameof(request.SatuanId));
         if (request.Qty <= 0)
             throw new ArgumentOutOfRangeException(nameof(request.Qty), "Qty must be positive.");
         if (request.Hpp < 0)
             throw new ArgumentOutOfRangeException(nameof(request.Hpp), "Hpp must not be negative.");
 
         var tglEd = request.TglEd ?? StockLedgerSentinel.EmptyDate;
+        var normalizedBatch = request.NoBatch?.Trim() ?? string.Empty;
 
         if (!request.AllowAdditiveLine)
         {
             var priorJournals = _legacyRead
                 .ListJournalsBySource(request.TrsReffId, request.BrgId, request.LayananId, "DO")
-                .Where(x => x.TglEd == tglEd)
+                .Where(x =>
+                    x.TglEd == tglEd
+                    && string.Equals((x.NoBatch ?? string.Empty).Trim(), normalizedBatch, StringComparison.OrdinalIgnoreCase)
+                    && x.Hpp == request.Hpp)
                 .ToList();
 
             if (priorJournals.Count > 0 && priorJournals.Sum(x => x.QtyIn) == request.Qty)
