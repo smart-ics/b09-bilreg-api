@@ -87,7 +87,8 @@ public class MutasiBrgCancelCommandTest
         mutasi.CancelReason.Should().Be("Salah kirim barang");
         _sqlDatabaseMock.Verify(x => x.ExecuteTransaction(It.IsAny<Action<SqlConnection, SqlTransaction>>()), Times.Once);
         _movementServiceMock.Verify(x => x.RestoreStock(mutasi, It.IsAny<SqlConnection>(), It.IsAny<SqlTransaction>()), Times.Once);
-        _mutasiBrgRepoMock.Verify(x => x.SaveChanges(mutasi), Times.Once);
+        _mutasiBrgRepoMock.Verify(x => x.SaveChanges(mutasi, It.IsAny<SqlConnection>(), It.IsAny<SqlTransaction>()), Times.Once);
+        _mutasiBrgRepoMock.Verify(x => x.SaveChanges(mutasi), Times.Never);
         _auditRepoMock.Verify(x => x.SaveChanges(It.Is<AuditLog>(a =>
             a.ActionType == "VOID" &&
             a.Reason == "Salah kirim barang" &&
@@ -133,7 +134,8 @@ public class MutasiBrgCancelCommandTest
         mutasi.CancelReason.Should().Be("Batalkan kiriman");
         orderMutasi.State.Should().Be(OrderMutasiStateEnum.Approved);
         _orderMutasiRepoMock.Verify(x => x.SaveChanges(orderMutasi, It.IsAny<IDbConnection>(), It.IsAny<IDbTransaction>()), Times.Once);
-        _mutasiBrgRepoMock.Verify(x => x.SaveChanges(mutasi), Times.Once);
+        _mutasiBrgRepoMock.Verify(x => x.SaveChanges(mutasi, It.IsAny<IDbConnection>(), It.IsAny<IDbTransaction>()), Times.Once);
+        _mutasiBrgRepoMock.Verify(x => x.SaveChanges(mutasi), Times.Never);
     }
 
     [Fact]

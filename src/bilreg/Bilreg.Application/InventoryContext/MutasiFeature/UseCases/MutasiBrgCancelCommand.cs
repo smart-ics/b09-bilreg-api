@@ -86,46 +86,50 @@ public class MutasiBrgCancelHandler : IRequestHandler<MutasiBrgCancelCommand>
         if (mutasi.State != MutasiBrgStateEnum.Dispatched)
             throw new InvalidOperationException($"Pembatalan hanya diizinkan jika status Dispatched. Status saat ini: {mutasi.State}");
 
-        // 4. Snapshot before state changes
+        // 4. Load OrderMutasi before opening transaction (if applicable)
+        OrderMutasiModel? orderMutasi = null;
+        if (!string.IsNullOrWhiteSpace(mutasi.OrderMutasiId) && mutasi.OrderMutasiId != "-" && _orderMutasiRepo is not null)
+        {
+            var orderKey = OrderMutasiModel.Key(mutasi.OrderMutasiId);
+            var orderMaybe = _orderMutasiRepo.LoadEntity(orderKey);
+            if (orderMaybe.HasValue)
+                orderMutasi = orderMaybe.Value;
+        }
+
+        // 5. Snapshot before state changes
         var snapshotJson = AuditLogSnapshotJson.Serialize(mutasi);
 
-        // 5. Atomic transaction
+        // 6. Atomic transaction
         var now = _tglJamProvider?.Now ?? DateTime.Now;
         _sqlDatabase.ExecuteTransaction((conn, trans) =>
         {
             mutasi.Cancel(request.Reason, request.UserId, now);
             _movementService.RestoreStock(mutasi, conn, trans);
 
-            if (!string.IsNullOrWhiteSpace(mutasi.OrderMutasiId) && mutasi.OrderMutasiId != "-" && _orderMutasiRepo is not null)
+            if (orderMutasi is not null)
             {
-                var orderKey = OrderMutasiModel.Key(mutasi.OrderMutasiId);
-                var orderMaybe = _orderMutasiRepo.LoadEntity(orderKey);
-                if (orderMaybe.HasValue)
+                if (orderMutasi.State is OrderMutasiStateEnum.Completed or OrderMutasiStateEnum.PartiallyFulfilled)
                 {
-                    var orderMutasi = orderMaybe.Value;
-                    if (orderMutasi.State is OrderMutasiStateEnum.Completed or OrderMutasiStateEnum.PartiallyFulfilled)
+                    if (orderMutasi.ListItem.Any(x => x.QtyTerpenuhi > 0m))
                     {
-                        if (orderMutasi.ListItem.Any(x => x.QtyTerpenuhi > 0m))
+                        var groupedByBrg = mutasi.ListItem
+                            .GroupBy(x => x.Brg.BrgId, StringComparer.OrdinalIgnoreCase);
+                        foreach (var group in groupedByBrg)
                         {
-                            var groupedByBrg = mutasi.ListItem
-                                .GroupBy(x => x.Brg.BrgId, StringComparer.OrdinalIgnoreCase);
-                            foreach (var group in groupedByBrg)
-                            {
-                                var totalQtyKirim = group.Sum(x => x.QtyKirim);
-                                orderMutasi.RevertFulfillment(new BrgKey(group.Key), totalQtyKirim, request.UserId, now);
-                            }
+                            var totalQtyKirim = group.Sum(x => x.QtyKirim);
+                            orderMutasi.RevertFulfillment(new BrgKey(group.Key), totalQtyKirim, request.UserId, now);
                         }
-                        else if (orderMutasi.State == OrderMutasiStateEnum.Completed)
-                        {
-                            orderMutasi.Reopen();
-                        }
-
-                        _orderMutasiRepo.SaveChanges(orderMutasi, conn, trans);
                     }
+                    else if (orderMutasi.State == OrderMutasiStateEnum.Completed)
+                    {
+                        orderMutasi.Reopen();
+                    }
+
+                    _orderMutasiRepo!.SaveChanges(orderMutasi, conn, trans);
                 }
             }
 
-            _mutasiBrgRepo.SaveChanges(mutasi);
+            _mutasiBrgRepo.SaveChanges(mutasi, conn, trans);
         });
 
         var auditLog = AuditLog.Create(

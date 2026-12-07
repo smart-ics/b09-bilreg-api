@@ -75,16 +75,16 @@ public class MutasiBrgMovementService : IMutasiBrgMovementService
                     ORDER BY fs_kd_trs ASC
                     """;
 
+                var selectStrictDp = new DynamicParameters();
+                selectStrictDp.AddParam("@BrgId", SafeSubstring(brgId, 13), SqlDbType.VarChar);
+                selectStrictDp.AddParam("@LayananId", SafeSubstring(layananId, 5), SqlDbType.VarChar);
+                selectStrictDp.AddParam("@BatchFilter", SafeSubstring(batchFilter, 15), SqlDbType.VarChar);
+                selectStrictDp.AddParam("@IsNoEdTarget", isNoEdTarget ? 1 : 0, SqlDbType.Int);
+                selectStrictDp.AddParam("@TargetExpiredDate", SafeSubstring(targetExpiredDate, 10), SqlDbType.VarChar);
+
                 stockRows = conn.Query<StokRow>(
                     selectStrictStokSql,
-                    new
-                    {
-                        BrgId = brgId,
-                        LayananId = layananId,
-                        BatchFilter = batchFilter,
-                        IsNoEdTarget = isNoEdTarget ? 1 : 0,
-                        TargetExpiredDate = targetExpiredDate
-                    },
+                    selectStrictDp,
                     transaction: trans
                 ).ToList();
 
@@ -118,9 +118,15 @@ public class MutasiBrgMovementService : IMutasiBrgMovementService
                         fs_kd_trs ASC
                     """;
 
+                var selectFefoDp = new DynamicParameters();
+                selectFefoDp.AddParam("@BrgId", SafeSubstring(brgId, 13), SqlDbType.VarChar);
+                selectFefoDp.AddParam("@LayananId", SafeSubstring(layananId, 5), SqlDbType.VarChar);
+                selectFefoDp.AddParam("@BatchFilter", SafeSubstring(batchFilter, 15), SqlDbType.VarChar);
+                selectFefoDp.AddParam("@PreferredEd", SafeSubstring(preferredEd, 10), SqlDbType.VarChar);
+
                 stockRows = conn.Query<StokRow>(
                     selectFefoStokSql,
-                    new { BrgId = brgId, LayananId = layananId, BatchFilter = batchFilter, PreferredEd = preferredEd },
+                    selectFefoDp,
                     transaction: trans
                 ).ToList();
 
@@ -152,7 +158,10 @@ public class MutasiBrgMovementService : IMutasiBrgMovementService
                     SET fn_qty = @NewQty
                     WHERE fs_kd_trs = @TrsId
                     """;
-                conn.Execute(updateStokSql, new { NewQty = newQty, TrsId = row.fs_kd_trs }, transaction: trans);
+                var updateStokDp = new DynamicParameters();
+                updateStokDp.AddParam("@NewQty", newQty, SqlDbType.Decimal);
+                updateStokDp.AddParam("@TrsId", SafeSubstring(row.fs_kd_trs, 10), SqlDbType.VarChar);
+                conn.Execute(updateStokSql, updateStokDp, transaction: trans);
 
                 const string insertBukuSql = """
                     INSERT INTO tb_buku(
@@ -215,18 +224,18 @@ public class MutasiBrgMovementService : IMutasiBrgMovementService
                     ORDER BY fs_kd_trs DESC
                     """;
 
+                var findTransitStokDp = new DynamicParameters();
+                findTransitStokDp.AddParam("@TransitLayananId", SafeSubstring(transitLayananId, 5), SqlDbType.VarChar);
+                findTransitStokDp.AddParam("@BrgId", SafeSubstring(row.fs_kd_barang, 13), SqlDbType.VarChar);
+                findTransitStokDp.AddParam("@BatchNo", batchNo, SqlDbType.VarChar);
+                findTransitStokDp.AddParam("@ExpiredDate", expiredDate, SqlDbType.VarChar);
+                findTransitStokDp.AddParam("@Hpp", row.fn_hpp, SqlDbType.Decimal);
+                findTransitStokDp.AddParam("@DoNo", doNo, SqlDbType.VarChar);
+                findTransitStokDp.AddParam("@PoNo", poNo, SqlDbType.VarChar);
+
                 var existingTransitStok = conn.QueryFirstOrDefault<StokRow>(
                     findTransitStokSql,
-                    new
-                    {
-                        TransitLayananId = transitLayananId,
-                        BrgId = row.fs_kd_barang,
-                        BatchNo = batchNo,
-                        ExpiredDate = expiredDate,
-                        Hpp = row.fn_hpp,
-                        DoNo = doNo,
-                        PoNo = poNo
-                    },
+                    findTransitStokDp,
                     transaction: trans
                 );
 
@@ -237,7 +246,10 @@ public class MutasiBrgMovementService : IMutasiBrgMovementService
                         SET fn_qty = fn_qty + @Take
                         WHERE fs_kd_trs = @TrsId
                         """;
-                    conn.Execute(updateTransitStokSql, new { Take = take, TrsId = existingTransitStok.fs_kd_trs }, transaction: trans);
+                    var updateTransitStokDp = new DynamicParameters();
+                    updateTransitStokDp.AddParam("@Take", take, SqlDbType.Decimal);
+                    updateTransitStokDp.AddParam("@TrsId", SafeSubstring(existingTransitStok.fs_kd_trs, 10), SqlDbType.VarChar);
+                    conn.Execute(updateTransitStokSql, updateTransitStokDp, transaction: trans);
                 }
                 else
                 {
@@ -333,9 +345,13 @@ public class MutasiBrgMovementService : IMutasiBrgMovementService
               AND fs_kd_layanan = @LayananId
             """;
 
+        var selectBukuOutDp = new DynamicParameters();
+        selectBukuOutDp.AddParam("@MutasiId", SafeSubstring(mutasiId, 10), SqlDbType.VarChar);
+        selectBukuOutDp.AddParam("@LayananId", SafeSubstring(layananId, 5), SqlDbType.VarChar);
+
         var ledgerOutList = conn.Query<BukuOutRow>(
             selectBukuOutSql,
-            new { MutasiId = mutasiId, LayananId = layananId },
+            selectBukuOutDp,
             transaction: trans
         ).ToList();
 
@@ -422,16 +438,16 @@ public class MutasiBrgMovementService : IMutasiBrgMovementService
             ORDER BY fs_kd_trs DESC
             """;
 
+        var findTransitStokDp = new DynamicParameters();
+        findTransitStokDp.AddParam("@TransitLayananId", SafeSubstring(transitLayananId, 5), SqlDbType.VarChar);
+        findTransitStokDp.AddParam("@BrgId", SafeSubstring(brgId, 13), SqlDbType.VarChar);
+        findTransitStokDp.AddParam("@NormalizedBatchNo", SafeSubstring(normalizedBatchNo, 15), SqlDbType.VarChar);
+        findTransitStokDp.AddParam("@IsNoEdTarget", isNoEdTarget ? 1 : 0, SqlDbType.Int);
+        findTransitStokDp.AddParam("@TargetExpiredDate", SafeSubstring(targetExpiredDate, 10), SqlDbType.VarChar);
+
         var existingTransitStok = conn.QueryFirstOrDefault<StokRow>(
             findTransitStokSql,
-            new
-            {
-                TransitLayananId = transitLayananId,
-                BrgId = brgId,
-                NormalizedBatchNo = normalizedBatchNo,
-                IsNoEdTarget = isNoEdTarget ? 1 : 0,
-                TargetExpiredDate = targetExpiredDate
-            },
+            findTransitStokDp,
             transaction: trans
         );
 
@@ -442,7 +458,10 @@ public class MutasiBrgMovementService : IMutasiBrgMovementService
                 SET fn_qty = fn_qty - @Qty
                 WHERE fs_kd_trs = @TrsId
                 """;
-            conn.Execute(updateTransitStokSql, new { Qty = qtyToRestore, TrsId = existingTransitStok.fs_kd_trs }, transaction: trans);
+            var updateTransitStokDp = new DynamicParameters();
+            updateTransitStokDp.AddParam("@Qty", qtyToRestore, SqlDbType.Decimal);
+            updateTransitStokDp.AddParam("@TrsId", SafeSubstring(existingTransitStok.fs_kd_trs, 10), SqlDbType.VarChar);
+            conn.Execute(updateTransitStokSql, updateTransitStokDp, transaction: trans);
 
             if (string.IsNullOrWhiteSpace(po)) po = existingTransitStok.fs_kd_po;
             if (string.IsNullOrWhiteSpace(doNo)) doNo = existingTransitStok.fs_kd_do;
@@ -526,16 +545,16 @@ public class MutasiBrgMovementService : IMutasiBrgMovementService
             ORDER BY fs_kd_trs DESC
             """;
 
+        var findStokDp = new DynamicParameters();
+        findStokDp.AddParam("@BrgId", SafeSubstring(brgId, 13), SqlDbType.VarChar);
+        findStokDp.AddParam("@LayananId", SafeSubstring(layananId, 5), SqlDbType.VarChar);
+        findStokDp.AddParam("@NormalizedBatchNo", SafeSubstring(normalizedBatchNo, 15), SqlDbType.VarChar);
+        findStokDp.AddParam("@IsNoEdTarget", isNoEdTarget ? 1 : 0, SqlDbType.Int);
+        findStokDp.AddParam("@TargetExpiredDate", SafeSubstring(targetExpiredDate, 10), SqlDbType.VarChar);
+
         var existingStok = conn.QueryFirstOrDefault<StokRow>(
             findStokSql,
-            new
-            {
-                BrgId = brgId,
-                LayananId = layananId,
-                NormalizedBatchNo = normalizedBatchNo,
-                IsNoEdTarget = isNoEdTarget ? 1 : 0,
-                TargetExpiredDate = targetExpiredDate
-            },
+            findStokDp,
             transaction: trans
         );
 
@@ -546,7 +565,10 @@ public class MutasiBrgMovementService : IMutasiBrgMovementService
                 SET fn_qty = fn_qty + @Qty
                 WHERE fs_kd_trs = @TrsId
                 """;
-            conn.Execute(updateStokSql, new { Qty = qtyToRestore, TrsId = existingStok.fs_kd_trs }, transaction: trans);
+            var updateStokDp = new DynamicParameters();
+            updateStokDp.AddParam("@Qty", qtyToRestore, SqlDbType.Decimal);
+            updateStokDp.AddParam("@TrsId", SafeSubstring(existingStok.fs_kd_trs, 10), SqlDbType.VarChar);
+            conn.Execute(updateStokSql, updateStokDp, transaction: trans);
 
             if (string.IsNullOrWhiteSpace(po)) po = existingStok.fs_kd_po;
             if (string.IsNullOrWhiteSpace(doNo)) doNo = existingStok.fs_kd_do;
