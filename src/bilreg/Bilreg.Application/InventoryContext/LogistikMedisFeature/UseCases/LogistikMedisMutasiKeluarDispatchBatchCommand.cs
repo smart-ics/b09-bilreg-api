@@ -40,7 +40,7 @@ public class LogistikMedisMutasiKeluarDispatchBatchHandler
     private readonly IBrgRepo _brgRepo;
     private readonly ISatuanRepo _satuanRepo;
     private readonly ILogistikMedisBffDal _bffDal;
-    private readonly IOrderMutasiRepo? _orderMutasiRepo;
+    private readonly IOrderMutasiRepo _orderMutasiRepo;
     private readonly ITglJamProvider? _tglJamProvider;
 
     public LogistikMedisMutasiKeluarDispatchBatchHandler(
@@ -50,7 +50,7 @@ public class LogistikMedisMutasiKeluarDispatchBatchHandler
         IBrgRepo brgRepo,
         ISatuanRepo satuanRepo,
         ILogistikMedisBffDal bffDal,
-        IOrderMutasiRepo? orderMutasiRepo = null,
+        IOrderMutasiRepo orderMutasiRepo,
         ITglJamProvider? tglJamProvider = null)
     {
         _mutasiBrgRepo = mutasiBrgRepo;
@@ -59,7 +59,7 @@ public class LogistikMedisMutasiKeluarDispatchBatchHandler
         _brgRepo = brgRepo;
         _satuanRepo = satuanRepo;
         _bffDal = bffDal;
-        _orderMutasiRepo = orderMutasiRepo;
+        _orderMutasiRepo = orderMutasiRepo ?? throw new ArgumentNullException(nameof(orderMutasiRepo));
         _tglJamProvider = tglJamProvider;
     }
 
@@ -71,6 +71,12 @@ public class LogistikMedisMutasiKeluarDispatchBatchHandler
         Guard.Against.NullOrWhiteSpace(request.LayananAsalId, nameof(request.LayananAsalId));
         Guard.Against.NullOrWhiteSpace(request.LayananTujuanId, nameof(request.LayananTujuanId));
         Guard.Against.NullOrWhiteSpace(request.UserId, nameof(request.UserId));
+
+        var orderMutasiId = request.OrderMutasiId?.Trim() ?? string.Empty;
+        if (orderMutasiId == "-")
+            orderMutasiId = string.Empty;
+        if (string.IsNullOrWhiteSpace(orderMutasiId))
+            throw new ArgumentException("OrderMutasiId wajib diisi untuk mutasi keluar unit layanan.", nameof(request.OrderMutasiId));
 
         var layananAsalId = request.LayananAsalId.Trim();
         var layananTujuanId = request.LayananTujuanId.Trim();
@@ -94,10 +100,6 @@ public class LogistikMedisMutasiKeluarDispatchBatchHandler
 
         var layananAsal = GetLayanan(layananAsalId, nameof(request.LayananAsalId));
         var layananTujuan = GetLayanan(layananTujuanId, nameof(request.LayananTujuanId));
-
-        var orderMutasiId = request.OrderMutasiId?.Trim() ?? string.Empty;
-        if (orderMutasiId == "-")
-            orderMutasiId = string.Empty;
 
         ILookup<string, LogistikMedisStokBatchRowDto>? stokBatchesByBrg = null;
 

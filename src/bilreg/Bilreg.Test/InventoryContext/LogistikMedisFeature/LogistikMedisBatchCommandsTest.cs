@@ -88,6 +88,35 @@ public class LogistikMedisBatchCommandsTest
             .Returns(MayBe.From(mock.Object));
     }
 
+    private OrderMutasiModel SetupApprovedOrderMutasi(
+        string layananOrderId = "LY01",
+        string layananTujuanId = "GD01",
+        params (string BrgId, string BrgName, decimal Qty, string SatuanId, string SatuanName)[] items)
+    {
+        var orderItems = items
+            .Select((item, idx) => new OrderMutasiItemModel(
+                idx + 1,
+                new BrgReff(item.BrgId, item.BrgName),
+                item.Qty,
+                new SatuanType(item.SatuanId, item.SatuanName)))
+            .ToList();
+
+        var orderMutasi = OrderMutasiModel.Create(
+            LayananType.Default with { LayananId = layananOrderId, LayananName = layananOrderId },
+            LayananType.Default with { LayananId = layananTujuanId, LayananName = layananTujuanId },
+            "Order Test",
+            "USER_REQ",
+            orderItems);
+        orderMutasi.Submit(new LayananReff(layananTujuanId, layananTujuanId), "USER_REQ");
+        orderMutasi.Approve("USER_APP");
+
+        _orderMutasiRepoMock
+            .Setup(x => x.LoadEntity(It.Is<IOrderMutasiKey>(k => k.OrderMutasiId == orderMutasi.OrderMutasiId)))
+            .Returns(MayBe.From(orderMutasi));
+
+        return orderMutasi;
+    }
+
     #region SubmitBatch OrderMutasi
 
     [Fact]
@@ -212,11 +241,65 @@ public class LogistikMedisBatchCommandsTest
 
     #region DispatchBatch MutasiKeluar
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("-")]
+    [InlineData(" - ")]
+    public async Task DispatchBatch_EmptyOrDashOrderMutasiId_ThrowsArgumentException(string invalidOrderMutasiId)
+    {
+        var sut = CreateDispatchBatchHandler();
+        var cmd = new LogistikMedisMutasiKeluarDispatchBatchCommand(
+            LayananAsalId: "GD01",
+            LayananTujuanId: "LY01",
+            UserId: "USER01",
+            DispatchNote: "Tanpa order",
+            OrderMutasiId: invalidOrderMutasiId,
+            ListItem: [new LogistikMedisMutasiKeluarDispatchItemRequest("BRG01", "B1", "2026-12-31", 5m, "TAB")]);
+
+        var act = () => sut.Handle(cmd, CancellationToken.None);
+
+        await act.Should().ThrowAsync<ArgumentException>();
+        _mutasiBrgRepoMock.Verify(
+            x => x.SaveChanges(It.IsAny<MutasiBrgModel>()),
+            Times.Never);
+    }
+
+    [Fact]
+    public async Task DispatchBatch_OrderMutasiNotFound_ThrowsKeyNotFoundException()
+    {
+        SetupBrg("BRG01", "Paracetamol", true, "OBT");
+        _orderMutasiRepoMock
+            .Setup(x => x.LoadEntity(It.Is<IOrderMutasiKey>(k => k.OrderMutasiId == "OM-MISSING")))
+            .Returns(MayBe<OrderMutasiModel>.None);
+
+        var sut = CreateDispatchBatchHandler();
+        var cmd = new LogistikMedisMutasiKeluarDispatchBatchCommand(
+            LayananAsalId: "GD01",
+            LayananTujuanId: "LY01",
+            UserId: "USER01",
+            DispatchNote: "Order tidak ada",
+            OrderMutasiId: "OM-MISSING",
+            ListItem: [new LogistikMedisMutasiKeluarDispatchItemRequest("BRG01", "B1", "2026-12-31", 5m, "TAB")]);
+
+        var act = () => sut.Handle(cmd, CancellationToken.None);
+
+        await act.Should().ThrowAsync<KeyNotFoundException>();
+        _mutasiBrgRepoMock.Verify(
+            x => x.SaveChanges(It.IsAny<MutasiBrgModel>()),
+            Times.Never);
+    }
+
     [Fact]
     public async Task DispatchBatch_SuccessWithFefoResolution_DispatchesDeductsStockAndSavesInTransaction()
     {
         SetupBrg("BRG01", "Paracetamol", true, "OBT");
         SetupBrg("ATK01", "Kertas Resep", true, "ATK");
+        var orderMutasi = SetupApprovedOrderMutasi(
+            "LY01",
+            "GD01",
+            ("BRG01", "Paracetamol", 10m, "TAB", "Tablet"),
+            ("ATK01", "Kertas Resep", 5m, "PCS", "Pieces"));
 
         _bffDalMock
             .Setup(x => x.ListStokBatch("GD01"))
@@ -237,7 +320,7 @@ public class LogistikMedisBatchCommandsTest
             LayananTujuanId: "LY01",
             UserId: "USER01",
             DispatchNote: "Kirim rutin",
-            OrderMutasiId: "",
+            OrderMutasiId: orderMutasi.OrderMutasiId,
             ListItem:
             [
                 new LogistikMedisMutasiKeluarDispatchItemRequest("BRG01", "", "", 10m, "TAB"),
@@ -274,7 +357,7 @@ public class LogistikMedisBatchCommandsTest
             "GD01",
             "USER01",
             "Note",
-            "",
+            "OM-01",
             [new LogistikMedisMutasiKeluarDispatchItemRequest("BRG01", "B1", "2026-12-31", 5m, "TAB")]);
 
         var act = () => sut.Handle(cmd, CancellationToken.None);
@@ -296,7 +379,7 @@ public class LogistikMedisBatchCommandsTest
             "LY01",
             "USER01",
             "Note",
-            "",
+            "OM-01",
             [new LogistikMedisMutasiKeluarDispatchItemRequest("BRG01", "", "", 5m, "TAB")]);
 
         var act = () => sut.Handle(cmd, CancellationToken.None);
@@ -310,6 +393,10 @@ public class LogistikMedisBatchCommandsTest
     public async Task DispatchBatch_PharmacyWithNamedBatchAndNoEdStock_SucceedsAndNormalizesExpiredDate()
     {
         SetupBrg("BRG01", "Gelang Pasien", true, "BHP");
+        var orderMutasi = SetupApprovedOrderMutasi(
+            "LY01",
+            "GD01",
+            ("BRG01", "Gelang Pasien", 5m, "PCS", "Pieces"));
         _bffDalMock
             .Setup(x => x.ListStokBatch("GD01"))
             .Returns([new LogistikMedisStokBatchRowDto("BRG01", "Gelang Pasien", "PCS", "Pieces", "BHP", "BATCH-NOED", "3000-01-01", 100m, 10m)]);
@@ -325,7 +412,7 @@ public class LogistikMedisBatchCommandsTest
             "LY01",
             "USER01",
             "Note",
-            "",
+            orderMutasi.OrderMutasiId,
             [new LogistikMedisMutasiKeluarDispatchItemRequest("BRG01", "BATCH-NOED", "", 5m, "PCS")]);
 
         var response = await sut.Handle(cmd, CancellationToken.None);
@@ -341,6 +428,10 @@ public class LogistikMedisBatchCommandsTest
     public async Task DispatchBatch_AutoFefoSplitsAcrossMultipleBatches_CreatesMultipleItemsInSingleMutasi()
     {
         SetupBrg("BRG01", "Paracetamol", true, "OBT");
+        var orderMutasi = SetupApprovedOrderMutasi(
+            "LY01",
+            "GD01",
+            ("BRG01", "Paracetamol", 5m, "TAB", "Tablet"));
         _bffDalMock
             .Setup(x => x.ListStokBatch("GD01"))
             .Returns(
@@ -360,7 +451,7 @@ public class LogistikMedisBatchCommandsTest
             LayananTujuanId: "LY01",
             UserId: "USER01",
             DispatchNote: "Kirim lintas batch",
-            OrderMutasiId: "",
+            OrderMutasiId: orderMutasi.OrderMutasiId,
             ListItem: [new LogistikMedisMutasiKeluarDispatchItemRequest("BRG01", "", "", 5m, "TAB")]);
 
         var response = await sut.Handle(cmd, CancellationToken.None);
@@ -394,7 +485,7 @@ public class LogistikMedisBatchCommandsTest
             LayananTujuanId: "LY01",
             UserId: "USER01",
             DispatchNote: "Kirim melebihi stok",
-            OrderMutasiId: "",
+            OrderMutasiId: "OM-01",
             ListItem: [new LogistikMedisMutasiKeluarDispatchItemRequest("BRG01", "", "", 5m, "TAB")]);
 
         var act = () => sut.Handle(cmd, CancellationToken.None);
@@ -413,7 +504,7 @@ public class LogistikMedisBatchCommandsTest
             "LY01",
             "USER01",
             "Note",
-            "",
+            "OM-01",
             []);
 
         var act = () => sut.Handle(cmd, CancellationToken.None);
@@ -431,7 +522,7 @@ public class LogistikMedisBatchCommandsTest
             "LY01",
             "USER01",
             "Note",
-            "",
+            "OM-01",
             [new LogistikMedisMutasiKeluarDispatchItemRequest("BRG-NON", "B1", "2026-12-31", 5m, "TAB")]);
 
         var act = () => sut.Handle(cmd, CancellationToken.None);
@@ -484,6 +575,10 @@ public class LogistikMedisBatchCommandsTest
     public async Task DispatchBatch_WithCustomBusinessDate_UsesTglJamProviderNow()
     {
         SetupBrg("BRG01", "Paracetamol", true, "OBT");
+        var orderMutasi = SetupApprovedOrderMutasi(
+            "LY01",
+            "GD01",
+            ("BRG01", "Paracetamol", 5m, "TAB", "Tablet"));
 
         var businessNow = new DateTime(2024, 6, 6, 11, 15, 0);
         var tglJamMock = new Mock<ITglJamProvider>();
@@ -509,7 +604,7 @@ public class LogistikMedisBatchCommandsTest
             LayananTujuanId: "LY01",
             UserId: "USER01",
             DispatchNote: "Kirim bisnis date",
-            OrderMutasiId: "",
+            OrderMutasiId: orderMutasi.OrderMutasiId,
             ListItem: [new LogistikMedisMutasiKeluarDispatchItemRequest("BRG01", "B1", "2026-12-31", 5m, "TAB")]);
 
         await sut.Handle(cmd, CancellationToken.None);

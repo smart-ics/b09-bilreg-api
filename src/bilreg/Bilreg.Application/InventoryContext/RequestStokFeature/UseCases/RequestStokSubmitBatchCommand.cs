@@ -13,7 +13,8 @@ namespace Bilreg.Application.InventoryContext.RequestStokFeature.UseCases;
 public record RequestStokSubmitBatchCommand(
     string LayananId,
     string UserId,
-    IReadOnlyList<RequestStokSubmitItemRequest>? ListItem = null
+    IReadOnlyList<RequestStokSubmitItemRequest>? ListItem = null,
+    string? Priority = null
 ) : IRequest<RequestStokSubmitBatchResponse>;
 
 public record RequestStokSubmitItemRequest(
@@ -66,6 +67,7 @@ public class RequestStokSubmitBatchHandler
 
         var layananId = request.LayananId.Trim();
         var userId = request.UserId.Trim();
+        var priority = ParsePriority(request.Priority);
 
         var items = (request.ListItem ?? [])
             .Where(x => x is not null)
@@ -105,18 +107,18 @@ public class RequestStokSubmitBatchHandler
                     if (existing.HasValue)
                     {
                         model = existing.Value;
-                        model.AddRequest(qty, userId, now);
+                        model.AddRequest(qty, priority, userId, now);
                     }
                     else
                     {
-                        model = RequestStokModel.Create(brg, layanan, qty, satuan, userId, now);
+                        model = RequestStokModel.Create(brg, layanan, qty, satuan, userId, now, priority);
                     }
 
                     modelsByBrg[brg.BrgId] = model;
                 }
                 else
                 {
-                    model.AddRequest(qty, userId, now);
+                    model.AddRequest(qty, priority, userId, now);
                 }
             }
 
@@ -137,6 +139,22 @@ public class RequestStokSubmitBatchHandler
         }
 
         return new RequestStokSubmitBatchResponse(layananId, savedIds);
+    }
+
+    private static RequestStokPriorityEnum ParsePriority(string? rawPriority)
+    {
+        if (string.IsNullOrWhiteSpace(rawPriority))
+            return RequestStokPriorityEnum.Cito;
+
+        var trimmed = rawPriority.Trim();
+        if (string.Equals(trimmed, nameof(RequestStokPriorityEnum.Cito), StringComparison.OrdinalIgnoreCase))
+            return RequestStokPriorityEnum.Cito;
+        if (string.Equals(trimmed, nameof(RequestStokPriorityEnum.Rutin), StringComparison.OrdinalIgnoreCase))
+            return RequestStokPriorityEnum.Rutin;
+
+        throw new ArgumentException(
+            $"Priority '{rawPriority}' tidak valid. Nilai yang diizinkan: Cito, Rutin.",
+            nameof(RequestStokSubmitBatchCommand.Priority));
     }
 
     private LayananType GetLayanan(string layananId)

@@ -37,8 +37,27 @@ public class RequestStokModelTest
         model.Satuan.Should().Be(SampleSatuan);
         model.GroupRekDk.Should().Be(SampleGroup);
         model.LastRequestDate.Should().Be(timestamp);
+        model.Priority.Should().Be(RequestStokPriorityEnum.Cito);
         model.AuditTrail.Created.UserId.Should().Be("USR01");
         model.AuditTrail.Created.Timestamp.Should().Be(timestamp);
+    }
+
+    [Fact]
+    public void Create_WithRutinPriority_ShouldSetRutin()
+    {
+        var timestamp = new DateTime(2026, 12, 3, 10, 0, 0);
+
+        var model = RequestStokModel.Create(
+            SampleBrg,
+            SampleLayanan,
+            10m,
+            SampleSatuan,
+            SampleGroup,
+            "USR01",
+            timestamp,
+            RequestStokPriorityEnum.Rutin);
+
+        model.Priority.Should().Be(RequestStokPriorityEnum.Rutin);
     }
 
     [Theory]
@@ -95,6 +114,68 @@ public class RequestStokModelTest
         model.ReceivedQty.Should().Be(0m);
         model.OutstandingQty.Should().Be(7m);
         model.LastRequestDate.Should().Be(t3);
+    }
+
+    [Fact]
+    public void AddRequest_WhenOpenRutinAndNewCito_ShouldEscalateToCito()
+    {
+        var t1 = new DateTime(2026, 12, 3, 10, 0, 0);
+        var t2 = new DateTime(2026, 12, 3, 11, 0, 0);
+        var model = RequestStokModel.Create(
+            SampleBrg, SampleLayanan, 10m, SampleSatuan, SampleGroup, "USR01", t1, RequestStokPriorityEnum.Rutin);
+
+        model.AddRequest(5m, RequestStokPriorityEnum.Cito, "USR02", t2);
+
+        model.Priority.Should().Be(RequestStokPriorityEnum.Cito);
+        model.RequestQty.Should().Be(15m);
+    }
+
+    [Fact]
+    public void AddRequest_WhenOpenCitoAndNewRutin_ShouldKeepStickyCito()
+    {
+        var t1 = new DateTime(2026, 12, 3, 10, 0, 0);
+        var t2 = new DateTime(2026, 12, 3, 11, 0, 0);
+        var model = RequestStokModel.Create(
+            SampleBrg, SampleLayanan, 10m, SampleSatuan, SampleGroup, "USR01", t1, RequestStokPriorityEnum.Cito);
+
+        model.AddRequest(5m, RequestStokPriorityEnum.Rutin, "USR02", t2);
+
+        model.Priority.Should().Be(RequestStokPriorityEnum.Cito);
+        model.RequestQty.Should().Be(15m);
+    }
+
+    [Fact]
+    public void AddRequest_WhenOpenRutinAndNewRutin_ShouldRemainRutin()
+    {
+        var t1 = new DateTime(2026, 12, 3, 10, 0, 0);
+        var t2 = new DateTime(2026, 12, 3, 11, 0, 0);
+        var model = RequestStokModel.Create(
+            SampleBrg, SampleLayanan, 10m, SampleSatuan, SampleGroup, "USR01", t1, RequestStokPriorityEnum.Rutin);
+
+        model.AddRequest(5m, RequestStokPriorityEnum.Rutin, "USR02", t2);
+
+        model.Priority.Should().Be(RequestStokPriorityEnum.Rutin);
+    }
+
+    [Theory]
+    [InlineData(RequestStokPriorityEnum.Cito, RequestStokPriorityEnum.Rutin)]
+    [InlineData(RequestStokPriorityEnum.Rutin, RequestStokPriorityEnum.Cito)]
+    public void AddRequest_WhenClosed_ShouldResetPriorityToNewRequestPriority(
+        RequestStokPriorityEnum initialPriority,
+        RequestStokPriorityEnum newPriority)
+    {
+        var t1 = new DateTime(2026, 12, 3, 10, 0, 0);
+        var t2 = new DateTime(2026, 12, 3, 11, 0, 0);
+        var t3 = new DateTime(2026, 12, 3, 12, 0, 0);
+        var model = RequestStokModel.Create(
+            SampleBrg, SampleLayanan, 10m, SampleSatuan, SampleGroup, "USR01", t1, initialPriority);
+        model.Receive(10m, "GUDANG1", t2);
+        model.IsClosed.Should().BeTrue();
+
+        model.AddRequest(4m, newPriority, "USR02", t3);
+
+        model.IsClosed.Should().BeFalse();
+        model.Priority.Should().Be(newPriority);
     }
 
     [Theory]
