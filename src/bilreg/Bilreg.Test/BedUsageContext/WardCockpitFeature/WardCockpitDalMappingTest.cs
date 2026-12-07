@@ -1185,4 +1185,83 @@ public class WardCockpitDalMappingTest
         item.PakaiBedId.Should().Be("PKB-BED-2");
         item.LayananId.Should().Be("LYN-MAWAR");
     }
+
+    [Fact]
+    public void BedDetailQuery_ShouldSupportHistoricalBhpRanapWithoutPakaiBedId_AndEmptyLayananIdFallback()
+    {
+        var sql = WardCockpitDal.BED_DETAIL_QUERY;
+
+        sql.Should().Contain("ISNULL(t.LayananId, '') = '' OR t.LayananId = ISNULL(bs.fs_kd_layanan, '')");
+        sql.Should().Contain("ISNULL(b.PakaiBedId, '') = ''");
+        sql.Should().Contain("ISNULL(b.LayananId, '') = '' OR b.LayananId = ISNULL(bs.fs_kd_layanan, '')");
+        sql.Should().Contain("b.CrtDate >= ISNULL(TRY_CONVERT(DATETIME, occ.fd_tgl_in + ' ' + occ.fs_jam_in), '2000-01-01')");
+    }
+
+    [Fact]
+    public void BuildBedDetail_WithPastDateAndHistoricalEmptyPakaiBedId_PreservesPastTindakanAndMapsFields()
+    {
+        var bedRow = new RawBedDetailRow(
+            BedId: "BED-101-A",
+            BedCode: "101-A",
+            RoomName: "Kamar 101",
+            KelasKamar: "Kelas III",
+            PakaiBedId: "PKB-AKTIF",
+            RegId: "REG-999",
+            MrNo: "MR-999",
+            NamaPasien: "Ahmad Wijaya",
+            Gender: "L",
+            TglLahir: "1981-05-12",
+            TglIn: "2026-10-15",
+            JamIn: "08:30:00",
+            TarifPerHari: 250000m,
+            TipeJaminanId: "BPJS",
+            PenjaminName: "BPJS Kesehatan",
+            DokterId: "DOK-01",
+            DpjpName: "dr. Sutomo, Sp.PD",
+            BillingKelasName: "Kelas III"
+        );
+
+        var tindakanRows = new List<RawTindakanRow>
+        {
+            new(
+                TglJam: new DateTime(2026, 10, 16, 9, 15, 0),
+                ItemTindakan: "Tindakan Lampau Dengan PakaiBedId",
+                Petugas: "Ns. Ani",
+                Biaya: 100000m,
+                TindakanId: "TDK-PAST-1",
+                HasJasaDokter: true,
+                RegId: "REG-999",
+                IsBayi: false,
+                PakaiBedId: "PKB-AKTIF ",
+                LayananId: "RI001 "
+            ),
+            new(
+                TglJam: new DateTime(2026, 10, 17, 14, 0, 0),
+                ItemTindakan: "Tindakan Historis Tanpa PakaiBedId",
+                Petugas: "Ns. Budi",
+                Biaya: 75000m,
+                TindakanId: "TDK-PAST-2",
+                HasJasaDokter: false,
+                RegId: "REG-999",
+                IsBayi: false,
+                PakaiBedId: "",
+                LayananId: ""
+            )
+        };
+
+        var result = WardCockpitDal.BuildBedDetail(bedRow, null, tindakanRows, [], _now);
+
+        result.TabTindakan.Should().HaveCount(2);
+        var first = result.TabTindakan.First();
+        first.TindakanId.Should().Be("TDK-PAST-1");
+        first.TglJam.Should().Be(new DateTime(2026, 10, 16, 9, 15, 0));
+        first.PakaiBedId.Should().Be("PKB-AKTIF");
+        first.LayananId.Should().Be("RI001");
+
+        var second = result.TabTindakan.Last();
+        second.TindakanId.Should().Be("TDK-PAST-2");
+        second.TglJam.Should().Be(new DateTime(2026, 10, 17, 14, 0, 0));
+        second.PakaiBedId.Should().BeEmpty();
+        second.LayananId.Should().BeEmpty();
+    }
 }
