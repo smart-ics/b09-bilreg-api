@@ -1,5 +1,6 @@
 using System.Data;
 using System.Data.SqlClient;
+using Bilreg.Application.Shared;
 using Bilreg.Domain.AdmisiContext.RegFeature;
 using Bilreg.Infrastructure.Shared.Helpers;
 using Dapper;
@@ -19,11 +20,15 @@ public class TaRegistrasi3Dal : ITaRegistrasi3Dal
 {
     private const string DefaultKasirCoaId = "1499901";
     private readonly DatabaseOptions _opt;
+    private readonly ISqlConnectionScope _connectionScope;
 
-    public TaRegistrasi3Dal(IOptions<DatabaseOptions> opt)
+    public TaRegistrasi3Dal(IOptions<DatabaseOptions> opt, ISqlConnectionScope? connectionScope = null)
     {
         _opt = opt.Value;
+        _connectionScope = connectionScope ?? new SqlConnectionScope(opt);
     }
+
+    private SqlConnection GetConnection() => _connectionScope.GetConnection();
 
     public void Delete(IRegKey key)
     {
@@ -36,7 +41,7 @@ public class TaRegistrasi3Dal : ITaRegistrasi3Dal
         var dp = new DynamicParameters();
         dp.AddParam("@RegId", key.RegId, SqlDbType.VarChar);
 
-        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
+        var conn = GetConnection();
         conn.Execute(sql, dp);
     }
 
@@ -60,7 +65,7 @@ public class TaRegistrasi3Dal : ITaRegistrasi3Dal
         var dp = new DynamicParameters();
         dp.AddParam("@RegId", key.RegId, SqlDbType.VarChar);
 
-        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
+        var conn = GetConnection();
         return conn.Read<TaRegistrasi3Dto>(sql, dp);
     }
 
@@ -77,8 +82,7 @@ public class TaRegistrasi3Dal : ITaRegistrasi3Dal
         if (list.Count == 0)
             return;
 
-        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
-        conn.Open();
+        var conn = GetConnection();
         conn.Execute(sql, list.Select(item => new
         {
             fs_kd_reg = item.fs_kd_reg,

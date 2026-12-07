@@ -696,19 +696,26 @@ public class PakaiBedDal : IPakaiBedDal
             DROP TABLE #RoomingInPairs;
             """;
 
+        var dp = new DynamicParameters();
+        dp.AddParam("@pakaiBedId", SafeTruncate(pakaiBedId, 15), SqlDbType.VarChar);
+        dp.AddParam("@userId", SafeTruncate(userId, 10), SqlDbType.VarChar);
+        dp.AddParam("@alasanBatal", SafeTruncate(alasanBatal, 255), SqlDbType.VarChar);
+        dp.AddParam("@now", now, SqlDbType.DateTime);
+        dp.AddParam("@nowDate", nowDate, SqlDbType.VarChar);
+        dp.AddParam("@nowTime", nowTime, SqlDbType.VarChar);
+
+        if (System.Transactions.Transaction.Current != null)
+        {
+            var scopedConn = GetConnection();
+            var queryResult = await scopedConn.QueryAsync<string>(sql, dp);
+            return queryResult?.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x.Trim()).Distinct().ToList() ?? new List<string>();
+        }
+
         using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
         await conn.OpenAsync();
         using var trans = conn.BeginTransaction();
         try
         {
-            var dp = new DynamicParameters();
-            dp.AddParam("@pakaiBedId", SafeTruncate(pakaiBedId, 15), SqlDbType.VarChar);
-            dp.AddParam("@userId", SafeTruncate(userId, 10), SqlDbType.VarChar);
-            dp.AddParam("@alasanBatal", SafeTruncate(alasanBatal, 255), SqlDbType.VarChar);
-            dp.AddParam("@now", now, SqlDbType.DateTime);
-            dp.AddParam("@nowDate", nowDate, SqlDbType.VarChar);
-            dp.AddParam("@nowTime", nowTime, SqlDbType.VarChar);
-
             var queryResult = await conn.QueryAsync<string>(sql, dp, transaction: trans);
             var result = queryResult?.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x.Trim()).Distinct().ToList() ?? new List<string>();
             trans.Commit();
