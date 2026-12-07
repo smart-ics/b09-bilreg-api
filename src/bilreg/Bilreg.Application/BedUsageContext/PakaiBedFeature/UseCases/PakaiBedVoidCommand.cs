@@ -1,3 +1,4 @@
+using System.Transactions;
 using Ardalis.GuardClauses;
 using Bilreg.Application.AdmisiContext.RegFeature;
 using Bilreg.Application.BedUsageContext.BedOperationalFeature;
@@ -6,7 +7,11 @@ using Bilreg.Application.BedUsageContext.Integration;
 using Bilreg.Application.BedUsageContext.WaitingListFeature;
 using Bilreg.Application.BedUsageContext.WardCockpitFeature;
 using Bilreg.Application.BedUsageContext.WardFeature;
+using Bilreg.Application.ChargeContext.RoomChargeFeature;
 using Bilreg.Application.ChargeContext.TindakanFeature;
+using Bilreg.Application.PaymentContext.TataRekeningFeature;
+using Bilreg.Application.PaymentContext.TrsBillingFeature;
+using Bilreg.Application.Shared;
 using Bilreg.Application.Shared.AuditLogFeature;
 using Bilreg.Domain.AdmisiContext.LayananFeature;
 using Bilreg.Domain.AdmisiContext.RegFeature;
@@ -14,9 +19,13 @@ using Bilreg.Domain.BedUsageContext.BedOperationalFeature;
 using Bilreg.Domain.BedUsageContext.PakaiBedFeature;
 using Bilreg.Domain.BedUsageContext.WaitingListFeature;
 using Bilreg.Domain.BedUsageContext.WardFeature;
+using Bilreg.Domain.ChargeContext.RoomChargeFeature;
+using Bilreg.Domain.PaymentContext.TataRekeningFeature;
+using Bilreg.Domain.PaymentContext.TrsBillFeature;
 using Bilreg.Domain.Shared.AuditLogFeature;
 using Bilreg.Domain.Shared.Helpers.CommonValueObjects;
 using MediatR;
+using Nuna.Lib.TransactionHelper;
 using Nuna.Lib.ValidationHelper;
 
 namespace Bilreg.Application.BedUsageContext.PakaiBedFeature.UseCases
@@ -41,6 +50,10 @@ namespace Bilreg.Application.BedUsageContext.PakaiBedFeature.UseCases
         private readonly IWardCockpitEventPublisher? _eventPublisher;
         private readonly IEmr20AntrianRanapGateway? _emr20Gateway;
         private readonly IBhpRanapRepo? _bhpRanapRepo;
+        private readonly IRoomChargeRepo? _roomChargeRepo;
+        private readonly ITrsBillingRepo? _trsBillingRepo;
+        private readonly ITataRekeningRepo? _tataRekeningRepo;
+        private readonly ISqlConnectionScope? _connectionScope;
 
         public PakaiBedDeleteCommandHandler(
             IPakaiBedRepo pakaiBedRepo, 
@@ -56,7 +69,11 @@ namespace Bilreg.Application.BedUsageContext.PakaiBedFeature.UseCases
             IBedOperationalRepo? bedOperationalRepo = null,
             IWardCockpitEventPublisher? eventPublisher = null,
             IEmr20AntrianRanapGateway? emr20Gateway = null,
-            IBhpRanapRepo? bhpRanapRepo = null)
+            IBhpRanapRepo? bhpRanapRepo = null,
+            IRoomChargeRepo? roomChargeRepo = null,
+            ITrsBillingRepo? trsBillingRepo = null,
+            ITataRekeningRepo? tataRekeningRepo = null,
+            ISqlConnectionScope? connectionScope = null)
         {
             _pakaiBedRepo = pakaiBedRepo;
             _auditRepo = auditRepo;
@@ -72,6 +89,10 @@ namespace Bilreg.Application.BedUsageContext.PakaiBedFeature.UseCases
             _eventPublisher = eventPublisher;
             _emr20Gateway = emr20Gateway;
             _bhpRanapRepo = bhpRanapRepo;
+            _roomChargeRepo = roomChargeRepo;
+            _trsBillingRepo = trsBillingRepo;
+            _tataRekeningRepo = tataRekeningRepo;
+            _connectionScope = connectionScope;
         }
 
         public async Task Handle(PakaiBedVoidCommand request, CancellationToken cancellationToken)
@@ -132,32 +153,34 @@ namespace Bilreg.Application.BedUsageContext.PakaiBedFeature.UseCases
             var occurredAt = _tglJamProvider.Now;
             var affectedBangsalIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-            // 3. Update Domain Model state and persist
-            saved.Void(request.UserId, occurredAt);
-            _pakaiBedRepo.SaveChanges(saved);
+            // Prime shared connection scope before transaction
+            _connectionScope?.GetConnection();
 
-            if (_emr20Gateway != null)
+            // Pre-fetch read-only data before opening TransactionScope
+            var activeRoomCharges = GetActiveRoomChargesForPakaiBed(saved.Reg.RegId, request.PakaiBedId);
+            var preloadedTataRekening = new Dictionary<string, TataRekeningModel?>(StringComparer.OrdinalIgnoreCase);
+            if (_tataRekeningRepo != null && activeRoomCharges.Count > 0)
             {
-                await _emr20Gateway.DischargeRegRanapAsync(saved.Reg.RegId, isGabung: false, cancellationToken);
-            }
-
-            // 4. Atomic Void on Bed & Room Charge in DAL
-            if (_pakaiBedDal != null)
-            {
-                var dalBangsals = await _pakaiBedDal.VoidBedAndRoomChargeAsync(request.PakaiBedId, request.UserId, request.VoidReason, occurredAt);
-                if (dalBangsals != null)
+                foreach (var rcRegId in activeRoomCharges.Select(x => x.RegId).Where(x => !string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.OrdinalIgnoreCase))
                 {
-                    foreach (var b in dalBangsals.Where(x => !string.IsNullOrWhiteSpace(x)))
-                    {
-                        affectedBangsalIds.Add(b.Trim());
-                    }
+                    preloadedTataRekening[rcRegId] = _tataRekeningRepo.LoadEntity(RegModel.Key(rcRegId))
+                        .Match<TataRekeningModel?>(
+                            onSome: x => x,
+                            onNone: () => null
+                        );
                 }
             }
 
-            // 5. Kembalikan pasien ke Waiting List
+            BangsalReff? targetBangsal = null;
+            List<WaitingListModel> listWl = [];
+            WaitingListModel? matchedWl = null;
+            RegModel? preloadedReg = null;
+            var babyRegIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var babyWlMap = new Dictionary<string, List<WaitingListModel>>(StringComparer.OrdinalIgnoreCase);
+            var babyRegMap = new Dictionary<string, RegModel?>(StringComparer.OrdinalIgnoreCase);
+
             if (_waitingListRepo != null)
             {
-                BangsalReff? targetBangsal = null;
                 if (_bedRepo != null && _bangsalRepo != null && !string.IsNullOrWhiteSpace(saved.Bed?.BedId))
                 {
                     var maybeBed = _bedRepo.LoadEntity(BedType.Key(saved.Bed.BedId));
@@ -172,65 +195,21 @@ namespace Bilreg.Application.BedUsageContext.PakaiBedFeature.UseCases
                 }
                 targetBangsal ??= new BangsalReff(saved.Layanan.LayananId, saved.Layanan.LayananName);
 
-                // 5a. Direct patient reversal / fallback
-                var listWl = _waitingListRepo.ListByRegId(saved.Reg.RegId)?.ToList() ?? [];
-                var matchedWl = listWl.FirstOrDefault(x => x.PlacedPakaiBedId == request.PakaiBedId)
-                             ?? listWl.FirstOrDefault(x => x.WaitingListStatus == WaitingListStatusEnum.Placed);
+                listWl = _waitingListRepo.ListByRegId(saved.Reg.RegId)?.ToList() ?? [];
+                matchedWl = listWl.FirstOrDefault(x => x.PlacedPakaiBedId == request.PakaiBedId)
+                         ?? listWl.FirstOrDefault(x => x.WaitingListStatus == WaitingListStatusEnum.Placed);
 
-                if (matchedWl != null)
+                if (matchedWl == null
+                    && !listWl.Any(x => x.WaitingListStatus == WaitingListStatusEnum.Waiting || x.WaitingListStatus == WaitingListStatusEnum.Reserved)
+                    && _regRepo != null)
                 {
-                    var revertedWl = matchedWl.RevertToWaiting(request.UserId, occurredAt);
-                    _waitingListRepo.SaveChanges(revertedWl);
-                    if (!string.IsNullOrWhiteSpace(revertedWl.Bangsal?.BangsalId))
+                    var maybeReg = _regRepo.LoadEntity(RegModel.Key(saved.Reg.RegId));
+                    if (maybeReg.HasValue && maybeReg.Value.IsAktif)
                     {
-                        affectedBangsalIds.Add(revertedWl.Bangsal.BangsalId.Trim());
-                    }
-                }
-                else if (!listWl.Any(x => x.WaitingListStatus == WaitingListStatusEnum.Waiting || x.WaitingListStatus == WaitingListStatusEnum.Reserved))
-                {
-                    if (_regRepo != null)
-                    {
-                        var maybeReg = _regRepo.LoadEntity(RegModel.Key(saved.Reg.RegId));
-                        if (maybeReg.HasValue && maybeReg.Value.IsAktif)
-                        {
-                            var reg = maybeReg.Value;
-                            var isBaby = saved.Tarif == 0
-                                || !string.IsNullOrWhiteSpace(reg.RegIbu)
-                                || reg.JenisInap?.JenisInapId == "3";
-
-                            var note = isBaby
-                                ? "Batal Check-in Rawat Gabung"
-                                : $"Batal Check-in: {request.VoidReason}";
-
-                            var wlKelas = reg.Kelas != null && !string.IsNullOrWhiteSpace(reg.Kelas.KelasId) && reg.Kelas.KelasId != "-"
-                                ? reg.Kelas
-                                : (saved.Kelas ?? new KelasReff("-", "-"));
-
-                            var newWl = WaitingListModel.Create(
-                                reg.RegId,
-                                reg.Pasien,
-                                wlKelas,
-                                targetBangsal,
-                                ArrivalSourceTypeEnum.Adm,
-                                saved.Layanan != null ? new LayananReff(saved.Layanan.LayananId, saved.Layanan.LayananName) : new LayananReff("-", "-"),
-                                reg.Dokter != null ? new DokterReff(reg.Dokter.PpaId, reg.Dokter.PpaName) : new DokterReff("-", "-"),
-                                ClinicalUrgencyEnum.Routine,
-                                note,
-                                priority: 0,
-                                auditUserId: request.UserId,
-                                createdAt: occurredAt);
-
-                            _waitingListRepo.Save(newWl);
-                            if (!string.IsNullOrWhiteSpace(newWl.Bangsal?.BangsalId))
-                            {
-                                affectedBangsalIds.Add(newWl.Bangsal.BangsalId.Trim());
-                            }
-                        }
+                        preloadedReg = maybeReg.Value;
                     }
                 }
 
-                // 5b. Rooming-in baby waiting list handling & fallback
-                var babyRegIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 if (_pakaiBedDal != null)
                 {
                     var dalBabies = await _pakaiBedDal.GetRoomingInBabyRegIdsAsync(request.PakaiBedId);
@@ -261,7 +240,135 @@ namespace Bilreg.Application.BedUsageContext.PakaiBedFeature.UseCases
                         continue;
                     }
 
-                    var babyWlList = _waitingListRepo.ListByRegId(babyRegId)?.ToList() ?? [];
+                    var bWlList = _waitingListRepo.ListByRegId(babyRegId)?.ToList() ?? [];
+                    babyWlMap[babyRegId] = bWlList;
+
+                    var hasActiveOrPlaced = bWlList.Any(x =>
+                        x.WaitingListStatus == WaitingListStatusEnum.Waiting ||
+                        x.WaitingListStatus == WaitingListStatusEnum.Placed ||
+                        x.WaitingListStatus == WaitingListStatusEnum.Reserved);
+
+                    if (!hasActiveOrPlaced && _regRepo != null)
+                    {
+                        var maybeBabyReg = _regRepo.LoadEntity(RegModel.Key(babyRegId));
+                        if (maybeBabyReg.HasValue && maybeBabyReg.Value.IsAktif)
+                        {
+                            babyRegMap[babyRegId] = maybeBabyReg.Value;
+                        }
+                    }
+                }
+            }
+
+            BedOperationalModel? preloadedBedOperational = null;
+            if (_bedOperationalRepo != null)
+            {
+                var maybeBedOp = _bedOperationalRepo.LoadEntity(BedOperationalModel.Key(saved.Bed.BedId));
+                preloadedBedOperational = maybeBedOp.Match(
+                    onSome: bo => bo,
+                    onNone: () =>
+                    {
+                        var bangsalId = saved.Layanan?.LayananId ?? "DEFAULT";
+                        var kamarId = "DEFAULT";
+                        if (_bedRepo != null)
+                        {
+                            var maybeBed = _bedRepo.LoadEntity(BedType.Key(saved.Bed.BedId));
+                            if (maybeBed.HasValue)
+                            {
+                                bangsalId = maybeBed.Value.Bangsal?.BangsalId ?? bangsalId;
+                                kamarId = maybeBed.Value.Kamar?.KamarId ?? kamarId;
+                            }
+                        }
+                        return BedOperationalModel.Create(
+                            saved.Bed.BedId,
+                            bangsalId,
+                            kamarId,
+                            OccupancyPolicyReff.Default);
+                    });
+            }
+
+            using (var trans = new TransactionScope(
+                TransactionScopeOption.Required,
+                new TransactionOptions { IsolationLevel = IsolationLevel.ReadCommitted },
+                TransactionScopeAsyncFlowOption.Enabled))
+            {
+                // 3. Update Domain Model state and persist
+                saved.Void(request.UserId, occurredAt);
+                _pakaiBedRepo.SaveChanges(saved);
+
+                // 3a. Void active room charges scoped strictly to the voided pakaiBedId
+                VoidActiveRoomChargesForPakaiBed(activeRoomCharges, preloadedTataRekening, request.UserId, request.VoidReason, occurredAt);
+
+                // 4. Atomic Void on Bed & Room Charge in DAL
+                if (_pakaiBedDal != null)
+                {
+                    var dalBangsals = await _pakaiBedDal.VoidBedAndRoomChargeAsync(request.PakaiBedId, request.UserId, request.VoidReason, occurredAt);
+                    if (dalBangsals != null)
+                    {
+                        foreach (var b in dalBangsals.Where(x => !string.IsNullOrWhiteSpace(x)))
+                        {
+                            affectedBangsalIds.Add(b.Trim());
+                        }
+                    }
+                }
+
+                // 5. Kembalikan pasien ke Waiting List
+            if (_waitingListRepo != null)
+            {
+                // 5a. Direct patient reversal / fallback
+                if (matchedWl != null)
+                {
+                    var revertedWl = matchedWl.RevertToWaiting(request.UserId, occurredAt);
+                    _waitingListRepo.SaveChanges(revertedWl);
+                    if (!string.IsNullOrWhiteSpace(revertedWl.Bangsal?.BangsalId))
+                    {
+                        affectedBangsalIds.Add(revertedWl.Bangsal.BangsalId.Trim());
+                    }
+                }
+                else if (preloadedReg != null)
+                {
+                    var reg = preloadedReg;
+                    var isBaby = saved.Tarif == 0
+                        || !string.IsNullOrWhiteSpace(reg.RegIbu)
+                        || reg.JenisInap?.JenisInapId == "3";
+
+                    var note = isBaby
+                        ? "Batal Check-in Rawat Gabung"
+                        : $"Batal Check-in: {request.VoidReason}";
+
+                    var wlKelas = reg.Kelas != null && !string.IsNullOrWhiteSpace(reg.Kelas.KelasId) && reg.Kelas.KelasId != "-"
+                        ? reg.Kelas
+                        : (saved.Kelas ?? new KelasReff("-", "-"));
+
+                    var newWl = WaitingListModel.Create(
+                        reg.RegId,
+                        reg.Pasien,
+                        wlKelas,
+                        targetBangsal!,
+                        ArrivalSourceTypeEnum.Adm,
+                        saved.Layanan != null ? new LayananReff(saved.Layanan.LayananId, saved.Layanan.LayananName) : new LayananReff("-", "-"),
+                        reg.Dokter != null ? new DokterReff(reg.Dokter.PpaId, reg.Dokter.PpaName) : new DokterReff("-", "-"),
+                        ClinicalUrgencyEnum.Routine,
+                        note,
+                        priority: 0,
+                        auditUserId: request.UserId,
+                        createdAt: occurredAt);
+
+                    _waitingListRepo.Save(newWl);
+                    if (!string.IsNullOrWhiteSpace(newWl.Bangsal?.BangsalId))
+                    {
+                        affectedBangsalIds.Add(newWl.Bangsal.BangsalId.Trim());
+                    }
+                }
+
+                // 5b. Rooming-in baby waiting list handling & fallback
+                foreach (var babyRegId in babyRegIds)
+                {
+                    if (string.Equals(babyRegId, saved.Reg.RegId, StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    var babyWlList = babyWlMap.GetValueOrDefault(babyRegId, []);
                     var activeBabyWl = babyWlList.FirstOrDefault(x => x.WaitingListStatus == WaitingListStatusEnum.Waiting);
 
                     if (activeBabyWl != null)
@@ -283,44 +390,36 @@ namespace Bilreg.Application.BedUsageContext.PakaiBedFeature.UseCases
                                 affectedBangsalIds.Add(revertedBabyWl.Bangsal.BangsalId.Trim());
                             }
                         }
-                        else if (!babyWlList.Any(x => x.WaitingListStatus == WaitingListStatusEnum.Waiting || x.WaitingListStatus == WaitingListStatusEnum.Reserved))
+                        else if (babyRegMap.TryGetValue(babyRegId, out var babyReg) && babyReg != null)
                         {
-                            if (_regRepo != null)
+                            var babyKelas = babyReg.Kelas != null && babyReg.Kelas.KelasId != "-"
+                                ? babyReg.Kelas
+                                : (saved.Kelas != null && saved.Kelas.KelasId != "-" ? saved.Kelas : new KelasReff("-", "-"));
+                            var babyDokter = babyReg.Dokter != null
+                                ? new DokterReff(babyReg.Dokter.PpaId, babyReg.Dokter.PpaName)
+                                : new DokterReff("-", "-");
+                            var babyLayanan = saved.Layanan != null
+                                ? new LayananReff(saved.Layanan.LayananId, saved.Layanan.LayananName)
+                                : new LayananReff("-", "-");
+
+                            var fallbackBabyWl = WaitingListModel.Create(
+                                babyReg.RegId,
+                                babyReg.Pasien,
+                                babyKelas,
+                                targetBangsal!,
+                                ArrivalSourceTypeEnum.Adm,
+                                babyLayanan,
+                                babyDokter,
+                                ClinicalUrgencyEnum.Routine,
+                                "Batal Check-in Rawat Gabung",
+                                priority: 0,
+                                auditUserId: request.UserId,
+                                createdAt: occurredAt);
+
+                            _waitingListRepo.Save(fallbackBabyWl);
+                            if (!string.IsNullOrWhiteSpace(fallbackBabyWl.Bangsal?.BangsalId))
                             {
-                                var maybeBabyReg = _regRepo.LoadEntity(RegModel.Key(babyRegId));
-                                if (maybeBabyReg.HasValue && maybeBabyReg.Value.IsAktif)
-                                {
-                                    var babyReg = maybeBabyReg.Value;
-                                    var babyKelas = babyReg.Kelas != null && babyReg.Kelas.KelasId != "-"
-                                        ? babyReg.Kelas
-                                        : (saved.Kelas != null && saved.Kelas.KelasId != "-" ? saved.Kelas : new KelasReff("-", "-"));
-                                    var babyDokter = babyReg.Dokter != null
-                                        ? new DokterReff(babyReg.Dokter.PpaId, babyReg.Dokter.PpaName)
-                                        : new DokterReff("-", "-");
-                                    var babyLayanan = saved.Layanan != null
-                                        ? new LayananReff(saved.Layanan.LayananId, saved.Layanan.LayananName)
-                                        : new LayananReff("-", "-");
-
-                                    var fallbackBabyWl = WaitingListModel.Create(
-                                        babyReg.RegId,
-                                        babyReg.Pasien,
-                                        babyKelas,
-                                        targetBangsal,
-                                        ArrivalSourceTypeEnum.Adm,
-                                        babyLayanan,
-                                        babyDokter,
-                                        ClinicalUrgencyEnum.Routine,
-                                        "Batal Check-in Rawat Gabung",
-                                        priority: 0,
-                                        auditUserId: request.UserId,
-                                        createdAt: occurredAt);
-
-                                    _waitingListRepo.Save(fallbackBabyWl);
-                                    if (!string.IsNullOrWhiteSpace(fallbackBabyWl.Bangsal?.BangsalId))
-                                    {
-                                        affectedBangsalIds.Add(fallbackBabyWl.Bangsal.BangsalId.Trim());
-                                    }
-                                }
+                                affectedBangsalIds.Add(fallbackBabyWl.Bangsal.BangsalId.Trim());
                             }
                         }
                     }
@@ -328,7 +427,7 @@ namespace Bilreg.Application.BedUsageContext.PakaiBedFeature.UseCases
             }
 
             // 6. Transisi BedOperational ke status kotor / House Keeping (CleaningRequired)
-            if (_bedOperationalRepo != null)
+            if (_bedOperationalRepo != null && preloadedBedOperational != null)
             {
                 var occurredAtUtc = occurredAt.Kind == DateTimeKind.Utc
                     ? occurredAt
@@ -347,28 +446,7 @@ namespace Bilreg.Application.BedUsageContext.PakaiBedFeature.UseCases
                     nowUtc = occurredAtUtc;
                 }
 
-                var maybeBedOp = _bedOperationalRepo.LoadEntity(BedOperationalModel.Key(saved.Bed.BedId));
-                var bedOperational = maybeBedOp.Match(
-                    onSome: bo => bo,
-                    onNone: () =>
-                    {
-                        var bangsalId = saved.Layanan?.LayananId ?? "DEFAULT";
-                        var kamarId = "DEFAULT";
-                        if (_bedRepo != null)
-                        {
-                            var maybeBed = _bedRepo.LoadEntity(BedType.Key(saved.Bed.BedId));
-                            if (maybeBed.HasValue)
-                            {
-                                bangsalId = maybeBed.Value.Bangsal?.BangsalId ?? bangsalId;
-                                kamarId = maybeBed.Value.Kamar?.KamarId ?? kamarId;
-                            }
-                        }
-                        return BedOperationalModel.Create(
-                            saved.Bed.BedId,
-                            bangsalId,
-                            kamarId,
-                            OccupancyPolicyReff.Default);
-                    });
+                var bedOperational = preloadedBedOperational;
 
                 var latestTxOccurredAtUtc = bedOperational.ListReadinessTransaction
                     .OrderBy(x => x.OccurredAt)
@@ -405,6 +483,18 @@ namespace Bilreg.Application.BedUsageContext.PakaiBedFeature.UseCases
                     sourceFactId: factId,
                     requestId: reqId);
                 _bedOperationalRepo.SaveChanges(bedOp);
+            }
+
+                // 8. Audit Log
+                var audit = CreateAudit(saved, snapshotJson, request);
+                _auditRepo.SaveChanges(audit);
+
+                trans.Complete();
+            }
+
+            if (_emr20Gateway != null)
+            {
+                await _emr20Gateway.DischargeRegRanapAsync(saved.Reg.RegId, isGabung: false, cancellationToken);
             }
 
             // 7. Notifikasi SignalR ke Ward Cockpit
@@ -460,10 +550,92 @@ namespace Bilreg.Application.BedUsageContext.PakaiBedFeature.UseCases
                     }
                 }
             }
+        }
 
-            // 8. Audit Log
-            var audit = CreateAudit(saved, snapshotJson, request);
-            _auditRepo.SaveChanges(audit);
+        private List<RoomChargeModel> GetActiveRoomChargesForPakaiBed(string regId, string pakaiBedId)
+        {
+            if (_roomChargeRepo == null || string.IsNullOrWhiteSpace(regId) || string.IsNullOrWhiteSpace(pakaiBedId))
+                return [];
+
+            var targetPakaiBedId = pakaiBedId.Trim();
+            return (_roomChargeRepo.ListDataByReg(regId) ?? [])
+                .Where(rc => string.Equals(rc.PakaiBedId?.Trim(), targetPakaiBedId, StringComparison.OrdinalIgnoreCase)
+                          && (rc.RoomChargeStatus == RoomChargeStatusEnum.Posted || rc.RoomChargeStatus == RoomChargeStatusEnum.Adjusted))
+                .ToList();
+        }
+
+        private void VoidActiveRoomChargesForPakaiBed(
+            IReadOnlyCollection<RoomChargeModel> activeRoomCharges,
+            IReadOnlyDictionary<string, TataRekeningModel?> preloadedTataRekening,
+            string userId,
+            string voidReason,
+            DateTime occurredAt)
+        {
+            if (_roomChargeRepo == null || activeRoomCharges.Count == 0)
+                return;
+
+            foreach (var rc in activeRoomCharges)
+            {
+                rc.Reverse(userId, voidReason, occurredAt);
+                _roomChargeRepo.SaveChanges(rc);
+                CleanupRoomChargeBilling(rc, preloadedTataRekening);
+            }
+        }
+
+        private void CleanupRoomChargeBilling(
+            RoomChargeModel sourceCharge,
+            IReadOnlyDictionary<string, TataRekeningModel?> preloadedTataRekening)
+        {
+            var rawId = string.IsNullOrWhiteSpace(sourceCharge.BillingItemRefId)
+                ? sourceCharge.RoomChargeId
+                : sourceCharge.BillingItemRefId;
+            var billingId = rawId.Length > 15 ? rawId[..15] : rawId;
+
+            if (_tataRekeningRepo != null)
+            {
+                preloadedTataRekening.TryGetValue(sourceCharge.RegId, out var tataRekening);
+
+                if (tataRekening != null)
+                {
+                    var matchedBill = tataRekening.ListTrsBill
+                        .FirstOrDefault(x => string.Equals(x.TrsBillingId, billingId, StringComparison.OrdinalIgnoreCase)
+                                          || string.Equals(x.TrsBillingId, rawId, StringComparison.OrdinalIgnoreCase)
+                                          || string.Equals(x.TrsBillingId, sourceCharge.RoomChargeId, StringComparison.OrdinalIgnoreCase)
+                                          || x.TrsBillingId.StartsWith(billingId, StringComparison.OrdinalIgnoreCase)
+                                          || (billingId.Length > 0 && billingId.StartsWith(x.TrsBillingId, StringComparison.OrdinalIgnoreCase)));
+
+                    if (matchedBill != null)
+                    {
+                        tataRekening.DeleteBill(matchedBill.TrsBillingId);
+                        _tataRekeningRepo.SaveChanges(tataRekening);
+                    }
+                    else
+                    {
+                        tataRekening.EnsureCanDeleteBill();
+                    }
+                }
+            }
+
+            if (_trsBillingRepo != null)
+            {
+                try
+                {
+                    _trsBillingRepo.DeleteEntity(TrsBillType.Key(billingId));
+                    if (!string.Equals(rawId, billingId, StringComparison.OrdinalIgnoreCase))
+                    {
+                        _trsBillingRepo.DeleteEntity(TrsBillType.Key(rawId));
+                    }
+                    if (!string.Equals(sourceCharge.RoomChargeId, billingId, StringComparison.OrdinalIgnoreCase) &&
+                        !string.Equals(sourceCharge.RoomChargeId, rawId, StringComparison.OrdinalIgnoreCase))
+                    {
+                        _trsBillingRepo.DeleteEntity(TrsBillType.Key(sourceCharge.RoomChargeId));
+                    }
+                }
+                catch
+                {
+                    // In case billing ledger item projection encounters legacy schema constraints or was already deleted
+                }
+            }
         }
 
         private async Task HandleCancelBabyScopeAsync(PakaiBedModel saved, PakaiBedVoidCommand request, CancellationToken cancellationToken)

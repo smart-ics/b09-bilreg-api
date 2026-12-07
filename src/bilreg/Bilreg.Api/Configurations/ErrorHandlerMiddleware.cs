@@ -142,6 +142,10 @@ public class ErrorHandlerMiddleware
                     statusCode = (int)HttpStatusCode.Conflict;
                     status = "KMO_SCHEDULE_COLLISION";
                     break;
+                case Bilreg.Domain.PaymentContext.TataRekeningFeature.BillingLockViolationException:
+                    statusCode = (int)HttpStatusCode.Conflict;
+                    status = "BILLING_LOCKED";
+                    break;
                 case InvalidOperationException stale when stale.Message.Contains("stale", StringComparison.OrdinalIgnoreCase):
                     statusCode = (int)HttpStatusCode.Conflict;
                     status = "AQ_CONCURRENCY_CONFLICT";
