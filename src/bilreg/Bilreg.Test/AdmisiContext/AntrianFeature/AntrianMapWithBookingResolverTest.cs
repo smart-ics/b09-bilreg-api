@@ -86,4 +86,53 @@ public class AntrianMapWithBookingResolverTest
         var r3 = _sut.Resolve(_jadwal, _tgl, BookingModel.CreateLocal(PersonInfoType.Default, _tgl, _jadwal, "U1", createdAt), pasien, [1, 3, 5]);
         r3.Value.Item2.NoUrut.Should().Be(6);
     }
+
+    [Fact]
+    public void Resolve_WhenHeaderNotFoundAndListDetilHasFoSlots1To4_AllocatesSlot5AndPreservesFoSlots()
+    {
+        _antrianMapRepo.Setup(x => x.Find(_jadwal, _tgl)).Returns(MayBe<AntrianMapModel>.None);
+        var foDetils = new[]
+        {
+            new AntrianMapDetilModel(1, "Pasien FO 1", "P101", "BO0163332A", "AUTO", true),
+            new AntrianMapDetilModel(2, "Pasien FO 2", "P102", "BO0163336A", "AUTO", true),
+            new AntrianMapDetilModel(3, "Pasien FO 3", "P103", "BO0163338A", "AUTO", true),
+            new AntrianMapDetilModel(4, "Pasien FO 4", "P104", "BO0163356A", "AUTO", true),
+        };
+        _antrianMapRepo.Setup(x => x.ListDetil(_jadwal, _tgl)).Returns(foDetils);
+
+        var booking = BookingModel.CreateLocal(PersonInfoType.Default, _tgl, _jadwal, "U1", new DateTime(2025, 10, 1, 8, 0, 0));
+        var pasien = PasienModel.Default;
+
+        var result = _sut.Resolve(_jadwal, _tgl, booking, pasien);
+
+        result.IsSuccess.Should().BeTrue();
+        var (map, allocatedSlot) = result.Value;
+        allocatedSlot.NoUrut.Should().Be(5);
+        allocatedSlot.ReffId.Should().Be(booking.BookingId);
+        map.ListMap.Should().HaveCount(5);
+        map.ListMap.First(x => x.NoUrut == 1).ReffId.Should().Be("BO0163332A");
+        map.ListMap.First(x => x.NoUrut == 2).ReffId.Should().Be("BO0163336A");
+        map.ListMap.First(x => x.NoUrut == 3).ReffId.Should().Be("BO0163338A");
+        map.ListMap.First(x => x.NoUrut == 4).ReffId.Should().Be("BO0163356A");
+        _antrianMapRepo.Verify(x => x.ListDetil(_jadwal, _tgl), Times.Once);
+    }
+
+    [Fact]
+    public void Resolve_WhenHeaderNotFoundAndListDetilEmpty_SeedsMapAndAllocatesSlot1()
+    {
+        _antrianMapRepo.Setup(x => x.Find(_jadwal, _tgl)).Returns(MayBe<AntrianMapModel>.None);
+        _antrianMapRepo.Setup(x => x.ListDetil(_jadwal, _tgl)).Returns([]);
+
+        var booking = BookingModel.CreateLocal(PersonInfoType.Default, _tgl, _jadwal, "U1", new DateTime(2025, 10, 1, 8, 0, 0));
+        var pasien = PasienModel.Default;
+
+        var result = _sut.Resolve(_jadwal, _tgl, booking, pasien);
+
+        result.IsSuccess.Should().BeTrue();
+        var (map, allocatedSlot) = result.Value;
+        allocatedSlot.NoUrut.Should().Be(1);
+        allocatedSlot.ReffId.Should().Be(booking.BookingId);
+        map.ListMap.Should().HaveCount(_jadwal.MaxPasien);
+        _antrianMapRepo.Verify(x => x.ListDetil(_jadwal, _tgl), Times.Once);
+    }
 }

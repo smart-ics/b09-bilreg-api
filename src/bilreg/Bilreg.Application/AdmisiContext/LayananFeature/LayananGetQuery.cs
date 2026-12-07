@@ -11,7 +11,9 @@ public record LayananGetResponse(
     string InstalasiId,
     string InstalasiName,
     string PoliBpjsId,
-    string PoliBpjsName);
+    string PoliBpjsName,
+    string DokterId = "",
+    string DokterName = "");
 
 public class LayananGetHandler : IRequestHandler<LayananGetQuery, LayananGetResponse>
 {
@@ -31,7 +33,8 @@ public class LayananGetHandler : IRequestHandler<LayananGetQuery, LayananGetResp
 
         var response = new LayananGetResponse(lyn.LayananId, lyn.LayananName,
             lyn.IsAktif, lyn.Instalasi.InstalasiId, lyn.Instalasi.InstalasiName,
-            lyn.PoliBpjs.PoliBpjsId, lyn.PoliBpjs.PoliBpjsName);
+            lyn.PoliBpjs.PoliBpjsId, lyn.PoliBpjs.PoliBpjsName,
+            lyn.DokterId, lyn.DokterName);
         return Task.FromResult(response);
     }
 }

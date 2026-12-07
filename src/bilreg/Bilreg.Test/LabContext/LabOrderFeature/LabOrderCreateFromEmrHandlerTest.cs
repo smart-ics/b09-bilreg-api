@@ -380,7 +380,8 @@ public class LabOrderCreateFromEmrHandlerTest
         _repo.Setup(r => r.LoadByEmrOrderId("EMR-ORDER-001"))
             .Returns(MayBe.From(existingOrder));
 
-        var result = await _sut.Handle(ValidCmd(), CancellationToken.None);
+        var sameCmd = ValidCmd() with { Urgency = (int)LabOrderUrgencyEnum.Rutin, ClinicalNote = "" };
+        var result = await _sut.Handle(sameCmd, CancellationToken.None);
 
         result.Should().NotBeNull();
         result.EmrOrderId.Should().Be("EMR-ORDER-001");
@@ -517,19 +518,56 @@ public class LabOrderCreateFromEmrHandlerTest
     [Fact]
     public async Task Handle_SplitOrdersAlreadyExist_ReturnsExistingSplitOrdersWithoutDuplicates()
     {
+        var pkItem = LabOrderTestSupport.SampleItem(
+            testDefinitionId: "LTD0001",
+            labTestCode: "HB",
+            labTestName: "Hemoglobin",
+            tarifId: "TR1",
+            tarifName: "Tarif HB") with
+        {
+            ServiceType = LaboratoryServiceType.ClinicalPathology
+        };
+        var paItem = LabOrderTestSupport.SampleItem(
+            testDefinitionId: "LTD0002",
+            labTestCode: "PA01",
+            labTestName: "Biopsi PA",
+            tarifId: "TR2",
+            tarifName: "Tarif PA") with
+        {
+            ServiceType = LaboratoryServiceType.AnatomicalPathology
+        };
+
         var existingPk = LabOrderTestSupport.CreateEmrOrder(
             orderNo: "LAB00000088",
-            emrOrderId: "EMR-ORDER-001-PK");
-        var existingPa = LabOrderTestSupport.CreateEmrOrder(
-            orderNo: "LAB00000089",
-            emrOrderId: "EMR-ORDER-001-PA");
+            emrOrderId: "EMR-ORDER-001-PK",
+            lines: [LabOrderTestSupport.ResolvedLine(pkItem)]);
+        var existingPa = LabOrderModel.CreateFromEmr(
+            "EMR-ORDER-001-PA",
+            LabOrderTestSupport.EmrSnapshot(),
+            [LabOrderTestSupport.ResolvedLine(paItem)],
+            "LAB00000089",
+            new AuditInfoType("U1", new DateTime(2026, 5, 18, 10, 0, 0)),
+            serviceType: LaboratoryServiceType.AnatomicalPathology);
+
+        _resolution
+            .Setup(r => r.ResolveByTarifItems(It.IsAny<IEnumerable<LabOrderTarifItemInput>>()))
+            .Returns([
+                new ResolvedLabOrderLine(pkItem, []),
+                new ResolvedLabOrderLine(paItem, [])
+            ]);
 
         _repo.Setup(r => r.LoadByEmrOrderId("EMR-ORDER-001"))
             .Returns(MayBe<LabOrderModel>.None);
         _repo.Setup(r => r.ListByEmrOrderIdPrefix("EMR-ORDER-001"))
             .Returns([existingPk, existingPa]);
 
-        var result = await _sut.Handle(ValidCmd(), CancellationToken.None);
+        var sameCmd = ValidCmd() with
+        {
+            Items = [new("TR1", "Tarif HB"), new("TR2", "Tarif PA")],
+            Urgency = (int)LabOrderUrgencyEnum.Rutin,
+            ClinicalNote = ""
+        };
+        var result = await _sut.Handle(sameCmd, CancellationToken.None);
 
         result.Should().NotBeNull();
         result.EmrOrderId.Should().Be("EMR-ORDER-001");
@@ -540,5 +578,229 @@ public class LabOrderCreateFromEmrHandlerTest
         result.CreatedOrders[1].EmrOrderId.Should().Be("EMR-ORDER-001-PA");
 
         _repo.Verify(r => r.SaveChanges(It.IsAny<LabOrderModel>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Handle_ExistingOrderOrdered_ItemsChanged_UpdatesOrderAndSaves()
+    {
+        var existingOrder = LabOrderTestSupport.CreateEmrOrder(
+            orderNo: "LAB00000010",
+            emrOrderId: "EMR-ORDER-001");
+
+        var updatedItem = LabOrderTestSupport.SampleItem(
+            testDefinitionId: "LTD0002",
+            labTestCode: "GDP",
+            labTestName: "Glukosa Puasa",
+            tarifId: "TR2",
+            tarifName: "Tarif GDP");
+
+        _repo.Setup(r => r.LoadByEmrOrderId("EMR-ORDER-001"))
+            .Returns(MayBe.From(existingOrder));
+        _resolution
+            .Setup(r => r.ResolveByTarifItems(It.IsAny<IEnumerable<LabOrderTarifItemInput>>()))
+            .Returns([new ResolvedLabOrderLine(updatedItem, [LabOrderTestSupport.SampleComponent()])]);
+
+        LabOrderModel? saved = null;
+        _repo.Setup(r => r.SaveChanges(It.IsAny<LabOrderModel>()))
+            .Callback<LabOrderModel>(m => saved = m);
+
+        var cmd = ValidCmd() with
+        {
+            Items = [new("TR2", "Tarif GDP")],
+            ClinicalNote = "Kontrol gula darah",
+            Urgency = (int)LabOrderUrgencyEnum.Cito
+        };
+
+        var result = await _sut.Handle(cmd, CancellationToken.None);
+
+        result.OrderId.Should().Be(existingOrder.OrderId);
+        result.OrderNo.Should().Be("LAB00000010");
+        saved.Should().NotBeNull();
+        saved!.Items.Should().ContainSingle(i => i.TarifId == "TR2");
+        saved.ClinicalNote.Should().Be("Kontrol gula darah");
+        saved.Urgency.Should().Be(LabOrderUrgencyEnum.Cito);
+        _repo.Verify(r => r.SaveChanges(existingOrder), Times.Once);
+    }
+
+    [Fact]
+    public async Task Handle_ExistingOrderOrdered_ItemsChanged_ExcludesSelfFromDuplicateCheck()
+    {
+        var existingOrder = LabOrderTestSupport.CreateEmrOrder(
+            orderNo: "LAB00000010",
+            emrOrderId: "EMR-ORDER-001");
+
+        var item1 = LabOrderTestSupport.SampleItem(tarifId: "TR1", testDefinitionId: "LTD0001", labTestCode: "HB");
+        var item2 = LabOrderTestSupport.SampleItem(
+            testDefinitionId: "LTD0002",
+            labTestCode: "GDP",
+            labTestName: "Glukosa Puasa",
+            tarifId: "TR2",
+            tarifName: "Tarif GDP");
+
+        _repo.Setup(r => r.LoadByEmrOrderId("EMR-ORDER-001"))
+            .Returns(MayBe.From(existingOrder));
+        _resolution
+            .Setup(r => r.ResolveByTarifItems(It.IsAny<IEnumerable<LabOrderTarifItemInput>>()))
+            .Returns([
+                new ResolvedLabOrderLine(item1, []),
+                new ResolvedLabOrderLine(item2, [])
+            ]);
+
+        // Active test in DB belongs to the SAME existingOrder.OrderId
+        _labOrderDal.Setup(d => d.ListActiveTestsByPatientWithinHours("MR0001", 24, It.IsAny<DateTime>()))
+            .Returns([new LabOrderActiveTestDto(
+                existingOrder.OrderId,
+                "LAB00000010",
+                "LTD0001",
+                "HB",
+                "Hemoglobin",
+                DateTime.Now.AddHours(-1),
+                (int)LabOrderStatusEnum.Ordered)]);
+
+        var cmd = ValidCmd() with
+        {
+            Items = [new("TR1", "Tarif HB"), new("TR2", "Tarif GDP")]
+        };
+
+        var result = await _sut.Handle(cmd, CancellationToken.None);
+
+        result.OrderId.Should().Be(existingOrder.OrderId);
+        _repo.Verify(r => r.SaveChanges(existingOrder), Times.Once);
+    }
+
+    [Fact]
+    public async Task Handle_ExistingOrderSampleCollected_ItemsSame_ReturnsIdempotentWithoutError()
+    {
+        var existingOrder = LabOrderTestSupport.CreateEmrOrder(
+            orderNo: "LAB00000010",
+            emrOrderId: "EMR-ORDER-001");
+        existingOrder.LabOrderStatus = LabOrderStatusEnum.Collected;
+
+        _repo.Setup(r => r.LoadByEmrOrderId("EMR-ORDER-001"))
+            .Returns(MayBe.From(existingOrder));
+
+        var sameCmd = ValidCmd() with { Urgency = (int)LabOrderUrgencyEnum.Rutin, ClinicalNote = "" };
+        var result = await _sut.Handle(sameCmd, CancellationToken.None);
+
+        result.OrderId.Should().Be(existingOrder.OrderId);
+        result.LabOrderStatus.Should().Be((int)LabOrderStatusEnum.Collected);
+        _repo.Verify(r => r.SaveChanges(It.IsAny<LabOrderModel>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Handle_ExistingOrderSampleCollected_ItemsChanged_ThrowsInvalidOperationException()
+    {
+        var existingOrder = LabOrderTestSupport.CreateEmrOrder(
+            orderNo: "LAB00000010",
+            emrOrderId: "EMR-ORDER-001");
+        existingOrder.LabOrderStatus = LabOrderStatusEnum.Collected;
+
+        var newItem = LabOrderTestSupport.SampleItem(
+            testDefinitionId: "LTD0002",
+            labTestCode: "GDP",
+            labTestName: "Glukosa Puasa",
+            tarifId: "TR2",
+            tarifName: "Tarif GDP");
+
+        _repo.Setup(r => r.LoadByEmrOrderId("EMR-ORDER-001"))
+            .Returns(MayBe.From(existingOrder));
+        _resolution
+            .Setup(r => r.ResolveByTarifItems(It.IsAny<IEnumerable<LabOrderTarifItemInput>>()))
+            .Returns([new ResolvedLabOrderLine(newItem, [])]);
+
+        var cmd = ValidCmd() with { Items = [new("TR2", "Tarif GDP")] };
+
+        var act = async () => await _sut.Handle(cmd, CancellationToken.None);
+
+        var ex = await act.Should().ThrowAsync<InvalidOperationException>();
+        ex.WithMessage("*LAB00000010*perubahan item tidak diizinkan*");
+        _repo.Verify(r => r.SaveChanges(It.IsAny<LabOrderModel>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Handle_ExistingOrderOrdered_AddNewServiceType_CreatesSubOrderAndUpdatesExisting()
+    {
+        var existingPk = LabOrderTestSupport.CreateEmrOrder(
+            orderNo: "LAB00000010",
+            emrOrderId: "EMR-ORDER-001");
+        var pkItem = LabOrderTestSupport.SampleItem(tarifId: "TR1") with { ServiceType = LaboratoryServiceType.ClinicalPathology };
+        var paItem = LabOrderTestSupport.SampleItem(
+            testDefinitionId: "LTD0002",
+            labTestCode: "PA01",
+            labTestName: "Biopsi PA",
+            tarifId: "TR2",
+            tarifName: "Tarif PA") with
+        {
+            ServiceType = LaboratoryServiceType.AnatomicalPathology
+        };
+
+        _repo.Setup(r => r.LoadByEmrOrderId("EMR-ORDER-001"))
+            .Returns(MayBe.From(existingPk));
+        _resolution
+            .Setup(r => r.ResolveByTarifItems(It.IsAny<IEnumerable<LabOrderTarifItemInput>>()))
+            .Returns([
+                new ResolvedLabOrderLine(pkItem, []),
+                new ResolvedLabOrderLine(paItem, [])
+            ]);
+
+        var savedOrders = new List<LabOrderModel>();
+        _repo.Setup(r => r.SaveChanges(It.IsAny<LabOrderModel>()))
+            .Callback<LabOrderModel>(m => savedOrders.Add(m));
+
+        var cmd = ValidCmd() with
+        {
+            Items = [new("TR1", "Tarif HB"), new("TR2", "Tarif PA")]
+        };
+
+        var result = await _sut.Handle(cmd, CancellationToken.None);
+
+        result.CreatedOrders.Should().HaveCount(2);
+        savedOrders.Should().HaveCount(2);
+        savedOrders.Should().Contain(o => o.OrderId == existingPk.OrderId && o.ServiceType == LaboratoryServiceType.ClinicalPathology);
+        savedOrders.Should().Contain(o => o.EmrOrderId == "EMR-ORDER-001-PA" && o.ServiceType == LaboratoryServiceType.AnatomicalPathology);
+    }
+
+    [Fact]
+    public async Task Handle_ExistingSplitOrdersOrdered_RemoveOneServiceType_CancelsRemovedSubOrder()
+    {
+        var pkItem = LabOrderTestSupport.SampleItem(tarifId: "TR1") with { ServiceType = LaboratoryServiceType.ClinicalPathology };
+        var paItem = LabOrderTestSupport.SampleItem(
+            testDefinitionId: "LTD0002",
+            labTestCode: "PA01",
+            labTestName: "Biopsi PA",
+            tarifId: "TR2",
+            tarifName: "Tarif PA") with
+        {
+            ServiceType = LaboratoryServiceType.AnatomicalPathology
+        };
+
+        var existingPk = LabOrderTestSupport.CreateEmrOrder(
+            orderNo: "LAB00000088",
+            emrOrderId: "EMR-ORDER-001-PK",
+            lines: [LabOrderTestSupport.ResolvedLine(pkItem)]);
+        var existingPa = LabOrderModel.CreateFromEmr(
+            "EMR-ORDER-001-PA",
+            LabOrderTestSupport.EmrSnapshot(),
+            [LabOrderTestSupport.ResolvedLine(paItem)],
+            "LAB00000089",
+            new AuditInfoType("U1", new DateTime(2026, 5, 18, 10, 0, 0)),
+            serviceType: LaboratoryServiceType.AnatomicalPathology);
+
+        _repo.Setup(r => r.LoadByEmrOrderId("EMR-ORDER-001"))
+            .Returns(MayBe<LabOrderModel>.None);
+        _repo.Setup(r => r.ListByEmrOrderIdPrefix("EMR-ORDER-001"))
+            .Returns([existingPk, existingPa]);
+        _resolution
+            .Setup(r => r.ResolveByTarifItems(It.IsAny<IEnumerable<LabOrderTarifItemInput>>()))
+            .Returns([new ResolvedLabOrderLine(pkItem, [])]);
+
+        var cmd = ValidCmd() with { Items = [new("TR1", "Tarif HB")] };
+        var result = await _sut.Handle(cmd, CancellationToken.None);
+
+        result.CreatedOrders.Should().HaveCount(1);
+        result.CreatedOrders![0].OrderId.Should().Be(existingPk.OrderId);
+        existingPa.LabOrderStatus.Should().Be(LabOrderStatusEnum.Cancelled);
+        _repo.Verify(r => r.SaveChanges(existingPk), Times.Once);
+        _repo.Verify(r => r.SaveChanges(existingPa), Times.Once);
     }
 }

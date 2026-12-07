@@ -1,28 +1,36 @@
-using Nuna.Lib.AutoNumberHelper;
+﻿using Nuna.Lib.AutoNumberHelper;
 
-namespace Bilreg.Infrastructure.InventoryContext.MutasiFeature;
+namespace Bilreg.Application.InventoryContext.StockLedgerFeature;
 
-internal static class MutasiLegacyIdGenerator
+/// <summary>
+/// Shared monotonic 10-character legacy ID generator for <c>StockLedgerFeature</c>
+/// (<c>tb_stok</c>, <c>tb_buku</c>, and adjustment references) so concurrent or
+/// back-to-back calls within the same <see cref="NunaId.NewLegacyCompact"/> time bucket
+/// never emit colliding keys.
+/// </summary>
+public static class LegacyStockIdGenerator
 {
     private const string Base36Alphabet = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-    private static readonly object IdLock = new();
-    private static readonly Dictionary<string, string> LastIds = new(StringComparer.Ordinal);
+    private static readonly object LegacyIdLock = new();
+    private static readonly Dictionary<string, string> LastLegacyIds = new(StringComparer.Ordinal);
 
     public static string NextId(string prefix)
     {
-        lock (IdLock)
+        ArgumentException.ThrowIfNullOrWhiteSpace(prefix);
+
+        lock (LegacyIdLock)
         {
             var candidate = NunaId.NewLegacyCompact(prefix);
             if (candidate.Length > 10)
                 candidate = candidate[..10];
 
-            if (LastIds.TryGetValue(prefix, out var last)
+            if (LastLegacyIds.TryGetValue(prefix, out var last)
                 && string.Compare(candidate, last, StringComparison.Ordinal) <= 0)
             {
                 candidate = IncrementBase36Suffix(last, prefix);
             }
 
-            LastIds[prefix] = candidate;
+            LastLegacyIds[prefix] = candidate;
             return candidate;
         }
     }

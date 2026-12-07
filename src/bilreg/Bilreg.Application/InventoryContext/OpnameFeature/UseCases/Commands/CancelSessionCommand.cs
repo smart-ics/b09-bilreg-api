@@ -41,7 +41,7 @@ public class CancelSessionHandler : IRequestHandler<CancelSessionCommand, Cancel
             throw new KeyNotFoundException($"Stock opname session with ID '{request.SessionId}' not found.");
 
         var session = maybe.Value;
-        session.Cancel(request.Reason, request.CancelledBy, request.CancelledAt);
+        session.Cancel(request.Reason, request.CancelledBy, StockOpnameSessionModel.NormalizeToUtc(request.CancelledAt));
         _sessionRepo.SaveChanges(session);
 
         return Task.FromResult(new CancelSessionResponse(

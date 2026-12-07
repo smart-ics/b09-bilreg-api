@@ -2,6 +2,7 @@ using Bilreg.Application.AdmisiContext.LayananFeature;
 using Bilreg.Application.BrgContext.BrgFeature;
 using Bilreg.Application.InventoryContext.MutasiFeature;
 using Bilreg.Application.InventoryContext.MutasiFeature.UseCases;
+using Bilreg.Application.InventoryContext.StockLedgerFeature.Ports;
 using Bilreg.Domain.AdmisiContext.LayananFeature;
 using Bilreg.Domain.BrgContext.BrgFeature;
 using Bilreg.Domain.InventoryContext.MutasiFeature;
@@ -18,14 +19,14 @@ public class OrderMutasiAddItemCommandTest
     private readonly Mock<IBrgRepo> _brgRepoMock = new();
     private readonly Mock<ISatuanRepo> _satuanRepoMock = new();
     private readonly Mock<ILayananRepo> _layananRepoMock = new();
-    private readonly Mock<IStokLokasiDal> _stokLokasiDalMock = new();
+    private readonly Mock<ILegacyStockReadPort> _legacyStockReadPortMock = new();
 
-    private OrderMutasiAddItemHandler CreateSut(bool includeStokDal = false) =>
+    private OrderMutasiAddItemHandler CreateSut(bool includeStockPort = false) =>
         new(_orderMutasiRepoMock.Object,
             _brgRepoMock.Object,
             _satuanRepoMock.Object,
             _layananRepoMock.Object,
-            includeStokDal ? _stokLokasiDalMock.Object : null);
+            includeStockPort ? _legacyStockReadPortMock.Object : null);
 
     private static IBrg CreateMockBrg(string id, string name, bool isAktif)
     {
@@ -77,14 +78,15 @@ public class OrderMutasiAddItemCommandTest
         _layananRepoMock.Setup(x => x.LoadEntity(It.IsAny<ILayananKey>())).Returns(MayBe.From(layanan));
         _brgRepoMock.Setup(x => x.LoadEntity(It.IsAny<IBrgKey>())).Returns(MayBe.From(activeBrg));
         _satuanRepoMock.Setup(x => x.LoadEntity(It.IsAny<ISatuanKey>())).Returns(MayBe.From(satuan));
-        _stokLokasiDalMock.Setup(x => x.ListAllocationCandidates("B001", "L001"))
-            .Returns(new IStokLokasiCandidate[]
-            {
-                new StokLokasiCandidate(25m),
-                new StokLokasiCandidate(15m)
-            });
+        _legacyStockReadPortMock.Setup(x => x.ListBalancesAtLocation("B001", "L001"))
+            .Returns(
+            [
+                new LegacyStockBalanceReadModel("STK01", "B001", "DO01", "L001", new DateTime(2027, 1, 1), "BAT1", 25m, 1000m, new DateTime(2026, 1, 1)),
+                new LegacyStockBalanceReadModel("STK02", "B001", "DO02", "L001", new DateTime(2027, 6, 1), "BAT2", 15m, 1000m, new DateTime(2026, 2, 1)),
+                new LegacyStockBalanceReadModel("STK03", "B001", "DO03", "L001", new DateTime(2027, 6, 1), "BAT3", 0m, 1000m, new DateTime(2026, 2, 1))
+            ]);
 
-        var sut = CreateSut(includeStokDal: true);
+        var sut = CreateSut(includeStockPort: true);
         var command = new OrderMutasiAddItemCommand("B001", 10m, "S001", "L001", "USER01");
 
         // Act
@@ -112,10 +114,10 @@ public class OrderMutasiAddItemCommandTest
             .Returns(MayBe.From(existingOrder));
         _brgRepoMock.Setup(x => x.LoadEntity(It.IsAny<IBrgKey>())).Returns(MayBe.From(activeBrg));
         _satuanRepoMock.Setup(x => x.LoadEntity(It.IsAny<ISatuanKey>())).Returns(MayBe.From(satuan));
-        _stokLokasiDalMock.Setup(x => x.ListAllocationCandidates("B001", "L001"))
-            .Returns(new IStokLokasiCandidate[] { new StokLokasiCandidate(5m) });
+        _legacyStockReadPortMock.Setup(x => x.ListBalancesAtLocation("B001", "L001"))
+            .Returns([new LegacyStockBalanceReadModel("STK01", "B001", "DO01", "L001", new DateTime(2027, 1, 1), "BAT1", 5m, 1000m, new DateTime(2026, 1, 1))]);
 
-        var sut = CreateSut(includeStokDal: true);
+        var sut = CreateSut(includeStockPort: true);
         var command = new OrderMutasiAddItemCommand(
             orderMutasiId: "OM123",
             layananOrderId: "L001",
