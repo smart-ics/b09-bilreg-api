@@ -19,7 +19,24 @@ public interface ILegacyStockReadPort
         string? brgId = null,
         string? layananId = null,
         string? movementKindString = null);
+
+    IReadOnlyList<LegacyLocationStockItemReadModel> ListLocationStockItems(string layananId);
 }
+
+/// <summary>
+/// Application-facing projection of one active <c>tb_stok</c> row enriched with item, unit,
+/// and account-group metadata for location stock catalog queries.
+/// </summary>
+public sealed record LegacyLocationStockItemReadModel(
+    string BrgId,
+    string BrgName,
+    string SatuanId,
+    string SatuanName,
+    string GroupRekDkId,
+    string NoBatch,
+    DateTime TglEd,
+    decimal QtySisa,
+    decimal Hpp);
 
 /// <summary>
 /// Application-facing projection of one <c>tb_buku</c> row for hydrate/catch-up replay.

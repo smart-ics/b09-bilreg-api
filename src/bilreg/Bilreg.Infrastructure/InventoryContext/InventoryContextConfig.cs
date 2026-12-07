@@ -10,6 +10,7 @@ using Bilreg.Infrastructure.InventoryContext.StockLedgerFeature;
 using Bilreg.Infrastructure.InventoryContext.OpnameFeature.Dals;
 using Bilreg.Infrastructure.InventoryContext.OpnameFeature.Repos;
 using Bilreg.Infrastructure.InventoryContext.OpnameFeature.Services;
+using Bilreg.Infrastructure.Shared.Helpers;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Bilreg.Infrastructure.InventoryContext;
@@ -21,13 +22,11 @@ public static class InventoryContextConfig
         services.AddScoped<IMutasiBrgDal, MutasiBrgDal>();
         services.AddScoped<IMutasiBrgItemDal, MutasiBrgItemDal>();
         services.AddScoped<IMutasiBrgRepo, MutasiBrgRepo>();
-        services.AddScoped<IMutasiBrgMovementService, MutasiBrgMovementService>();
         services.AddScoped<ITerimaMutasiDal, TerimaMutasiDal>();
         services.AddScoped<ITerimaMutasiItemDal, TerimaMutasiItemDal>();
         services.AddScoped<ITerimaMutasiRepo, TerimaMutasiRepo>();
         services.AddScoped<ITerimaMutasiMovementService, TerimaMutasiMovementService>();
         services.AddScoped<ISqlDatabase, SqlDatabase>();
-        services.AddScoped<Bilreg.Application.InventoryContext.MutasiFeature.IStokLokasiDal, StokLokasiDal>();
 
         // LogistikMedisFeature (BFF)
         services.AddScoped<ILogistikMedisBffDal, LogistikMedisBffDal>();
@@ -45,7 +44,10 @@ public static class InventoryContextConfig
         services.AddScoped<IStockOpnameAdjustmentDal, StockOpnameAdjustmentDal>();
         services.AddScoped<IStockOpnameSessionRepo, StockOpnameSessionRepo>();
         services.AddScoped<IStockOpnameAdjustmentRepo, StockOpnameAdjustmentRepo>();
-        services.AddScoped<ISystemQuantityReconstructionService, SystemQuantityReconstructionService>();
+        services.AddScoped<ISystemQuantityReconstructionService>(sp =>
+            new SystemQuantityReconstructionService(
+                sp.GetRequiredService<ISqlDatabase>(),
+                sp.GetService<ISqlServerClock>()));
         services.AddScoped<IOpnameItemInfoProvider, OpnameItemInfoProvider>();
 
         return services;

@@ -341,7 +341,7 @@ public class WardCockpitDal : IWardCockpitDal
                   OR (
                       ISNULL(t.PakaiBedId, '') = ''
                       AND t.RegId = occ.fs_kd_reg
-                      AND t.LayananId = ISNULL(bs.fs_kd_layanan, '')
+                      AND (ISNULL(t.LayananId, '') = '' OR t.LayananId = ISNULL(bs.fs_kd_layanan, ''))
                       AND t.TindakanDate >= ISNULL(TRY_CONVERT(DATETIME, occ.fd_tgl_in + ' ' + occ.fs_jam_in), '2000-01-01')
                   )
               )
@@ -371,12 +371,24 @@ public class WardCockpitDal : IWardCockpitDal
         FROM BILRG_BhpRanap b
         LEFT JOIN td_peg peg ON b.CrtUser = peg.fs_kd_peg
         LEFT JOIN ta_trs_bed occ_b ON b.PakaiBedId = occ_b.fs_kd_trs
-        WHERE b.PakaiBedId IN (
-            SELECT occ.fs_kd_trs
+        WHERE EXISTS (
+            SELECT 1
             FROM ta_trs_bed occ
+            INNER JOIN ta_bed bd ON occ.fs_kd_bed = bd.fs_kd_bed
+            INNER JOIN ta_kamar km ON bd.fs_kd_kamar = km.fs_kd_kamar
+            LEFT JOIN ta_bangsal bs ON km.fs_kd_bangsal = bs.fs_kd_bangsal
             WHERE occ.fs_kd_bed = @BedId
               AND (occ.fd_tgl_out = '' OR occ.fd_tgl_out = '3000-01-01' OR occ.fd_tgl_out IS NULL)
               AND (occ.fd_tgl_void = '' OR occ.fd_tgl_void = '3000-01-01' OR occ.fd_tgl_void IS NULL)
+              AND (
+                  (ISNULL(b.PakaiBedId, '') <> '' AND b.PakaiBedId = occ.fs_kd_trs)
+                  OR (
+                      ISNULL(b.PakaiBedId, '') = ''
+                      AND b.RegId = occ.fs_kd_reg
+                      AND (ISNULL(b.LayananId, '') = '' OR b.LayananId = ISNULL(bs.fs_kd_layanan, ''))
+                      AND b.CrtDate >= ISNULL(TRY_CONVERT(DATETIME, occ.fd_tgl_in + ' ' + occ.fs_jam_in), '2000-01-01')
+                  )
+              )
         )
         AND (b.VodDate = '3000-01-01' OR b.VodDate IS NULL)
         ORDER BY TglJam DESC;
@@ -878,7 +890,7 @@ public class WardCockpitDal : IWardCockpitDal
             .Where(t => t.IsBayi
                 || string.IsNullOrWhiteSpace(t.PakaiBedId)
                 || string.IsNullOrWhiteSpace(bedRow.PakaiBedId)
-                || string.Equals(t.PakaiBedId, bedRow.PakaiBedId, StringComparison.OrdinalIgnoreCase))
+                || string.Equals(t.PakaiBedId.Trim(), bedRow.PakaiBedId.Trim(), StringComparison.OrdinalIgnoreCase))
             .Select(t => new WardCockpitBedDetailTindakanDto(
                 TglJam: t.TglJam,
                 ItemTindakan: t.ItemTindakan,
@@ -888,8 +900,8 @@ public class WardCockpitDal : IWardCockpitDal
                 HasJasaDokter: t.HasJasaDokter,
                 RegId: t.RegId ?? string.Empty,
                 IsBayi: t.IsBayi,
-                PakaiBedId: t.PakaiBedId ?? string.Empty,
-                LayananId: t.LayananId ?? string.Empty
+                PakaiBedId: (t.PakaiBedId ?? string.Empty).Trim(),
+                LayananId: (t.LayananId ?? string.Empty).Trim()
             ))
             .ToList();
 

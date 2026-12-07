@@ -1,5 +1,6 @@
 using Ardalis.GuardClauses;
 using Bilreg.Application.BedUsageContext.BedOperationalFeature;
+using Bilreg.Application.BedUsageContext.BhpRanapFeature;
 using Bilreg.Application.BedUsageContext.WaitingListFeature;
 using Bilreg.Application.BedUsageContext.Integration;
 using Bilreg.Application.BedUsageContext.WardFeature;
@@ -47,6 +48,7 @@ public class PakaiBedReleaseCommandHandler : IRequestHandler<PakaiBedReleaseComm
     private readonly IKamarRepo? _kamarRepo;
     private readonly ITindakanRepo? _tindakanRepo;
     private readonly IEmr20AntrianRanapGateway? _emr20Gateway;
+    private readonly IBhpRanapRepo? _bhpRanapRepo;
 
     public PakaiBedReleaseCommandHandler(
         IPakaiBedRepo pakaiBedRepo,
@@ -57,7 +59,8 @@ public class PakaiBedReleaseCommandHandler : IRequestHandler<PakaiBedReleaseComm
         IKamarRepo? kamarRepo = null,
         ITindakanRepo? tindakanRepo = null,
         IBedOperationalRepo? bedOperationalRepo = null,
-        IEmr20AntrianRanapGateway? emr20Gateway = null)
+        IEmr20AntrianRanapGateway? emr20Gateway = null,
+        IBhpRanapRepo? bhpRanapRepo = null)
     {
         _pakaiBedRepo = pakaiBedRepo;
         _mediator = mediator;
@@ -68,6 +71,7 @@ public class PakaiBedReleaseCommandHandler : IRequestHandler<PakaiBedReleaseComm
         _tindakanRepo = tindakanRepo;
         _bedOperationalRepo = bedOperationalRepo;
         _emr20Gateway = emr20Gateway;
+        _bhpRanapRepo = bhpRanapRepo;
     }
 
     public async Task<PakaiBedReleaseResult> Handle(PakaiBedReleaseCommand request, CancellationToken cancellationToken)
@@ -175,7 +179,7 @@ public class PakaiBedReleaseCommandHandler : IRequestHandler<PakaiBedReleaseComm
                 }
             }
 
-            if (isBatal && _tindakanRepo != null)
+            if (isBatal && (_tindakanRepo != null || _bhpRanapRepo != null))
             {
                 var checkRegId = babyPakaiBed?.Reg.RegId ?? request.BabyRegId;
                 if (!string.IsNullOrWhiteSpace(checkRegId))
@@ -186,17 +190,7 @@ public class PakaiBedReleaseCommandHandler : IRequestHandler<PakaiBedReleaseComm
                     var targetPkbIds = string.IsNullOrWhiteSpace(targetPkbId)
                         ? Array.Empty<string>()
                         : new[] { targetPkbId.Trim() };
-                    var activeTindakans = _tindakanRepo.ListDataTdkJual(RegModel.Key(checkRegId))
-                        ?.Where(t => UseCases.PakaiBedDeleteCommandHandler.IsTransactionMatchingPakaiBed(
-                            t.PakaiBedId,
-                            t.Layanan?.LayananId,
-                            t.TransaksiDate,
-                            targetPkbIds,
-                            targetLayananId,
-                            targetTglJamIn))
-                        ?.ToList() ?? [];
-
-                    if (activeTindakans.Count > 0)
+                    if (HasActiveTransactions(checkRegId, targetPkbIds, targetLayananId, targetTglJamIn))
                     {
                         throw new InvalidOperationException("Batal pemakaian bed tidak diizinkan karena pasien masih memiliki tindakan aktif.");
                     }
@@ -253,22 +247,16 @@ public class PakaiBedReleaseCommandHandler : IRequestHandler<PakaiBedReleaseComm
 
         if (isBatal)
         {
-            if (_tindakanRepo != null)
+            if (_tindakanRepo != null || _bhpRanapRepo != null)
             {
                 var targetPkbIds = string.IsNullOrWhiteSpace(request.PakaiBedId)
                     ? Array.Empty<string>()
                     : new[] { request.PakaiBedId.Trim() };
-                var activeTindakans = _tindakanRepo.ListDataTdkJual(RegModel.Key(pakaiBed.Reg.RegId))
-                    ?.Where(t => UseCases.PakaiBedDeleteCommandHandler.IsTransactionMatchingPakaiBed(
-                        t.PakaiBedId,
-                        t.Layanan?.LayananId,
-                        t.TransaksiDate,
+                if (HasActiveTransactions(
+                        pakaiBed.Reg.RegId,
                         targetPkbIds,
                         pakaiBed.Layanan?.LayananId,
                         pakaiBed.Periode.Masuk.Timestamp))
-                    ?.ToList() ?? [];
-
-                if (activeTindakans.Count > 0)
                 {
                     throw new InvalidOperationException("Batal pemakaian bed tidak diizinkan karena pasien masih memiliki tindakan aktif.");
                 }
@@ -435,5 +423,56 @@ public class PakaiBedReleaseCommandHandler : IRequestHandler<PakaiBedReleaseComm
         }
 
         return new PakaiBedReleaseResult(request.PakaiBedId, occurredAt, reconcileResult, bangsalId, bedId, isBatal, revertedWlBangsalId, IsCleaningTriggered: true);
+    }
+
+    private bool HasActiveTransactions(
+        string regId,
+        IReadOnlyCollection<string> targetPakaiBedIds,
+        string? targetLayananId,
+        DateTime targetTglJamIn)
+    {
+        if (_tindakanRepo != null)
+        {
+            var tdkJualList = _tindakanRepo.ListDataTdkJual(RegModel.Key(regId));
+            if (tdkJualList != null && tdkJualList.Any(t => UseCases.PakaiBedDeleteCommandHandler.IsTransactionMatchingPakaiBed(
+                    t.PakaiBedId,
+                    t.Layanan?.LayananId,
+                    t.TransaksiDate,
+                    targetPakaiBedIds,
+                    targetLayananId,
+                    targetTglJamIn)))
+            {
+                return true;
+            }
+
+            var tindakanList = _tindakanRepo.ListData(RegModel.Key(regId));
+            if (tindakanList != null && tindakanList.Any(t => UseCases.PakaiBedDeleteCommandHandler.IsTransactionMatchingPakaiBed(
+                    t.PakaiBedId,
+                    t.Layanan?.LayananId,
+                    t.TindakanDate,
+                    targetPakaiBedIds,
+                    targetLayananId,
+                    targetTglJamIn)))
+            {
+                return true;
+            }
+        }
+
+        if (_bhpRanapRepo != null)
+        {
+            var existingBhp = _bhpRanapRepo.ListData(RegModel.Key(regId));
+            if (existingBhp != null && existingBhp.Any(b => !b.IsVoid && UseCases.PakaiBedDeleteCommandHandler.IsTransactionMatchingPakaiBed(
+                    b.PakaiBedId,
+                    b.LayananId,
+                    b.CreatedDateTime,
+                    targetPakaiBedIds,
+                    targetLayananId,
+                    targetTglJamIn)))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

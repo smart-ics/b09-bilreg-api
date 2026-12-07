@@ -1,4 +1,7 @@
+using System.Net;
 using System.Security.Claims;
+using System.Text.Json;
+using Bilreg.Api.Configurations;
 using Bilreg.Api.Controllers.BedUsageContext.PakaiBedFeature;
 using Bilreg.Application.BedUsageContext.PakaiBedFeature;
 using Bilreg.Application.BedUsageContext.PakaiBedFeature.UseCases;
@@ -7,6 +10,7 @@ using FluentAssertions;
 using MediatR;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nuna.Lib.ActionResultHelper;
 using Xunit;
@@ -394,5 +398,81 @@ public class PakaiBedControllerTest
 
         _publisherMock.Verify(x => x.PublishBedStatusChangedAsync("BGS01", "BED01", "Cleaning", null, default), Times.Once);
         _publisherMock.Verify(x => x.PublishBedStatusChangedAsync("BGS01", "BED01", "Occupied", null, default), Times.Never);
+    }
+
+    [Fact]
+    public async Task Batal_GivenValidRequest_SendsPakaiBedVoidCommandAndReturnsOk()
+    {
+        // Arrange
+        _sut.ControllerContext = new ControllerContext
+        {
+            HttpContext = new DefaultHttpContext()
+        };
+
+        var req = new PakaiBedController.PakaiBedVoidRequest(
+            PakaiBedId: "PKB001",
+            UserId: "nurse_1",
+            VoidReason: "Salah pilih kamar",
+            CancelScope: "ibu");
+
+        _mediatorMock
+            .Setup(x => x.Send(It.Is<PakaiBedVoidCommand>(c =>
+                c.PakaiBedId == "PKB001" &&
+                c.UserId == "nurse_1" &&
+                c.VoidReason == "Salah pilih kamar" &&
+                c.CancelScope == "ibu"), It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
+
+        // Act
+        var actionResult = await _sut.Batal(req);
+
+        // Assert
+        var okResult = actionResult.Should().BeOfType<OkObjectResult>().Subject;
+        var jsend = okResult.Value.Should().BeOfType<JSendOk>().Subject;
+        jsend.data.Should().Be("Done");
+        _mediatorMock.Verify(x => x.Send(It.Is<PakaiBedVoidCommand>(c =>
+            c.PakaiBedId == "PKB001" &&
+            c.UserId == "nurse_1" &&
+            c.VoidReason == "Salah pilih kamar" &&
+            c.CancelScope == "ibu"), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task Batal_WhenBillingLockedExceptionThrown_ErrorHandlerMiddlewareReturnsHttp409Conflict()
+    {
+        // Arrange
+        var httpContext = new DefaultHttpContext();
+        httpContext.Response.Body = new MemoryStream();
+        _sut.ControllerContext = new ControllerContext
+        {
+            HttpContext = httpContext
+        };
+
+        var req = new PakaiBedController.PakaiBedVoidRequest(
+            PakaiBedId: "PKB001",
+            UserId: "nurse_1",
+            VoidReason: "Batal check-in");
+
+        _mediatorMock
+            .Setup(x => x.Send(It.IsAny<PakaiBedVoidCommand>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new BillingLockedException("REG001"));
+
+        var middleware = new ErrorHandlerMiddleware(
+            async _ => { await _sut.Batal(req); },
+            NullLogger<ErrorHandlerMiddleware>.Instance);
+
+        // Act
+        await middleware.Invoke(httpContext);
+
+        // Assert
+        httpContext.Response.StatusCode.Should().Be((int)HttpStatusCode.Conflict);
+        httpContext.Response.ContentType.Should().StartWith("application/json");
+
+        httpContext.Response.Body.Seek(0, SeekOrigin.Begin);
+        using var reader = new StreamReader(httpContext.Response.Body);
+        var body = await reader.ReadToEndAsync();
+        using var doc = JsonDocument.Parse(body);
+        doc.RootElement.GetProperty("status").GetString().Should().Be("BILLING_LOCKED");
+        doc.RootElement.GetProperty("code").GetString().Should().Be("409");
     }
 }

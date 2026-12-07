@@ -5,6 +5,7 @@ using Bilreg.Application.InventoryContext.MutasiFeature;
 using Bilreg.Domain.InventoryContext;
 using Bilreg.Domain.InventoryContext.MutasiFeature;
 using Dapper;
+using Nuna.Lib.AutoNumberHelper;
 using Nuna.Lib.DataAccessHelper;
 
 namespace Bilreg.Infrastructure.InventoryContext.MutasiFeature;
@@ -65,7 +66,7 @@ public class TerimaMutasiMovementService : ITerimaMutasiMovementService
                     ? item.Satuan.SatuanId
                     : layer.SatuanId;
 
-                InsertBuku(conn, trans, MutasiLegacyIdGenerator.NextId("BK"), layer.BrgId, transitLayananId,
+                InsertBuku(conn, trans, NextLegacyId("BK"), layer.BrgId, transitLayananId,
                     layer.PoNo, layer.DoNo, layer.ExpiredDate, layer.BatchNo,
                     stokIn: 0m, stokOut: take, layer.Hpp,
                     terimaMutasiId, tglJamMutasi, tglMutasi, jamMutasi,
@@ -76,7 +77,7 @@ public class TerimaMutasiMovementService : ITerimaMutasiMovementService
                     layer.PoNo, layer.DoNo, satuanId,
                     terimaMutasiId, tglMutasi, jamMutasi);
 
-                InsertBuku(conn, trans, MutasiLegacyIdGenerator.NextId("BK"), layer.BrgId, tujuanLayananId,
+                InsertBuku(conn, trans, NextLegacyId("BK"), layer.BrgId, tujuanLayananId,
                     layer.PoNo, layer.DoNo, layer.ExpiredDate, layer.BatchNo,
                     stokIn: take, stokOut: 0m, layer.Hpp,
                     terimaMutasiId, tglJamMutasi, tglMutasi, jamMutasi,
@@ -308,7 +309,7 @@ public class TerimaMutasiMovementService : ITerimaMutasiMovementService
             """;
 
         var dp = new DynamicParameters();
-        dp.AddParam("@fs_kd_trs", MutasiLegacyIdGenerator.NextId("ST"), SqlDbType.VarChar);
+        dp.AddParam("@fs_kd_trs", NextLegacyId("ST"), SqlDbType.VarChar);
         dp.AddParam("@fs_kd_barang", SafeSubstring(brgId, 13), SqlDbType.VarChar);
         dp.AddParam("@fs_kd_layanan", SafeSubstring(layananId, 5), SqlDbType.VarChar);
         dp.AddParam("@fs_kd_po", SafeSubstring(poNo, 10), SqlDbType.VarChar);
@@ -434,6 +435,41 @@ public class TerimaMutasiMovementService : ITerimaMutasiMovementService
         decimal fn_stok_in,
         decimal fn_hpp,
         string fs_kd_satuan);
+
+    private static readonly object IdLock = new();
+    private static readonly Dictionary<string, string> LastIds = new(StringComparer.Ordinal);
+    private const string Base36Alphabet = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+
+    private static string NextLegacyId(string prefix)
+    {
+        lock (IdLock)
+        {
+            var candidate = NunaId.NewLegacyCompact(prefix);
+            if (candidate.Length > 10)
+                candidate = candidate[..10];
+
+            if (LastIds.TryGetValue(prefix, out var last)
+                && string.Compare(candidate, last, StringComparison.Ordinal) <= 0)
+            {
+                var chars = last.ToCharArray();
+                for (var i = chars.Length - 1; i >= prefix.Length; i--)
+                {
+                    var idx = Base36Alphabet.IndexOf(chars[i]);
+                    if (idx < 0) continue;
+                    if (idx < Base36Alphabet.Length - 1)
+                    {
+                        chars[i] = Base36Alphabet[idx + 1];
+                        break;
+                    }
+                    chars[i] = Base36Alphabet[0];
+                }
+                candidate = new string(chars);
+            }
+
+            LastIds[prefix] = candidate;
+            return candidate;
+        }
+    }
 
     private sealed record StokRow(
         string fs_kd_trs,

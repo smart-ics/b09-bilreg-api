@@ -203,6 +203,40 @@ public class LegacyStockReadPort : ILegacyStockReadPort
             .ToList();
     }
 
+    public IReadOnlyList<LegacyLocationStockItemReadModel> ListLocationStockItems(string layananId)
+    {
+        const string sql = """
+            SELECT
+                aa.fs_kd_barang,
+                ISNULL(bb.fs_nm_barang, aa.fs_kd_barang) AS fs_nm_barang,
+                aa.fs_kd_satuan,
+                ISNULL(dd.fs_nm_satuan, '') AS fs_nm_satuan,
+                ISNULL(cc.fs_kd_grup_rek_dk, '') AS fs_kd_grup_rek_dk,
+                aa.fs_no_batch,
+                aa.fd_tgl_ed,
+                aa.fn_qty,
+                aa.fn_hpp
+            FROM tb_stok aa
+            LEFT JOIN tb_barang bb ON aa.fs_kd_barang = bb.fs_kd_barang
+            LEFT JOIN tb_satuan dd ON aa.fs_kd_satuan = dd.fs_kd_satuan
+            LEFT JOIN tb_grup_rek cc ON bb.fs_kd_grup_rek = cc.fs_kd_grup_rek
+            WHERE
+                aa.fs_kd_layanan = @LayananId
+                AND aa.fn_qty > 0
+            ORDER BY
+                ISNULL(bb.fs_nm_barang, aa.fs_kd_barang) ASC,
+                aa.fd_tgl_ed ASC,
+                aa.fs_kd_trs ASC
+            """;
+
+        var dp = new DynamicParameters();
+        dp.AddParam("@LayananId", layananId, SqlDbType.VarChar);
+
+        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
+        var rows = conn.Read<LegacyLocationStockItemRow>(sql, dp) ?? [];
+        return rows.Select(MapLocationStockItem).ToList();
+    }
+
     private static LegacyStockJournalReadModel MapJournal(LegacyBukuRow row) =>
         new(
             LegacyBukuId: row.fs_kd_trs?.Trim() ?? string.Empty,
@@ -233,6 +267,18 @@ public class LegacyStockReadPort : ILegacyStockReadPort
             TglMasuk: LegacyStockDateHelper.ComposeDateAndTime(row.fd_tgl_do, row.fs_jam_do),
             PoReffId: row.fs_kd_po?.Trim() ?? string.Empty,
             SatuanId: row.fs_kd_satuan?.Trim() ?? string.Empty);
+
+    private static LegacyLocationStockItemReadModel MapLocationStockItem(LegacyLocationStockItemRow row) =>
+        new(
+            BrgId: row.fs_kd_barang?.Trim() ?? string.Empty,
+            BrgName: row.fs_nm_barang?.Trim() ?? string.Empty,
+            SatuanId: row.fs_kd_satuan?.Trim() ?? string.Empty,
+            SatuanName: row.fs_nm_satuan?.Trim() ?? string.Empty,
+            GroupRekDkId: row.fs_kd_grup_rek_dk?.Trim() ?? string.Empty,
+            NoBatch: row.fs_no_batch?.Trim() ?? string.Empty,
+            TglEd: LegacyStockDateHelper.ParseLegacyDate(row.fd_tgl_ed),
+            QtySisa: row.fn_qty,
+            Hpp: row.fn_hpp);
 
     // Test-facing wrappers (LegacyStockReadPortTest asserts these helpers).
     internal static DateTime ParseLegacyDate(string? value) => LegacyStockDateHelper.ParseLegacyDate(value);
@@ -278,6 +324,19 @@ public class LegacyStockReadPort : ILegacyStockReadPort
         public string? fd_tgl_do { get; init; }
         public string? fs_jam_do { get; init; }
         public string? fs_kd_satuan { get; init; }
+    }
+
+    private sealed class LegacyLocationStockItemRow
+    {
+        public string? fs_kd_barang { get; init; }
+        public string? fs_nm_barang { get; init; }
+        public string? fs_kd_satuan { get; init; }
+        public string? fs_nm_satuan { get; init; }
+        public string? fs_kd_grup_rek_dk { get; init; }
+        public string? fs_no_batch { get; init; }
+        public string? fd_tgl_ed { get; init; }
+        public decimal fn_qty { get; init; }
+        public decimal fn_hpp { get; init; }
     }
     // ReSharper restore InconsistentNaming
 }

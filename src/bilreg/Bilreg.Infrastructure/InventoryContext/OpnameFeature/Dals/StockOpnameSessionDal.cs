@@ -141,13 +141,13 @@ public class StockOpnameSessionDal : IStockOpnameSessionDal
         if (fromDate.HasValue)
         {
             sql += " AND CutoffTime >= @FromDate";
-            dp.AddParam("@FromDate", fromDate.Value, SqlDbType.DateTime);
+            dp.AddParam("@FromDate", StockOpnameSessionModel.NormalizeToUtc(fromDate.Value), SqlDbType.DateTime);
         }
 
         if (toDate.HasValue)
         {
             sql += " AND CutoffTime <= @ToDate";
-            dp.AddParam("@ToDate", toDate.Value, SqlDbType.DateTime);
+            dp.AddParam("@ToDate", StockOpnameSessionModel.NormalizeToUtc(toDate.Value), SqlDbType.DateTime);
         }
 
         sql += " ORDER BY CreatedAt DESC";
@@ -185,22 +185,24 @@ public class StockOpnameSessionDal : IStockOpnameSessionDal
         dp.AddParam("@LayananId", dto.LayananId, SqlDbType.VarChar);
         dp.AddParam("@ScopeType", dto.ScopeType, SqlDbType.VarChar);
         dp.AddParam("@Status", dto.Status, SqlDbType.VarChar);
-        var cutoffTime = dto.CutoffTime > new DateTime(1753, 1, 1) ? dto.CutoffTime : DateTime.Now;
+        var cutoffTime = dto.CutoffTime > new DateTime(1753, 1, 1)
+            ? StockOpnameSessionModel.NormalizeToUtc(dto.CutoffTime)
+            : DateTime.UtcNow;
         dp.AddParam("@CutoffTime", cutoffTime, SqlDbType.DateTime);
-        dp.AddParam("@StartedAt", dto.StartedAt, SqlDbType.DateTime);
-        dp.AddParam("@CountingFinishedAt", dto.CountingFinishedAt, SqlDbType.DateTime);
-        dp.AddParam("@VerifiedAt", dto.VerifiedAt, SqlDbType.DateTime);
-        dp.AddParam("@ApprovedAt", dto.ApprovedAt, SqlDbType.DateTime);
+        dp.AddParam("@StartedAt", StockOpnameSessionModel.NormalizeToUtc(dto.StartedAt), SqlDbType.DateTime);
+        dp.AddParam("@CountingFinishedAt", StockOpnameSessionModel.NormalizeToUtc(dto.CountingFinishedAt), SqlDbType.DateTime);
+        dp.AddParam("@VerifiedAt", StockOpnameSessionModel.NormalizeToUtc(dto.VerifiedAt), SqlDbType.DateTime);
+        dp.AddParam("@ApprovedAt", StockOpnameSessionModel.NormalizeToUtc(dto.ApprovedAt), SqlDbType.DateTime);
         dp.AddParam("@ApprovedBy", dto.ApprovedBy ?? string.Empty, SqlDbType.VarChar);
-        dp.AddParam("@RejectedAt", dto.RejectedAt, SqlDbType.DateTime);
+        dp.AddParam("@RejectedAt", StockOpnameSessionModel.NormalizeToUtc(dto.RejectedAt), SqlDbType.DateTime);
         dp.AddParam("@RejectedBy", dto.RejectedBy ?? string.Empty, SqlDbType.VarChar);
         dp.AddParam("@RejectionNotes", dto.RejectionNotes ?? string.Empty, SqlDbType.VarChar);
         dp.AddParam("@RejectionDisposition", dto.RejectionDisposition ?? string.Empty, SqlDbType.VarChar);
-        dp.AddParam("@CancelledAt", dto.CancelledAt, SqlDbType.DateTime);
+        dp.AddParam("@CancelledAt", StockOpnameSessionModel.NormalizeToUtc(dto.CancelledAt), SqlDbType.DateTime);
         dp.AddParam("@CancelledBy", dto.CancelledBy ?? string.Empty, SqlDbType.VarChar);
         dp.AddParam("@CancellationReason", dto.CancellationReason ?? string.Empty, SqlDbType.VarChar);
         dp.AddParam("@CreatedBy", dto.CreatedBy, SqlDbType.VarChar);
-        dp.AddParam("@CreatedAt", dto.CreatedAt, SqlDbType.DateTime);
+        dp.AddParam("@CreatedAt", StockOpnameSessionModel.NormalizeToUtc(dto.CreatedAt), SqlDbType.DateTime);
         return dp;
     }
 }

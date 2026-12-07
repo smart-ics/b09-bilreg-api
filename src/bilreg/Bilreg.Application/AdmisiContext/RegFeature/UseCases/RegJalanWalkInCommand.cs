@@ -363,7 +363,7 @@ public class RegJalanCreateHandler : IRequestHandler<RegJalanWalkInCommand, RegJ
             var prefix = NormalizePrefix(emrRawPrefix);
 
             var emrPayload = new AddAntrianEmrByRegCommand(
-                reg.RegId, "-", reg.Pasien.PasienId,
+                reg.RegId, string.Empty, reg.Pasien.PasienId,
                 reg.Pasien.PasienName, reg.Layanan.LayananId,
                 reg.Dokter.PpaId, reg.RegDate.ToString("yyyy-MM-dd"),
                 schedule.LegacyJadwal.JamMulai.ToString("HH:mm", CultureInfo.InvariantCulture),

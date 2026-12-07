@@ -343,4 +343,25 @@ public class LegacyStockWriterPortTest
         _read.ListBalances(BrgId, DoId)
             .Should().ContainSingle(x => x.LegacyStokId == recreateId && x.QtySisa == 6);
     }
+
+    [Theory]
+    [InlineData("1234567890123456", "POSTLWRT01", "PCS")]
+    [InlineData("NB-1", "POSTLWRT011", "PCS")]
+    [InlineData("NB-1", "POSTLWRT01", "PCS1")]
+    public void InsertInbound_LegacyWidthExceeded_ThrowsArgumentException(
+        string noBatch,
+        string poReffId,
+        string satuanId)
+    {
+        var act = () => _sut.InsertInbound(new LegacyInboundWriteRequest(
+            BrgId, DoId, LayananId,
+            Qty: 5, Hpp: 100m, TglEd, TglMasuk, TglMutasi,
+            TrsReffId: "DMSTLWRT11",
+            MovementKindString: "DO",
+            PoReffId: poReffId,
+            NoBatch: noBatch,
+            SatuanId: satuanId));
+
+        act.Should().Throw<ArgumentException>();
+    }
 }

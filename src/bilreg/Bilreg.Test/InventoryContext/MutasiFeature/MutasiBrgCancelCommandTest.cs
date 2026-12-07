@@ -1,14 +1,15 @@
-using System.Data;
-using System.Data.SqlClient;
 using Bilreg.Application.InventoryContext.MutasiFeature;
 using Bilreg.Application.InventoryContext.MutasiFeature.UseCases;
+using Bilreg.Application.InventoryContext.StockLedgerFeature.UseCases;
 using Bilreg.Application.Shared.AuditLogFeature;
 using Bilreg.Domain.AdmisiContext.LayananFeature;
 using Bilreg.Domain.BrgContext.BrgFeature;
+using Bilreg.Domain.InventoryContext;
 using Bilreg.Domain.InventoryContext.MutasiFeature;
 using Bilreg.Domain.Shared.AuditLogFeature;
 using Bilreg.Domain.Shared.Helpers.CommonValueObjects;
 using FluentAssertions;
+using MediatR;
 using Moq;
 using Nuna.Lib.PatternHelper;
 using Nuna.Lib.ValidationHelper;
@@ -19,28 +20,27 @@ namespace Bilreg.Test.InventoryContext.MutasiFeature;
 public class MutasiBrgCancelCommandTest
 {
     private readonly Mock<IMutasiBrgRepo> _mutasiBrgRepoMock = new();
-    private readonly Mock<IMutasiBrgMovementService> _movementServiceMock = new();
-    private readonly Mock<ISqlDatabase> _sqlDatabaseMock = new();
+    private readonly Mock<IMediator> _mediatorMock = new();
     private readonly Mock<IAuditRepo> _auditRepoMock = new();
     private readonly Mock<IOrderMutasiRepo> _orderMutasiRepoMock = new();
     private readonly Mock<ITglJamProvider> _tglJamProviderMock = new();
 
     public MutasiBrgCancelCommandTest()
     {
-        _sqlDatabaseMock
-            .Setup(x => x.ExecuteTransaction(It.IsAny<Action<SqlConnection, SqlTransaction>>()))
-            .Callback<Action<SqlConnection, SqlTransaction>>(action => action(null!, null!));
+        _mediatorMock
+            .Setup(x => x.Send(It.IsAny<PostStockTransferVoidConsequenceCommand>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new PostStockTransferVoidConsequenceResult(
+                PostStockTransferVoidOutcomeEnum.Success, [], 0m, string.Empty, string.Empty, string.Empty));
         _tglJamProviderMock.Setup(x => x.Now).Returns(new DateTime(2026, 11, 26, 11, 0, 0));
     }
 
     private MutasiBrgCancelHandler CreateSut() =>
         new(
             _mutasiBrgRepoMock.Object,
-            _movementServiceMock.Object,
-            _sqlDatabaseMock.Object,
+            _mediatorMock.Object,
             _auditRepoMock.Object,
-            _tglJamProviderMock.Object,
-            _orderMutasiRepoMock.Object);
+            _orderMutasiRepoMock.Object,
+            _tglJamProviderMock.Object);
 
     private static MutasiBrgModel CreateDispatchedMutasi(
         string id = "MT2600001A",
@@ -85,10 +85,20 @@ public class MutasiBrgCancelCommandTest
         // Assert
         mutasi.State.Should().Be(MutasiBrgStateEnum.Cancelled);
         mutasi.CancelReason.Should().Be("Salah kirim barang");
-        _sqlDatabaseMock.Verify(x => x.ExecuteTransaction(It.IsAny<Action<SqlConnection, SqlTransaction>>()), Times.Once);
-        _movementServiceMock.Verify(x => x.RestoreStock(mutasi, It.IsAny<SqlConnection>(), It.IsAny<SqlTransaction>()), Times.Once);
-        _mutasiBrgRepoMock.Verify(x => x.SaveChanges(mutasi, It.IsAny<SqlConnection>(), It.IsAny<SqlTransaction>()), Times.Once);
-        _mutasiBrgRepoMock.Verify(x => x.SaveChanges(mutasi), Times.Never);
+        _mediatorMock.Verify(x => x.Send(
+            It.Is<PostStockTransferVoidConsequenceCommand>(c =>
+                c.BrgId == "B001" &&
+                c.SourceLayananId == "L01" &&
+                c.DestLayananId == InventoryLocationIds.LogisticsTransitLayananId &&
+                c.TrsReffId == "MT2600001A" &&
+                c.ExpectedQty == 10m &&
+                c.TglMutasi == new DateTime(2026, 11, 26, 11, 0, 0) &&
+                c.UserId == "USER_CANCEL" &&
+                c.NoBatch == "BATCH-01" &&
+                c.TglEd == new DateTime(2026, 12, 31) &&
+                c.StrictBatchFilter),
+            It.IsAny<CancellationToken>()), Times.Once);
+        _mutasiBrgRepoMock.Verify(x => x.SaveChanges(mutasi), Times.Once);
         _auditRepoMock.Verify(x => x.SaveChanges(It.Is<AuditLog>(a =>
             a.ActionType == "VOID" &&
             a.Reason == "Salah kirim barang" &&
@@ -133,9 +143,8 @@ public class MutasiBrgCancelCommandTest
         mutasi.State.Should().Be(MutasiBrgStateEnum.Cancelled);
         mutasi.CancelReason.Should().Be("Batalkan kiriman");
         orderMutasi.State.Should().Be(OrderMutasiStateEnum.Approved);
-        _orderMutasiRepoMock.Verify(x => x.SaveChanges(orderMutasi, It.IsAny<IDbConnection>(), It.IsAny<IDbTransaction>()), Times.Once);
-        _mutasiBrgRepoMock.Verify(x => x.SaveChanges(mutasi, It.IsAny<IDbConnection>(), It.IsAny<IDbTransaction>()), Times.Once);
-        _mutasiBrgRepoMock.Verify(x => x.SaveChanges(mutasi), Times.Never);
+        _orderMutasiRepoMock.Verify(x => x.SaveChanges(orderMutasi), Times.Once);
+        _mutasiBrgRepoMock.Verify(x => x.SaveChanges(mutasi), Times.Once);
     }
 
     [Fact]
@@ -174,7 +183,7 @@ public class MutasiBrgCancelCommandTest
         orderMutasi.State.Should().Be(OrderMutasiStateEnum.PartiallyFulfilled);
         orderMutasi.ListItem.First().QtyTerpenuhi.Should().Be(6m);
         orderMutasi.ListItem.First().SisaBackorder.Should().Be(4m);
-        _orderMutasiRepoMock.Verify(x => x.SaveChanges(orderMutasi, It.IsAny<IDbConnection>(), It.IsAny<IDbTransaction>()), Times.Once);
+        _orderMutasiRepoMock.Verify(x => x.SaveChanges(orderMutasi), Times.Once);
     }
 
     [Fact]
@@ -213,7 +222,7 @@ public class MutasiBrgCancelCommandTest
         orderMutasi.State.Should().Be(OrderMutasiStateEnum.Approved);
         orderMutasi.ListItem.First().QtyTerpenuhi.Should().Be(0m);
         orderMutasi.ListItem.First().SisaBackorder.Should().Be(10m);
-        _orderMutasiRepoMock.Verify(x => x.SaveChanges(orderMutasi, It.IsAny<IDbConnection>(), It.IsAny<IDbTransaction>()), Times.Once);
+        _orderMutasiRepoMock.Verify(x => x.SaveChanges(orderMutasi), Times.Once);
     }
 
     [Fact]
@@ -261,8 +270,13 @@ public class MutasiBrgCancelCommandTest
             .WithMessage("*Dispatched*");
     }
 
-    [Fact]
-    public async Task Handle_WhenRestoreStockThrows_ShouldPropagateException_AndNotCommit()
+    [Theory]
+    [InlineData(PostStockTransferVoidOutcomeEnum.OriginalNotFound, "MT_OUT tidak ditemukan")]
+    [InlineData(PostStockTransferVoidOutcomeEnum.InsufficientDestStock, "Stok TRANS tidak mencukupi")]
+    [InlineData(PostStockTransferVoidOutcomeEnum.AbortedInconsistent, "Jurnal void parsial")]
+    public async Task Handle_WhenTransferVoidFails_ShouldThrowInvalidOperationException_AndFailClosed(
+        PostStockTransferVoidOutcomeEnum failureOutcome,
+        string reason)
     {
         // Arrange
         var mutasi = CreateDispatchedMutasi("MT2600001A");
@@ -270,9 +284,10 @@ public class MutasiBrgCancelCommandTest
             .Setup(x => x.LoadEntity(It.Is<IMutasiBrgKey>(k => k.MutasiBrgId == "MT2600001A")))
             .Returns(MayBe.From(mutasi));
 
-        _movementServiceMock
-            .Setup(x => x.RestoreStock(It.IsAny<MutasiBrgModel>(), It.IsAny<SqlConnection>(), It.IsAny<SqlTransaction>()))
-            .Throws(new InvalidOperationException("Gagal restore stok"));
+        _mediatorMock
+            .Setup(x => x.Send(It.IsAny<PostStockTransferVoidConsequenceCommand>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new PostStockTransferVoidConsequenceResult(
+                failureOutcome, [], 10m, reason, "B001", string.Empty));
 
         var sut = CreateSut();
         var command = new MutasiBrgCancelCommand("MT2600001A", "USER01", "Alasan pembatalan valid");
@@ -282,9 +297,11 @@ public class MutasiBrgCancelCommandTest
 
         // Assert
         await act.Should().ThrowAsync<InvalidOperationException>()
-            .WithMessage("Gagal restore stok");
+            .WithMessage($"*{failureOutcome}*");
 
         _mutasiBrgRepoMock.Verify(x => x.SaveChanges(It.IsAny<MutasiBrgModel>()), Times.Never);
+        _orderMutasiRepoMock.Verify(x => x.SaveChanges(It.IsAny<OrderMutasiModel>()), Times.Never);
+        _auditRepoMock.Verify(x => x.SaveChanges(It.IsAny<AuditLog>()), Times.Never);
     }
 
     [Theory]
@@ -343,8 +360,7 @@ public class MutasiBrgCancelCommandTest
 
         var sut = new MutasiBrgCancelHandler(
             _mutasiBrgRepoMock.Object,
-            _movementServiceMock.Object,
-            _sqlDatabaseMock.Object,
+            _mediatorMock.Object,
             _auditRepoMock.Object,
             _orderMutasiRepoMock.Object,
             tglJamMock.Object);

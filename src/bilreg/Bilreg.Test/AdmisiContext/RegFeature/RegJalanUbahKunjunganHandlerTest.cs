@@ -291,7 +291,8 @@ public class RegJalanUbahKunjunganHandlerTest
             q.SourceId == "RG00000001" &&
             q.MessageType == "AddReg" &&
             q.PayloadJson.Contains("DR02") &&
-            q.PayloadJson.Contains("LAY01"))), Times.Once);
+            q.PayloadJson.Contains("LAY01") &&
+            HasEmptyBookingId(q.PayloadJson))), Times.Once);
     }
 
     [Fact]
@@ -380,7 +381,8 @@ public class RegJalanUbahKunjunganHandlerTest
             q.SourceId == "RG00000001" &&
             q.MessageType == "AddReg" &&
             q.PayloadJson.Contains("DR01") &&
-            q.PayloadJson.Contains("LAY02"))), Times.Once);
+            q.PayloadJson.Contains("LAY02") &&
+            HasEmptyBookingId(q.PayloadJson))), Times.Once);
     }
 
     [Fact]
@@ -470,7 +472,8 @@ public class RegJalanUbahKunjunganHandlerTest
             q.SourceId == "RG00000001" &&
             q.MessageType == "AddReg" &&
             q.PayloadJson.Contains("DR01") &&
-            q.PayloadJson.Contains("LAY01"))), Times.Once);
+            q.PayloadJson.Contains("LAY01") &&
+            HasEmptyBookingId(q.PayloadJson))), Times.Once);
     }
 
     [Fact]
@@ -652,4 +655,12 @@ public class RegJalanUbahKunjunganHandlerTest
         new KarcisReff(karcisId, karcisName),
         RegEligibilityType.Default,
         []);
+
+    private static bool HasEmptyBookingId(string payloadJson)
+    {
+        var payload = System.Text.Json.JsonSerializer.Deserialize<AddAntrianEmrByRegCommand>(
+            payloadJson,
+            new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+        return payload is not null && payload.BookingId == string.Empty;
+    }
 }

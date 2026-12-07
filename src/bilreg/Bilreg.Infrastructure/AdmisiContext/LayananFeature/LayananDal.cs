@@ -104,7 +104,9 @@ public class LayananDal : ILayananDal
                ISNULL(dd.fs_nm_layanan_tipe_dk,'') AS fs_nm_layanan_tipe_dk,
                ISNULL(ee.fs_nm_instalasi_dk, '') AS fs_nm_instalasi_dk,
                ISNULL(ff.fs_nm_unit, '') AS fs_nm_unit,
-               ISNULL(gg.fs_nm_layanan_bpjs,'') AS fs_nm_layanan_bpjs
+               ISNULL(gg.fs_nm_layanan_bpjs,'') AS fs_nm_layanan_bpjs,
+               ISNULL(aa.fs_kd_medis, '') AS fs_kd_medis,
+               ISNULL(hh.fs_nm_peg, '') AS fs_nm_medis
            FROM 
                ta_layanan aa
                LEFT JOIN ta_instalasi bb ON aa.fs_kd_instalasi = bb.fs_kd_instalasi
@@ -113,6 +115,7 @@ public class LayananDal : ILayananDal
                LEFT JOIN ta_instalasi_dk ee ON bb.fs_kd_instalasi_dk = ee.fs_kd_instalasi_dk
                LEFT JOIN t_unit ff ON aa.fs_kd_pcc = ff.fs_kd_unit
                LEFT JOIN ta_layanan_bpjs gg ON aa.fs_kd_layanan_bpjs = gg.fs_kd_layanan_bpjs
+               LEFT JOIN td_peg hh ON aa.fs_kd_medis = hh.fs_kd_peg
            WHERE 
                aa.fs_kd_layanan = @fs_kd_layanan     
            """;
@@ -138,7 +141,9 @@ public class LayananDal : ILayananDal
                ISNULL(dd.fs_nm_layanan_tipe_dk,'-') AS fs_nm_layanan_tipe_dk,
                ISNULL(ee.fs_nm_instalasi_dk, '') AS fs_nm_instalasi_dk,
                ISNULL(ff.fs_nm_unit, '') AS fs_nm_unit,
-               ISNULL(gg.fs_nm_layanan_bpjs,'-') AS fs_nm_layanan_bpjs
+               ISNULL(gg.fs_nm_layanan_bpjs,'-') AS fs_nm_layanan_bpjs,
+               ISNULL(aa.fs_kd_medis, '') AS fs_kd_medis,
+               ISNULL(hh.fs_nm_peg, '') AS fs_nm_medis
            FROM 
                ta_layanan aa
                INNER JOIN ta_instalasi bb ON aa.fs_kd_instalasi = bb.fs_kd_instalasi
@@ -147,6 +152,7 @@ public class LayananDal : ILayananDal
                INNER JOIN ta_instalasi_dk ee ON bb.fs_kd_instalasi_dk = ee.fs_kd_instalasi_dk
                LEFT JOIN t_unit ff ON aa.fs_kd_pcc = ff.fs_kd_unit
                LEFT JOIN ta_layanan_bpjs gg ON aa.fs_kd_layanan_bpjs = gg.fs_kd_layanan_bpjs
+               LEFT JOIN td_peg hh ON aa.fs_kd_medis = hh.fs_kd_peg
            WHERE
                LTRIM(RTRIM(ISNULL(bb.fs_kd_instalasi_dk, ''))) <> ''
                AND LTRIM(RTRIM(ISNULL(ee.fs_nm_instalasi_dk, ''))) <> ''
@@ -170,7 +176,9 @@ public class LayananDal : ILayananDal
                ISNULL(dd.fs_nm_layanan_tipe_dk,'') AS fs_nm_layanan_tipe_dk,
                ISNULL(ee.fs_nm_instalasi_dk, '') AS fs_nm_instalasi_dk,
                ISNULL(ff.fs_nm_unit, '') AS fs_nm_unit,
-               ISNULL(gg.fs_nm_layanan_bpjs,'-') AS fs_nm_layanan_bpjs
+               ISNULL(gg.fs_nm_layanan_bpjs,'-') AS fs_nm_layanan_bpjs,
+               ISNULL(aa.fs_kd_medis, '') AS fs_kd_medis,
+               ISNULL(hh.fs_nm_peg, '') AS fs_nm_medis
            FROM 
                ta_layanan aa
                LEFT JOIN ta_instalasi bb ON aa.fs_kd_instalasi = bb.fs_kd_instalasi
@@ -179,6 +187,7 @@ public class LayananDal : ILayananDal
                LEFT JOIN ta_instalasi_dk ee ON bb.fs_kd_instalasi_dk = ee.fs_kd_instalasi_dk
                LEFT JOIN t_unit ff ON aa.fs_kd_pcc = ff.fs_kd_unit
                LEFT JOIN ta_layanan_bpjs gg ON aa.fs_kd_layanan_bpjs = gg.fs_kd_layanan_bpjs
+               LEFT JOIN td_peg hh ON aa.fs_kd_medis = hh.fs_kd_peg
            WHERE
                bb.fs_kd_instalasi_dk = @fs_kd_instalasi_dk    
            """;
