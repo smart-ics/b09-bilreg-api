@@ -16,7 +16,8 @@ public record RequestStokItemDto(
     string SatuanName,
     string GroupRekDkId,
     string GroupRekDkName,
-    DateTime LastRequestDate)
+    DateTime LastRequestDate,
+    string Priority)
 {
     public static RequestStokItemDto FromModel(RequestStokModel model) => new(
         model.RequestStokId,
@@ -32,5 +33,6 @@ public record RequestStokItemDto(
         model.Satuan.SatuanName,
         model.GroupRekDk.GroupRekDkId,
         model.GroupRekDk.GroupRekDkName,
-        model.LastRequestDate);
+        model.LastRequestDate,
+        model.Priority.ToString());
 }

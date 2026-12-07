@@ -24,7 +24,8 @@ public record RequestStokDto(
     string UpdUser,
     DateTime UpdDate,
     string VodUser,
-    DateTime VodDate)
+    DateTime VodDate,
+    int Priority = (int)RequestStokPriorityEnum.Cito)
 {
     public static RequestStokDto FromModel(RequestStokModel model)
     {
@@ -47,7 +48,8 @@ public record RequestStokDto(
             model.AuditTrail.Modified.UserId,
             model.AuditTrail.Modified.Timestamp,
             model.AuditTrail.Voided.UserId,
-            model.AuditTrail.Voided.Timestamp);
+            model.AuditTrail.Voided.Timestamp,
+            (int)model.Priority);
     }
 
     public RequestStokModel ToModel()
@@ -61,6 +63,10 @@ public record RequestStokDto(
             new AuditInfoType(UpdUser, UpdDate),
             new AuditInfoType(VodUser, VodDate));
 
+        var priority = Enum.IsDefined(typeof(RequestStokPriorityEnum), Priority)
+            ? (RequestStokPriorityEnum)Priority
+            : RequestStokPriorityEnum.Cito;
+
         return new RequestStokModel(
             RequestStokId,
             new BrgReff(BrgId, BrgName),
@@ -71,6 +77,7 @@ public record RequestStokDto(
             new SatuanReff(SatuanId, SatuanName),
             groupRekDk,
             LastRequestDate,
-            auditTrail);
+            auditTrail,
+            priority);
     }
 }
