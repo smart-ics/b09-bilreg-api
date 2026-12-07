@@ -99,9 +99,34 @@ namespace Bilreg.Application.BedUsageContext.PakaiBedFeature.UseCases
                 }
             }
 
-            // 2. Note: ITindakanRepo is intentionally NOT blocking and NOT modifying ta_trs_tindakan.
-            // Clinical procedures are strictly preserved per user requirement:
-            // "jangan hapus tindakan yang telah di input, cukup hapus room charge pada bed yang bersangkutan saat batal check-in bed bangsal rawat inap"
+            // 2. Active Tindakan / BHP Guard (cross-date + historical fallback, preserving cross-ward isolation)
+            var targetPakaiBedIds = string.IsNullOrWhiteSpace(saved.PakaiBedId)
+                ? Array.Empty<string>()
+                : new[] { saved.PakaiBedId.Trim() };
+            if (HasActiveTransactions(
+                    saved.Reg.RegId,
+                    targetPakaiBedIds,
+                    saved.Layanan?.LayananId,
+                    saved.Periode.Masuk.Timestamp))
+            {
+                throw new InvalidOperationException("Batal pemakaian bed tidak diizinkan karena pasien masih memiliki tindakan aktif.");
+            }
+
+            // 2a. Resolve rooming-in baby RegIds and validate no active baby tindakan/BHP before voiding
+            var precheckBabyRegIds = await ResolveRoomingInBabyRegIdsAsync(request.PakaiBedId);
+            foreach (var babyRegId in precheckBabyRegIds)
+            {
+                if (string.Equals(babyRegId, saved.Reg.RegId, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                var (babyPakaiBedIds, babyLayananId, babyTglJamIn) = await ResolveBabyScopeTargetAsync(saved, babyRegId);
+                if (HasActiveTransactions(babyRegId, babyPakaiBedIds, babyLayananId, babyTglJamIn))
+                {
+                    throw new InvalidOperationException("Tindakan bayi harus dibatalkan/void terlebih dahulu sebelum membatalkan penempatan.");
+                }
+            }
 
             var snapshotJson = AuditLogSnapshotJson.Serialize(saved);
             var occurredAt = _tglJamProvider.Now;
@@ -483,34 +508,9 @@ namespace Bilreg.Application.BedUsageContext.PakaiBedFeature.UseCases
                 {
                     var (targetPakaiBedIds, targetLayananId, targetTglJamIn) = await ResolveBabyScopeTargetAsync(saved, babyRegId);
 
-                    if (_tindakanRepo != null)
+                    if (HasActiveTransactions(babyRegId, targetPakaiBedIds, targetLayananId, targetTglJamIn))
                     {
-                        var existingTindakan = _tindakanRepo.ListData(RegModel.Key(babyRegId));
-                        if (existingTindakan != null && existingTindakan.Any(t => IsTransactionMatchingPakaiBed(
-                                t.PakaiBedId,
-                                t.Layanan?.LayananId,
-                                t.TindakanDate,
-                                targetPakaiBedIds,
-                                targetLayananId,
-                                targetTglJamIn)))
-                        {
-                            throw new InvalidOperationException("Tindakan bayi harus dibatalkan/void terlebih dahulu sebelum membatalkan penempatan.");
-                        }
-                    }
-
-                    if (_bhpRanapRepo != null)
-                    {
-                        var existingBhp = _bhpRanapRepo.ListData(RegModel.Key(babyRegId));
-                        if (existingBhp != null && existingBhp.Any(b => !b.IsVoid && IsTransactionMatchingPakaiBed(
-                                b.PakaiBedId,
-                                b.LayananId,
-                                b.CreatedDateTime,
-                                targetPakaiBedIds,
-                                targetLayananId,
-                                targetTglJamIn)))
-                        {
-                            throw new InvalidOperationException("Tindakan bayi harus dibatalkan/void terlebih dahulu sebelum membatalkan penempatan.");
-                        }
+                        throw new InvalidOperationException("Tindakan bayi harus dibatalkan/void terlebih dahulu sebelum membatalkan penempatan.");
                     }
                 }
             }
@@ -733,6 +733,86 @@ namespace Bilreg.Application.BedUsageContext.PakaiBedFeature.UseCases
             return (targetPakaiBedIds, saved.Layanan?.LayananId?.Trim(), saved.Periode.Masuk.Timestamp);
         }
 
+        private async Task<HashSet<string>> ResolveRoomingInBabyRegIdsAsync(string pakaiBedId)
+        {
+            var babyRegIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (_pakaiBedDal != null)
+            {
+                var dalBabies = await _pakaiBedDal.GetRoomingInBabyRegIdsAsync(pakaiBedId);
+                if (dalBabies != null)
+                {
+                    foreach (var bReg in dalBabies.Where(x => !string.IsNullOrWhiteSpace(x)))
+                    {
+                        babyRegIds.Add(bReg.Trim());
+                    }
+                }
+            }
+            else if (_pakaiBedRepo != null)
+            {
+                var repoBabies = await _pakaiBedRepo.GetRoomingInBabyRegIdsAsync(pakaiBedId);
+                if (repoBabies != null)
+                {
+                    foreach (var bReg in repoBabies.Where(x => !string.IsNullOrWhiteSpace(x)))
+                    {
+                        babyRegIds.Add(bReg.Trim());
+                    }
+                }
+            }
+
+            return babyRegIds;
+        }
+
+        private bool HasActiveTransactions(
+            string regId,
+            IReadOnlyCollection<string> targetPakaiBedIds,
+            string? targetLayananId,
+            DateTime targetTglJamIn)
+        {
+            if (_tindakanRepo != null)
+            {
+                var tdkJualList = _tindakanRepo.ListDataTdkJual(RegModel.Key(regId));
+                if (tdkJualList != null && tdkJualList.Any(t => IsTransactionMatchingPakaiBed(
+                        t.PakaiBedId,
+                        t.Layanan?.LayananId,
+                        t.TransaksiDate,
+                        targetPakaiBedIds,
+                        targetLayananId,
+                        targetTglJamIn)))
+                {
+                    return true;
+                }
+
+                var tindakanList = _tindakanRepo.ListData(RegModel.Key(regId));
+                if (tindakanList != null && tindakanList.Any(t => IsTransactionMatchingPakaiBed(
+                        t.PakaiBedId,
+                        t.Layanan?.LayananId,
+                        t.TindakanDate,
+                        targetPakaiBedIds,
+                        targetLayananId,
+                        targetTglJamIn)))
+                {
+                    return true;
+                }
+            }
+
+            if (_bhpRanapRepo != null)
+            {
+                var existingBhp = _bhpRanapRepo.ListData(RegModel.Key(regId));
+                if (existingBhp != null && existingBhp.Any(b => !b.IsVoid && IsTransactionMatchingPakaiBed(
+                        b.PakaiBedId,
+                        b.LayananId,
+                        b.CreatedDateTime,
+                        targetPakaiBedIds,
+                        targetLayananId,
+                        targetTglJamIn)))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         internal static bool IsTransactionMatchingPakaiBed(
             string? itemPakaiBedId,
             string? itemLayananId,
@@ -746,14 +826,12 @@ namespace Bilreg.Application.BedUsageContext.PakaiBedFeature.UseCases
                 return targetPakaiBedIds.Contains(itemPakaiBedId.Trim());
             }
 
-            if (string.IsNullOrWhiteSpace(targetLayananId))
+            if (!string.IsNullOrWhiteSpace(itemLayananId) && !string.IsNullOrWhiteSpace(targetLayananId))
             {
-                return false;
-            }
-
-            if (!string.Equals(itemLayananId?.Trim(), targetLayananId.Trim(), StringComparison.OrdinalIgnoreCase))
-            {
-                return false;
+                if (!string.Equals(itemLayananId.Trim(), targetLayananId.Trim(), StringComparison.OrdinalIgnoreCase))
+                {
+                    return false;
+                }
             }
 
             return targetTglJamIn == default || itemDate >= targetTglJamIn;
