@@ -31,4 +31,27 @@ public interface IPharmacyQueueMappingRepo :
     /// Menandai status kehadiran fisik pasien pada dokumen permintaan obat yang dipetakan.
     /// </summary>
     bool SetPasienHadir(QueueDemandKindEnum demandKind, string demandId, string userId, DateTime at) => false;
+
+    /// <summary>
+    /// Mengambil pemetaan antrean fisik secara batch untuk beberapa DemandId (prioritas urutan demandKinds).
+    /// </summary>
+    IReadOnlyDictionary<string, QueueMappingModel> ListByDemands(
+        IReadOnlyList<QueueDemandKindEnum> demandKinds,
+        IEnumerable<string> demandIds)
+    {
+        var map = new Dictionary<string, QueueMappingModel>(StringComparer.OrdinalIgnoreCase);
+        foreach (var id in demandIds.Where(x => !string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            foreach (var kind in demandKinds)
+            {
+                var opt = GetByDemand(kind, id);
+                if (opt.HasValue)
+                {
+                    map[id] = opt.Value;
+                    break;
+                }
+            }
+        }
+        return map;
+    }
 }

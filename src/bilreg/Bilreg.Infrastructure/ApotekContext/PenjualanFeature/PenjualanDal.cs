@@ -233,6 +233,25 @@ public class PenjualanDal : IPenjualanDal
         return conn.Query<PenjualanDto>(sql, new { resepId });
     }
 
+    public IReadOnlySet<string> ListBilledResepIds(IEnumerable<string> resepIds)
+    {
+        var ids = resepIds?.Where(x => !string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.OrdinalIgnoreCase).ToList() ?? [];
+        if (ids.Count == 0)
+            return new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        const string sql = """
+            SELECT DISTINCT fs_kd_resep
+            FROM tb_trs_dobill_umum
+            WHERE fs_kd_resep IN @ids
+              AND (fd_tgl_void = '' OR fd_tgl_void = '3000-01-01' OR fd_tgl_void IS NULL)
+            """;
+
+        var ansiIds = ids.Select(id => new DbString { Value = id, IsAnsi = true, Length = 20 }).ToList();
+        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
+        var rows = conn.Query<string>(sql, new { ids = ansiIds });
+        return new HashSet<string>(rows, StringComparer.OrdinalIgnoreCase);
+    }
+
     private void ExecuteSql(string sql, object param, SqlConnection? conn, SqlTransaction? tx)
     {
         if (conn != null)

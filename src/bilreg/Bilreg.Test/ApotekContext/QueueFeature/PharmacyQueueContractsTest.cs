@@ -62,8 +62,8 @@ public class PharmacyQueueContractsTest
         public IReadOnlyList<PharmacyServicePointModel> ListActive()
             => SavedModel is not null && SavedModel.Active ? new List<PharmacyServicePointModel> { SavedModel } : new List<PharmacyServicePointModel>();
 
-        public IReadOnlyList<PharmacyServicePointModel> ListByDepo(string depoFarmasiId)
-            => SavedModel is not null && SavedModel.DepoFarmasiId == depoFarmasiId ? new List<PharmacyServicePointModel> { SavedModel } : new List<PharmacyServicePointModel>();
+        public IReadOnlyList<PharmacyServicePointModel> ListByLayanan(string LayananId)
+            => SavedModel is not null && SavedModel.LayananId == LayananId ? new List<PharmacyServicePointModel> { SavedModel } : new List<PharmacyServicePointModel>();
     }
 
     [Fact]
@@ -81,8 +81,8 @@ public class PharmacyQueueContractsTest
         missing.HasValue.Should().BeFalse();
 
         repo.ListActive().Should().ContainSingle();
-        repo.ListByDepo("DEPO-RAJAL").Should().ContainSingle();
-        repo.ListByDepo("DEPO-RANAP").Should().BeEmpty();
+        repo.ListByLayanan("DEPO-RAJAL").Should().ContainSingle();
+        repo.ListByLayanan("DEPO-RANAP").Should().BeEmpty();
     }
 
     private class TestQueueMappingRepo : IPharmacyQueueMappingRepo
@@ -193,7 +193,7 @@ public class PharmacyQueueContractsTest
     {
         var req = new PharmacyQueueIntakeReq("SP-01", "DEPO-01", "KIOSK-01");
         req.ServicePointId.Should().Be("SP-01");
-        req.DepoFarmasiId.Should().Be("DEPO-01");
+        req.LayananId.Should().Be("DEPO-01");
         req.UserId.Should().Be("KIOSK-01");
 
         var now = new DateTime(2026, 10, 18, 9, 30, 0);
@@ -209,7 +209,7 @@ public class PharmacyQueueContractsTest
     public void Worklist_dtos_preserve_properties_and_collections()
     {
         var qry = new PharmacyQueueWorklistQry("DEPO-01", "waiting", ApotekPhaseEnum.TAKEN);
-        qry.DepoFarmasiId.Should().Be("DEPO-01");
+        qry.LayananId.Should().Be("DEPO-01");
         qry.FilterTab.Should().Be("waiting");
         qry.Phase.Should().Be(ApotekPhaseEnum.TAKEN);
 
