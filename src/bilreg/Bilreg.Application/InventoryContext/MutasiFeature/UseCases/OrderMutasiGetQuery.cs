@@ -13,7 +13,8 @@ public record OrderMutasiGetQuery(string OrderMutasiId)
 public record OrderMutasiGetResponse(string OrderMutasiId, string OrderMutasiDate, 
     string State, string Priority, LayananReff LayananOrder, LayananReff LayananTujuan,
     OrderMutasiApprovalGetResponse Approval, OrderMutasiApprovalGetResponse Rejection, string OrderNote, 
-    IEnumerable<OrderMutasiItemGetResponse> ListItem);
+    IEnumerable<OrderMutasiItemGetResponse> ListItem,
+    string DecisionReason = "");
 
 public record OrderMutasiApprovalGetResponse(string UserId, string Date);
 
@@ -53,7 +54,7 @@ public class OrderMutasiGetHandler : IRequestHandler<OrderMutasiGetQuery, OrderM
         var result = new OrderMutasiGetResponse(order.OrderMutasiId, 
             order.OrderMutasiDate.ToString("yyyy-MM-dd HH:mm:ss"), order.State.ToString(), 
             order.Priority.ToString(),
-            order.LayananOrder, order.LayananTujuan, approval, rejection, order.OrderNote, items);
+            order.LayananOrder, order.LayananTujuan, approval, rejection, order.OrderNote, items, order.DecisionReason);
         return result;
     }
 }

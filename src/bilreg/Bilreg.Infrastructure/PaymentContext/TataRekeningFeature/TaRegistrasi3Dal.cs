@@ -1,5 +1,6 @@
 using System.Data;
 using System.Data.SqlClient;
+using Bilreg.Application.Shared;
 using Bilreg.Domain.AdmisiContext.RegFeature;
 using Bilreg.Infrastructure.Shared.Helpers;
 using Dapper;
@@ -19,11 +20,15 @@ public class TaRegistrasi3Dal : ITaRegistrasi3Dal
 {
     private const string DefaultKasirCoaId = "1499901";
     private readonly DatabaseOptions _opt;
+    private readonly ISqlConnectionScope _connectionScope;
 
-    public TaRegistrasi3Dal(IOptions<DatabaseOptions> opt)
+    public TaRegistrasi3Dal(IOptions<DatabaseOptions> opt, ISqlConnectionScope? connectionScope = null)
     {
         _opt = opt.Value;
+        _connectionScope = connectionScope ?? new SqlConnectionScope(opt);
     }
+
+    private SqlConnection GetConnection() => _connectionScope.GetConnection();
 
     public void Delete(IRegKey key)
     {
@@ -36,7 +41,7 @@ public class TaRegistrasi3Dal : ITaRegistrasi3Dal
         var dp = new DynamicParameters();
         dp.AddParam("@RegId", key.RegId, SqlDbType.VarChar);
 
-        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
+        var conn = GetConnection();
         conn.Execute(sql, dp);
     }
 
@@ -60,7 +65,7 @@ public class TaRegistrasi3Dal : ITaRegistrasi3Dal
         var dp = new DynamicParameters();
         dp.AddParam("@RegId", key.RegId, SqlDbType.VarChar);
 
-        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
+        var conn = GetConnection();
         return conn.Read<TaRegistrasi3Dto>(sql, dp);
     }
 
@@ -77,19 +82,18 @@ public class TaRegistrasi3Dal : ITaRegistrasi3Dal
         if (list.Count == 0)
             return;
 
-        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
-        conn.Open();
+        var conn = GetConnection();
         conn.Execute(sql, list.Select(item => new
         {
             fs_kd_reg = item.fs_kd_reg,
             fs_kd_bayar = item.fs_kd_bayar,
             fn_jasa = item.fn_jasa,
             fn_obat = item.fn_obat,
-            fs_kd_rek = NormalizeKasirCoa(item.fs_kd_bayar, item.fs_kd_rek)
+            fs_kd_rek = NormalizeCoa(item.fs_kd_bayar, item.fs_kd_rek, item.fb_subsidi)
         }));
     }
 
-    private static string NormalizeKasirCoa(string paymentId, string coaId)
+    private static string NormalizeCoa(string paymentId, string coaId, bool isTipeJaminan)
     {
         if (string.Equals(paymentId, "BYKAS", StringComparison.OrdinalIgnoreCase))
         {
@@ -98,6 +102,34 @@ public class TaRegistrasi3Dal : ITaRegistrasi3Dal
                 coaId.Trim() == "-")
             {
                 return DefaultKasirCoaId;
+            }
+        }
+        else if (string.Equals(paymentId, "BYPRI", StringComparison.OrdinalIgnoreCase))
+        {
+            if (string.IsNullOrWhiteSpace(coaId) ||
+                string.Equals(coaId.Trim(), "BYPRI", StringComparison.OrdinalIgnoreCase) ||
+                coaId.Trim() == "-")
+            {
+                return "1321000";
+            }
+        }
+        else if (string.Equals(paymentId, "BYDPU", StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(paymentId, "BYDPK", StringComparison.OrdinalIgnoreCase))
+        {
+            if (string.IsNullOrWhiteSpace(coaId) ||
+                string.Equals(coaId.Trim(), paymentId, StringComparison.OrdinalIgnoreCase) ||
+                coaId.Trim() == "-")
+            {
+                return "4210000";
+            }
+        }
+        else if (isTipeJaminan || (paymentId is not ("BYKAS" or "BYPRI" or "BYDPU" or "BYDPK" or "BYVCH")))
+        {
+            if (string.IsNullOrWhiteSpace(coaId) ||
+                string.Equals(coaId.Trim(), paymentId, StringComparison.OrdinalIgnoreCase) ||
+                coaId.Trim() == "-")
+            {
+                return "1323000";
             }
         }
 

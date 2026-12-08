@@ -105,6 +105,16 @@ public class DeliveryDirectConfirmHandler : IRequestHandler<DeliveryDirectConfir
         if (items.Count == 0)
             throw new ArgumentException("Daftar item penerimaan barang tidak boleh kosong.", nameof(request.Items));
 
+        foreach (var item in items.Where(x => x.QtyDiterima > 0))
+        {
+            var trimmedBatch = (item.NoBatch ?? string.Empty).Trim();
+            if (trimmedBatch.Length > 15)
+            {
+                throw new InvalidOperationException(
+                    $"Nomor batch '{trimmedBatch}' untuk barang '{item.BrgId}' melebihi batas maksimal 15 karakter ({trimmedBatch.Length} karakter).");
+            }
+        }
+
         // 2. Validate Surat Jalan Uniqueness (TD-06)
         var isUnique = _deliveryValidationDal.IsSuratJalanUnique(request.SupplierId, request.SuratJalanNo);
         if (!isUnique)
@@ -208,9 +218,7 @@ public class DeliveryDirectConfirmHandler : IRequestHandler<DeliveryDirectConfir
                 item.QtyDitolak,
                 item.AlasanTolak,
                 item.IsBonus,
-                item.HasJaminanRetur,
                 item.NoSuratJaminan,
-                poId,
                 item.PoNoUrut);
 
             var brg = new BrgReff(item.BrgId, string.IsNullOrWhiteSpace(item.BrgName) ? item.BrgId : item.BrgName);
@@ -235,6 +243,7 @@ public class DeliveryDirectConfirmHandler : IRequestHandler<DeliveryDirectConfir
         using var trans = TransHelper.NewScope();
 
         // 5a. Post Goods Receipt Consequence (UC-STL-001) for each item with QtyDiterima > 0
+        var sentStockKeys = new HashSet<(string BrgId, DateTime TglEd, string NoBatch, decimal Hpp)>();
         foreach (var item in model.ListItem)
         {
             if (item.Inspection.QtyDiterima > 0)
@@ -244,7 +253,7 @@ public class DeliveryDirectConfirmHandler : IRequestHandler<DeliveryDirectConfir
                     ? 0m
                     : (item.Harga - item.Diskon) / konversi;
                 var qtyPersediaan = item.Inspection.QtyDiterima * konversi;
-                var itemPoId = !string.IsNullOrWhiteSpace(item.Inspection.PoId) ? item.Inspection.PoId : poId;
+                var itemPoId = poId;
 
                 var matchedQuota = (item.Inspection.PoNoUrut > 0
                     ? poQuotas.FirstOrDefault(q => q.NoUrut == item.Inspection.PoNoUrut)
@@ -253,6 +262,9 @@ public class DeliveryDirectConfirmHandler : IRequestHandler<DeliveryDirectConfir
                 var satuanPersediaan = konversi > 1
                     ? (!string.IsNullOrWhiteSpace(matchedQuota?.SatuanKecilId) ? matchedQuota.SatuanKecilId : item.Satuan.SatuanId)
                     : item.Satuan.SatuanId;
+
+                var normalizedBatch = (item.NoBatch ?? string.Empty).Trim().ToUpperInvariant();
+                var allowAdditiveLine = !sentStockKeys.Add((item.Brg.BrgId, item.TglEd, normalizedBatch, hpp));
 
                 var stockCmd = new PostGoodsReceiptConsequenceCommand(
                     BrgId: item.Brg.BrgId,
@@ -266,7 +278,8 @@ public class DeliveryDirectConfirmHandler : IRequestHandler<DeliveryDirectConfir
                     TglEd: item.TglEd,
                     PoReffId: string.IsNullOrWhiteSpace(itemPoId) ? null : itemPoId,
                     NoBatch: item.NoBatch,
-                    SatuanId: satuanPersediaan);
+                    SatuanId: satuanPersediaan,
+                    AllowAdditiveLine: allowAdditiveLine);
 
                 var stockResult = await _mediator.Send(stockCmd, cancellationToken);
                 if (stockResult == null || stockResult.Outcome == PostGoodsReceiptOutcomeEnum.AbortedInconsistent)
@@ -287,7 +300,7 @@ public class DeliveryDirectConfirmHandler : IRequestHandler<DeliveryDirectConfir
             var lineGroups = nonBonusItems
                 .GroupBy(x =>
                 {
-                    var targetPoId = !string.IsNullOrWhiteSpace(x.Inspection.PoId) ? x.Inspection.PoId : poId;
+                    var targetPoId = poId;
                     var noUrut = x.Inspection.PoNoUrut;
                     if (noUrut <= 0)
                     {

@@ -101,7 +101,8 @@ public static class PresentationService
                     if (!string.IsNullOrEmpty(accessToken) &&
                         (path.StartsWithSegments(AdmissionQueueRefreshContracts.HubPath) ||
                          path.StartsWithSegments(WardCockpitContracts.HubPath) ||
-                         path.StartsWithSegments(PharmacyQueueContracts.HubPath)))
+                         path.StartsWithSegments(PharmacyQueueContracts.HubPath) ||
+                         path.StartsWithSegments(RequestStokContracts.HubPath)))
                     {
                         context.Token = accessToken;
                     }

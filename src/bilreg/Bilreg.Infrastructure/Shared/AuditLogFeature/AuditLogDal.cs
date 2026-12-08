@@ -1,5 +1,6 @@
 using System.Data;
 using System.Data.SqlClient;
+using Bilreg.Application.Shared;
 using Bilreg.Infrastructure.Shared.Helpers;
 using Dapper;
 using Microsoft.Extensions.Options;
@@ -14,11 +15,15 @@ public interface IAuditLogDal : IInsert<AuditLogDto>
 public class AuditLogDal : IAuditLogDal
 {
     private readonly DatabaseOptions _opt;
+    private readonly ISqlConnectionScope _connectionScope;
 
-    public AuditLogDal(IOptions<DatabaseOptions> opt)
+    public AuditLogDal(IOptions<DatabaseOptions> opt, ISqlConnectionScope? connectionScope = null)
     {
         _opt = opt.Value;
+        _connectionScope = connectionScope ?? new SqlConnectionScope(opt);
     }
+
+    private SqlConnection GetConnection() => _connectionScope.GetConnection();
 
     public void Insert(AuditLogDto dto)
     {
@@ -44,7 +49,7 @@ public class AuditLogDal : IAuditLogDal
         dp.AddParam("@ClientIpAddress", dto.ClientIpAddress, SqlDbType.VarChar);
         dp.AddParam("@UserAgent", dto.UserAgent, SqlDbType.NVarChar);
 
-        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
+        var conn = GetConnection();
         conn.Execute(sql, dp);
     }
 }

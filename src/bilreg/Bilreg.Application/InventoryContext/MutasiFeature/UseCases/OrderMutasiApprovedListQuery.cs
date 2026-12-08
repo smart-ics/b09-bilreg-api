@@ -7,7 +7,10 @@ using Nuna.Lib.ValidationHelper;
 
 namespace Bilreg.Application.InventoryContext.MutasiFeature.UseCases;
 
-public record OrderMutasiApprovedListQuery(string TglYmd1, string TglYmd2)
+public record OrderMutasiApprovedListQuery(
+    string TglYmd1,
+    string TglYmd2,
+    string? LayananTujuanId = null)
     : IRequest<IEnumerable<OrderMutasiApprovedListResponse>>;
 
 public record OrderMutasiApprovedListResponse(
@@ -60,7 +63,9 @@ public class OrderMutasiApprovedListHandler
         var tgl1 = request.TglYmd1.ToDate("yyyy-MM-dd");
         var tgl2 = request.TglYmd2.ToDate("yyyy-MM-dd");
         var periode = new Periode(tgl1, tgl2);
-        var listOrder = _orderMutasiRepo.ListApprovedState(periode)?.ToList() ?? [];
+        var listOrder = string.IsNullOrWhiteSpace(request.LayananTujuanId)
+            ? _orderMutasiRepo.ListApprovedState(periode)?.ToList() ?? []
+            : _orderMutasiRepo.ListApprovedState(periode, request.LayananTujuanId.Trim())?.ToList() ?? [];
 
         return listOrder;
     }

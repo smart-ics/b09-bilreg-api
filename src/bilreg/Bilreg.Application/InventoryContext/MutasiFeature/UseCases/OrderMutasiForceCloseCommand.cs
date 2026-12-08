@@ -1,21 +1,27 @@
 using Ardalis.GuardClauses;
 using Bilreg.Domain.InventoryContext.MutasiFeature;
 using MediatR;
+using Nuna.Lib.ValidationHelper;
 
 namespace Bilreg.Application.InventoryContext.MutasiFeature.UseCases;
 
 public record OrderMutasiForceCloseCommand(
     string OrderMutasiId,
     string Reason,
-    string UserId) : IRequest, IOrderMutasiKey;
+    string UserId,
+    string? ActingLayananId = null) : IRequest, IOrderMutasiKey;
 
 public class OrderMutasiForceCloseHandler : IRequestHandler<OrderMutasiForceCloseCommand>
 {
     private readonly IOrderMutasiRepo _orderMutasiRepo;
+    private readonly ITglJamProvider? _tglJamProvider;
 
-    public OrderMutasiForceCloseHandler(IOrderMutasiRepo orderMutasiRepo)
+    public OrderMutasiForceCloseHandler(
+        IOrderMutasiRepo orderMutasiRepo,
+        ITglJamProvider? tglJamProvider = null)
     {
         _orderMutasiRepo = orderMutasiRepo;
+        _tglJamProvider = tglJamProvider;
     }
 
     public Task Handle(OrderMutasiForceCloseCommand request, CancellationToken cancellationToken)
@@ -27,7 +33,18 @@ public class OrderMutasiForceCloseHandler : IRequestHandler<OrderMutasiForceClos
 
         // BUILD
         var order = GetOrderMutasi(request);
-        order.ForceClose(request.Reason, request.UserId);
+        if (!string.IsNullOrWhiteSpace(request.ActingLayananId))
+        {
+            var actingId = request.ActingLayananId.Trim();
+            if (!string.Equals(order.LayananTujuan.LayananId, actingId, StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(order.LayananOrder.LayananId, actingId, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException(
+                    $"Unit layanan '{actingId}' tidak berwenang menutup paksa OrderMutasi '{order.OrderMutasiId}'.");
+            }
+        }
+        var now = _tglJamProvider?.Now ?? DateTime.Now;
+        order.ForceClose(request.Reason, request.UserId, now);
 
         // PERSIST
         _orderMutasiRepo.SaveChanges(order);

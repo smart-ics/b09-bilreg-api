@@ -73,6 +73,14 @@ public class IgdVisitController : Controller
         return Ok(new JSendOk(result));
     }
 
+    [HttpPost("{id}/triage/{noTriage:int}/void")]
+    public async Task<IActionResult> VoidTriage(string id, int noTriage, [FromBody] IgdVoidTriageBody body)
+    {
+        var cmd = new IgdVisitVoidTriageCmd(id, noTriage, body.UserId, body.VoidReason);
+        var result = await _mediator.Send(cmd);
+        return Ok(new JSendOk(result));
+    }
+
     [HttpPost("{id}/assignBed")]
     public async Task<IActionResult> AssignBed(string id, [FromBody] IgdAssignBedBody body)
     {
@@ -129,6 +137,14 @@ public class IgdVisitController : Controller
         return Ok(new JSendOk(result));
     }
 
+    [HttpPost("{id}/retry-billing")]
+    public async Task<IActionResult> RetryBilling(string id)
+    {
+        var cmd = new IgdVisitRetryBillingPostingCmd(id);
+        var result = await _mediator.Send(cmd);
+        return Ok(new JSendOk(result));
+    }
+
     [HttpPost("{id}/void")]
     public async Task<IActionResult> Void(string id, [FromBody] IgdVoidBody body)
     {
@@ -167,6 +183,13 @@ public class IgdVisitController : Controller
         var result = await _mediator.Send(new IgdVisitListAktifQuery());
         return Ok(new JSendOk(result));
     }
+
+    [HttpGet("default-tariff-context")]
+    public async Task<IActionResult> GetDefaultTariffContext()
+    {
+        var result = await _mediator.Send(new IgdDefaultTariffContextQuery());
+        return Ok(new JSendOk(result));
+    }
 }
 
 public record IgdVisitAssignDokterBody(string DokterId, string UserId);
@@ -189,3 +212,4 @@ public record IgdAssignRegisterBody(string RegId, string UserId);
 public record IgdReplaceRegisterBody(string NewRegId, string UserId);
 public record IgdDischargeBody(string UserId);
 public record IgdVoidBody(string UserId, string VoidReason);
+public record IgdVoidTriageBody(string UserId, string VoidReason);

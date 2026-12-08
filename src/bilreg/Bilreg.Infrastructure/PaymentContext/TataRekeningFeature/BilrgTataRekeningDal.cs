@@ -1,5 +1,7 @@
 using System.Data;
 using System.Data.SqlClient;
+using Bilreg.Application.PaymentContext.TataRekeningFeature;
+using Bilreg.Application.Shared;
 using Bilreg.Domain.AdmisiContext.RegFeature;
 using Bilreg.Infrastructure.Shared.Helpers;
 using Dapper;
@@ -15,16 +17,23 @@ public interface IBilrgTataRekeningDal :
     IGetData<BilrgTataRekeningDto, IRegKey>
 {
     int UpdateConditional(BilrgTataRekeningDto dto, int expectedVersion);
+    IEnumerable<TataRekeningQueueDto> ListDataQueue(int? jenisReg = null);
 }
 
-public class BilrgTataRekeningDal : IBilrgTataRekeningDal
+public class BilrgTataRekeningDal :
+    IBilrgTataRekeningDal,
+    Bilreg.Application.PaymentContext.TataRekeningFeature.IBilrgTataRekeningDal
 {
     private readonly DatabaseOptions _opt;
+    private readonly ISqlConnectionScope _connectionScope;
 
-    public BilrgTataRekeningDal(IOptions<DatabaseOptions> opt)
+    public BilrgTataRekeningDal(IOptions<DatabaseOptions> opt, ISqlConnectionScope? connectionScope = null)
     {
         _opt = opt.Value;
+        _connectionScope = connectionScope ?? new SqlConnectionScope(opt);
     }
+
+    private SqlConnection GetConnection() => _connectionScope.GetConnection();
 
     public void Insert(BilrgTataRekeningDto model)
     {
@@ -38,7 +47,7 @@ public class BilrgTataRekeningDal : IBilrgTataRekeningDal
                 @FinVerifStatus, @FinVerifPetugas, @FinVerifDate,
                 @IsAllocated, @SettlementInitiated, @Version)
             """;
-        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
+        var conn = GetConnection();
         conn.Execute(sql, BuildParams(model));
     }
 
@@ -60,7 +69,7 @@ public class BilrgTataRekeningDal : IBilrgTataRekeningDal
             WHERE
                 RegId = @RegId
             """;
-        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
+        var conn = GetConnection();
         conn.Execute(sql, BuildParams(model));
     }
 
@@ -84,7 +93,7 @@ public class BilrgTataRekeningDal : IBilrgTataRekeningDal
         var dp = BuildParams(dto);
         dp.AddParam("@ExpectedVersion", expectedVersion, SqlDbType.Int);
 
-        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
+        var conn = GetConnection();
         return conn.Execute(sql, dp);
     }
 
@@ -99,7 +108,7 @@ public class BilrgTataRekeningDal : IBilrgTataRekeningDal
         var dp = new DynamicParameters();
         dp.AddParam("@RegId", key.RegId, SqlDbType.VarChar);
 
-        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
+        var conn = GetConnection();
         conn.Execute(sql, dp);
     }
 
@@ -125,8 +134,43 @@ public class BilrgTataRekeningDal : IBilrgTataRekeningDal
         var dp = new DynamicParameters();
         dp.AddParam("@RegId", key.RegId, SqlDbType.VarChar);
 
-        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
+        var conn = GetConnection();
         return conn.ReadSingle<BilrgTataRekeningDto>(sql, dp);
+    }
+
+    public IEnumerable<TataRekeningQueueDto> ListDataQueue(int? jenisReg = null)
+    {
+        const string sql = """
+            SELECT
+                tr.RegId,
+                ra.RegDate,
+                ra.PasienId,
+                ra.JenisReg,
+                ra.LayananId,
+                ra.DokterId,
+                ra.TipeJaminanId,
+                ISNULL(mr.fs_nm_pasien, '') AS PasienName,
+                ISNULL(mr.fd_tgl_lahir, '3000-01-01') AS TglLahir,
+                ISNULL(mr.fs_jns_kelamin, '-') AS Gender,
+                ISNULL(lyn.fs_nm_layanan, '') AS LayananName,
+                ISNULL(peg.fs_nm_peg, '') AS DokterName,
+                ISNULL(jam.fs_nm_tipe_jaminan, '') AS TipeJaminanName,
+                tr.Status AS StatusTataRekening
+            FROM BILRG_TataRekening tr
+            INNER JOIN BILRG_RegAktif ra ON tr.RegId = ra.RegId
+            LEFT JOIN tc_mr mr ON ra.PasienId = mr.fs_mr
+            LEFT JOIN ta_layanan lyn ON ra.LayananId = lyn.fs_kd_layanan
+            LEFT JOIN td_peg peg ON ra.DokterId = peg.fs_kd_peg
+            LEFT JOIN ta_tipe_jaminan jam ON ra.TipeJaminanId = jam.fs_kd_tipe_jaminan
+            WHERE (@JenisReg IS NULL OR ra.JenisReg = @JenisReg)
+            ORDER BY ra.RegDate DESC, tr.RegId DESC
+            """;
+
+        var dp = new DynamicParameters();
+        dp.Add("@JenisReg", jenisReg?.ToString(), DbType.String);
+
+        var conn = GetConnection();
+        return conn.Read<TataRekeningQueueDto>(sql, dp);
     }
 
     private static DynamicParameters BuildParams(BilrgTataRekeningDto model)

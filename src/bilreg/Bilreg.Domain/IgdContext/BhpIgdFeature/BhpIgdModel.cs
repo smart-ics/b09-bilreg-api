@@ -18,7 +18,12 @@ public class BhpIgdModel : IBhpIgdKey
         string bhpItemName,
         int qty,
         decimal price,
-        AuditInfoType audit)
+        AuditInfoType audit,
+        string trsBillId = "",
+        bool isPosted = false,
+        DateTime? postedDate = null,
+        string layananId = "",
+        string pakaiBrgId = "")
     {
         BhpIgdId = bhpIgdId;
         IgdVisitId = igdVisitId;
@@ -28,6 +33,11 @@ public class BhpIgdModel : IBhpIgdKey
         Qty = qty;
         Price = price;
         Audit = audit;
+        TrsBillId = trsBillId ?? string.Empty;
+        IsPosted = isPosted;
+        PostedDate = postedDate;
+        LayananId = layananId ?? string.Empty;
+        PakaiBrgId = pakaiBrgId ?? string.Empty;
     }
 
     public static BhpIgdModel Default => new(
@@ -53,7 +63,9 @@ public class BhpIgdModel : IBhpIgdKey
     public static BhpIgdModel Create(
         IgdVisitModel visit,
         string bhpItemId, string bhpItemName, int qty, decimal price,
-        AuditInfoType audit)
+        AuditInfoType audit,
+        string layananId = "",
+        string pakaiBrgId = "")
     {
         Guard.Against.Null(visit);
         Guard.Against.NullOrWhiteSpace(bhpItemId, nameof(bhpItemId));
@@ -64,31 +76,58 @@ public class BhpIgdModel : IBhpIgdKey
         if (visit.IsTerminal)
             throw new InvalidOperationException(
                 $"Visit {visit.IgdVisitId} sudah terminal; BHP tidak dapat ditambahkan.");
-        if (!visit.HasReg)
-            throw new InvalidOperationException(
-                $"Visit {visit.IgdVisitId} belum memiliki RegId; BHP tidak dapat ditambahkan (rule 7.3).");
+
+        var regId = visit.HasReg ? visit.Reg.RegId : "-";
 
         return new BhpIgdModel(
             bhpIgdId: NunaId.New(ID_PREFIX),
             igdVisitId: visit.IgdVisitId,
-            regId: visit.Reg.RegId,
+            regId: regId,
             bhpItemId: bhpItemId,
             bhpItemName: string.IsNullOrWhiteSpace(bhpItemName) ? "-" : bhpItemName,
             qty: qty,
             price: price,
-            audit: audit);
+            audit: audit,
+            layananId: layananId,
+            pakaiBrgId: pakaiBrgId);
     }
     #endregion
 
     #region PROPERTIES
     public string BhpIgdId { get; init; }
     public string IgdVisitId { get; init; }
-    public string RegId { get; init; }
+    public string RegId { get; private set; }
     public string BhpItemId { get; init; }
     public string BhpItemName { get; init; }
     public int Qty { get; init; }
     public decimal Price { get; init; }
     public AuditInfoType Audit { get; init; }
+    public string TrsBillId { get; private set; }
+    public bool IsPosted { get; private set; }
+    public DateTime? PostedDate { get; private set; }
+    public string LayananId { get; init; }
+    public string PakaiBrgId { get; private set; }
     public decimal Subtotal => Qty * Price;
+    #endregion
+
+    #region BEHAVIOUR
+    public void AssignRegister(string regId)
+    {
+        Guard.Against.NullOrWhiteSpace(regId, nameof(regId));
+        RegId = regId;
+    }
+
+    public void SetPakaiBrg(string pakaiBrgId)
+    {
+        PakaiBrgId = pakaiBrgId ?? string.Empty;
+    }
+
+    public void MarkAsPosted(string trsBillId, DateTime postedAt)
+    {
+        Guard.Against.NullOrWhiteSpace(trsBillId, nameof(trsBillId));
+        TrsBillId = trsBillId;
+        IsPosted = true;
+        PostedDate = postedAt;
+    }
     #endregion
 }

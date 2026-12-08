@@ -55,6 +55,7 @@ app.MapControllers();
 app.MapHub<AdmissionQueueRefreshHub>(AdmissionQueueRefreshContracts.HubPath).RequireCors("corsapp");
 app.MapHub<WardCockpitHub>(WardCockpitContracts.HubPath).RequireCors("corsapp");
 app.MapHub<PharmacyQueueHub>(PharmacyQueueContracts.HubPath).RequireCors("corsapp");
+app.MapHub<RequestStokHub>(RequestStokContracts.HubPath).RequireCors("corsapp");
 
 app.UseSwagger(c => c.RouteTemplate = "openapi/{documentName}.json");
 

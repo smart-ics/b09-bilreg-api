@@ -33,7 +33,7 @@ public record AntrianMapModel : IAntrianMapKey, IAntrianMapCompositeKey
         _listMap = listMap?.ToList() ?? [];
     }
     public static AntrianMapModel CreateFromJadwal(JadwalPraktekType jadwal,
-        DateOnly tgl)
+        DateOnly tgl, bool seedMap = true)
     {
         var newKey = NunaId.New("ANM");
         var result = new AntrianMapModel(
@@ -48,11 +48,12 @@ public record AntrianMapModel : IAntrianMapKey, IAntrianMapCompositeKey
             maxPasien   : jadwal.MaxPasien,
             listMap: []
         );
-        result.SeedingMap();
+        if (seedMap)
+            result.SeedingMap();
         return result;
     }
 
-    public static AntrianMapModel CreateFromEffective(JadwalPraktekEffective effective, DateOnly tgl)
+    public static AntrianMapModel CreateFromEffective(JadwalPraktekEffective effective, DateOnly tgl, bool seedMap = true)
     {
         var newKey = NunaId.New("ANM");
         var result = new AntrianMapModel(
@@ -67,7 +68,8 @@ public record AntrianMapModel : IAntrianMapKey, IAntrianMapCompositeKey
             maxPasien: effective.MaxPasien,
             listMap: [],
             jadwalHarianId: effective.JadwalPraktekHarianId);
-        result.SeedingMap();
+        if (seedMap)
+            result.SeedingMap();
         return result;
     }
 
@@ -171,19 +173,31 @@ public record AntrianMapModel : IAntrianMapKey, IAntrianMapCompositeKey
         _listMap.Clear();
         _listMap.AddRange(listDetil);
     }
-    public AntrianMapDetilModel AddAuto(RegModel reg)
+    public AntrianMapDetilModel AddAuto(RegModel reg, IReadOnlySet<int>? occupiedNumbers = null)
     {
-        var newDetil = AntrianMapDetilModel.AutoSlot(LastNoUrut + 1)
+        var nextNoUrut = GetNextAutoNoUrut(occupiedNumbers);
+        var newDetil = AntrianMapDetilModel.AutoSlot(nextNoUrut)
             .SetPasien(reg.Pasien.PasienName, reg.Pasien.PasienId, reg.RegId);
         _listMap.Add(newDetil);
         return newDetil;
     }
-    public AntrianMapDetilModel AddAuto(BookingModel booking)
+    public AntrianMapDetilModel AddAuto(BookingModel booking, IReadOnlySet<int>? occupiedNumbers = null)
     {
-        var newDetil = AntrianMapDetilModel.AutoSlot(LastNoUrut + 1)
+        var nextNoUrut = GetNextAutoNoUrut(occupiedNumbers);
+        var newDetil = AntrianMapDetilModel.AutoSlot(nextNoUrut)
             .SetPasien(booking.Person.PersonName, booking.PasienId, booking.BookingId);
         _listMap.Add(newDetil);
         return newDetil;
+    }
+    private int GetNextAutoNoUrut(IReadOnlySet<int>? occupiedNumbers)
+    {
+        var nextNoUrut = _listMap.Count == 0 ? 1 : LastNoUrut + 1;
+        while ((occupiedNumbers is not null && occupiedNumbers.Contains(nextNoUrut))
+               || _listMap.Any(x => x.NoUrut == nextNoUrut))
+        {
+            nextNoUrut++;
+        }
+        return nextNoUrut;
     }
     private void SeedingMapAuto()
     {
