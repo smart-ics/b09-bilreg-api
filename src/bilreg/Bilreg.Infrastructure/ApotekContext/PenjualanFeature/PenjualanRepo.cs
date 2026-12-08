@@ -114,6 +114,11 @@ public class PenjualanRepo : IPenjualanRepo
         return HydrateModels(headers);
     }
 
+    public IReadOnlySet<string> ListBilledResepIds(IEnumerable<string> resepIds)
+    {
+        return _penjualanDal.ListBilledResepIds(resepIds);
+    }
+
     private IReadOnlyList<PenjualanModel> HydrateModels(List<PenjualanDto> headers)
     {
         if (headers.Count == 0) return [];

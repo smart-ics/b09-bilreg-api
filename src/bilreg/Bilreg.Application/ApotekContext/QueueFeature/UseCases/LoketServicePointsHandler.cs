@@ -111,7 +111,7 @@ public class UpdateLoketServicePointsCmdHandler
             "UpdateLoketServicePoints",
             auditContext));
 
-        await _publisher.PublishWorklistRefresh(loket.DepoFarmasiId, cancellationToken);
+        await _publisher.PublishWorklistRefresh(loket.LayananId, cancellationToken);
 
         var updatedServicePoints = _loketServicePointRepo.ListServicePointsByLoket(request.LoketKey);
 
@@ -197,7 +197,7 @@ public class GetLoketStatusQryHandler
             LoketKey: loket.LoketKey,
             DisplayName: loket.DisplayName,
             LoketType: loket.LoketType,
-            DepoFarmasiId: loket.DepoFarmasiId,
+            LayananId: loket.LayananId,
             AntrianId: loket.AntrianId,
             NoUrut: loket.NoUrut,
             QueueLabel: queueLabel,

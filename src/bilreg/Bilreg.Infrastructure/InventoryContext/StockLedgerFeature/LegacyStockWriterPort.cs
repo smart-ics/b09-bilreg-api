@@ -1,11 +1,11 @@
 using System.Data;
 using System.Data.SqlClient;
 using Ardalis.GuardClauses;
+using Bilreg.Application.InventoryContext.StockLedgerFeature;
 using Bilreg.Application.InventoryContext.StockLedgerFeature.Ports;
 using Bilreg.Infrastructure.Shared.Helpers;
 using Dapper;
 using Microsoft.Extensions.Options;
-using Nuna.Lib.AutoNumberHelper;
 using Nuna.Lib.DataAccessHelper;
 
 namespace Bilreg.Infrastructure.InventoryContext.StockLedgerFeature;
@@ -35,9 +35,9 @@ public class LegacyStockWriterPort : ILegacyStockWriterPort
 
         var bukuId = ResolveLegacyId(request.LegacyBukuId, "BK");
         var stokId = ResolveLegacyId(request.LegacyStokId, "ST");
-        var po = request.PoReffId ?? string.Empty;
-        var noBatch = request.NoBatch ?? string.Empty;
-        var satuan = string.IsNullOrWhiteSpace(request.SatuanId) ? string.Empty : request.SatuanId;
+        var po = ValidateOptionalLegacyWidth(request.PoReffId, 10, nameof(request.PoReffId));
+        var noBatch = ValidateOptionalLegacyWidth(request.NoBatch, 15, nameof(request.NoBatch));
+        var satuan = ValidateOptionalLegacyWidth(request.SatuanId, 3, nameof(request.SatuanId));
         var tglEd = LegacyStockDateHelper.ToLegacyEdString(request.TglEd);
         var tglMutasi = LegacyStockDateHelper.FormatDate(request.TglMutasi);
         var jamMutasi = LegacyStockDateHelper.FormatTime(request.TglMutasi);
@@ -390,11 +390,24 @@ public class LegacyStockWriterPort : ILegacyStockWriterPort
         return trimmed;
     }
 
+    private static string ValidateOptionalLegacyWidth(string? value, int maxLength, string paramName)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return string.Empty;
+
+        var trimmed = value.Trim();
+        if (trimmed.Length > maxLength)
+            throw new ArgumentException(
+                $"Legacy field '{paramName}' must not exceed {maxLength} characters (got {trimmed.Length}: '{trimmed}').",
+                paramName);
+        return trimmed;
+    }
+
     private static string ResolveLegacyId(string? preassigned, string prefix)
     {
         if (!string.IsNullOrWhiteSpace(preassigned))
             return preassigned.Trim();
 
-        return NunaId.NewLegacyCompact(prefix);
+        return LegacyStockIdGenerator.NextId(prefix);
     }
 }

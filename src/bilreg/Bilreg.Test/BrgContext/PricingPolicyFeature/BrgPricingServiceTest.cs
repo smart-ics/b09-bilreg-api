@@ -1,6 +1,9 @@
 using Bilreg.Application.BrgContext.PricingPolicyFeature;
 using Bilreg.Domain.BrgContext.PricingPolicyFeature;
+using Bilreg.Infrastructure.BrgContext.PricingPolicyFeature;
+using Bilreg.Infrastructure.Shared.Helpers;
 using FluentAssertions;
+using Microsoft.Extensions.Options;
 using Moq;
 using Xunit;
 
@@ -49,7 +52,7 @@ public class BrgPricingServiceTest
         const string tipeJaminanId = "00000";
         var tipeConfig = CreateDefaultRjConfig();
 
-        _dalMock.Setup(x => x.ResolveTipeBrg(tipeJaminanId))
+        _dalMock.Setup(x => x.ResolveTipeBrg(tipeJaminanId, It.IsAny<bool>()))
             .Returns(tipeConfig);
 
         var batchData = new Dictionary<string, BrgBatchPricingData>
@@ -88,7 +91,7 @@ public class BrgPricingServiceTest
         const string tipeJaminanId = "00000";
         var tipeConfig = CreateDefaultRjConfig();
 
-        _dalMock.Setup(x => x.ResolveTipeBrg(tipeJaminanId))
+        _dalMock.Setup(x => x.ResolveTipeBrg(tipeJaminanId, It.IsAny<bool>()))
             .Returns(tipeConfig);
 
         var batchData = new Dictionary<string, BrgBatchPricingData>
@@ -124,7 +127,7 @@ public class BrgPricingServiceTest
         const string tipeJaminanId = "00000";
         var tipeConfig = CreateDefaultRjConfig();
 
-        _dalMock.Setup(x => x.ResolveTipeBrg(tipeJaminanId))
+        _dalMock.Setup(x => x.ResolveTipeBrg(tipeJaminanId, It.IsAny<bool>()))
             .Returns(tipeConfig);
 
         var batchData = new Dictionary<string, BrgBatchPricingData>
@@ -160,7 +163,7 @@ public class BrgPricingServiceTest
         const string tipeJaminanId = "00000";
         var tipeConfig = CreateDefaultRjConfig();
 
-        _dalMock.Setup(x => x.ResolveTipeBrg(tipeJaminanId))
+        _dalMock.Setup(x => x.ResolveTipeBrg(tipeJaminanId, It.IsAny<bool>()))
             .Returns(tipeConfig);
 
         var batchData = new Dictionary<string, BrgBatchPricingData>
@@ -196,7 +199,7 @@ public class BrgPricingServiceTest
         const string tipeJaminanId = "00000";
         var tipeConfig = CreateDefaultRjConfig();
 
-        _dalMock.Setup(x => x.ResolveTipeBrg(tipeJaminanId))
+        _dalMock.Setup(x => x.ResolveTipeBrg(tipeJaminanId, It.IsAny<bool>()))
             .Returns(tipeConfig);
 
         var batchData = new Dictionary<string, BrgBatchPricingData>
@@ -243,7 +246,7 @@ public class BrgPricingServiceTest
         const string brgId = "BRG06";
         var rjConfig = CreateDefaultRjConfig();
 
-        _dalMock.Setup(x => x.ResolveTipeBrg(string.Empty))
+        _dalMock.Setup(x => x.ResolveTipeBrg(string.Empty, It.IsAny<bool>()))
             .Returns(rjConfig);
 
         var batchData = new Dictionary<string, BrgBatchPricingData>
@@ -284,7 +287,7 @@ public class BrgPricingServiceTest
         const string tipeJaminanId = "00000";
         var tipeConfig = CreateDefaultRjConfig();
 
-        _dalMock.Setup(x => x.ResolveTipeBrg(tipeJaminanId))
+        _dalMock.Setup(x => x.ResolveTipeBrg(tipeJaminanId, It.IsAny<bool>()))
             .Returns(tipeConfig);
 
         var batchData = new Dictionary<string, BrgBatchPricingData>
@@ -307,5 +310,62 @@ public class BrgPricingServiceTest
         result["BRG03"].Should().Be(2000m);  // 2000 * 1.0 (default profit 0%)
 
         _dalMock.Verify(x => x.GetBatchPricingData(It.IsAny<IEnumerable<string>>(), "RJ", ""), Times.Once);
+    }
+}
+
+[Collection("PricingBarangDatabaseTests")]
+public class BrgHargaJualDalIntegrationTest
+{
+    private readonly IOptions<DatabaseOptions> _dbOptions;
+    private readonly BrgHargaJualDal _sut;
+
+    public BrgHargaJualDalIntegrationTest()
+    {
+        _dbOptions = Options.Create(new DatabaseOptions
+        {
+            ServerName = "dev.smart-ics.com",
+            DbName = "HOSPITAL_PKL"
+        });
+        _sut = new BrgHargaJualDal(_dbOptions);
+    }
+
+    [Theory]
+    [InlineData("00000", false, "RJ")]
+    [InlineData("00000", true, "RI")]
+    [InlineData("JKN00", false, "J1")]
+    [InlineData("JKN00", true, "J2")]
+    public void ResolveTipeBrg_LegacyMapping_ReturnsExpectedPriceCode(string tipeJaminanId, bool isRanap, string expectedCode)
+    {
+        var result = _sut.ResolveTipeBrg(tipeJaminanId, isRanap);
+
+        result.TipeBrg.TipeBrgId.Should().Be(expectedCode);
+    }
+
+    [Fact(Skip = "DB unavailable - HOSPITAL_PKL connection failed. Run when DB is reachable.")]
+    public void ResolveTipeBrg_And_CalculatePrice_1PARA0_00000_20240606_Returns229_50()
+    {
+        // Arrange: real DB with historical HNA for 1.PARA.0
+        // 1.PARA.0 with 00000 (RJ), business date 2024-06-06
+        // Historical HNA: 170.00 effective 2023-08-30 through 2024-08-18
+        // Margin 35%: 170 * 1.35 = 229.50
+        var brgId = "1.PARA.0";
+        var tipeJaminanId = "00000";
+        var businessDate = new DateTime(2024, 6, 6);
+        var isRanap = false;
+
+        // Act: resolve price code first
+        var tipeConfig = _sut.ResolveTipeBrg(tipeJaminanId, isRanap);
+        tipeConfig.TipeBrg.TipeBrgId.Should().Be("RJ");
+
+        // Then get batch pricing data
+        var batchData = _sut.GetBatchPricingData([brgId], tipeConfig.TipeBrg.TipeBrgId, "FAR01");
+        batchData.Should().ContainKey(brgId);
+
+        var data = batchData[brgId];
+        data.HnaGen.Should().Be(170m); // Historical HNA snapshot
+
+        // Calculate: HNA 170 * (1 + 35/100) = 229.50
+        var expectedPrice = Math.Round(data.HnaGen * (1 + 35m / 100m), 2);
+        expectedPrice.Should().Be(229.50m);
     }
 }

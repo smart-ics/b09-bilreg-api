@@ -12,7 +12,9 @@ public record LayananListByInstalasiDkResponse(
     string InstalasiId,
     string InstalasiName,
     string PoliBpjsId,
-    string PoliBpjsName
+    string PoliBpjsName,
+    string DokterId = "",
+    string DokterName = ""
     );
 
 public class LayananListByInstalasiDkHandler : IRequestHandler<LayananListByInstalasiDkQuery, IEnumerable<LayananListByInstalasiDkResponse>>
@@ -35,7 +37,9 @@ public class LayananListByInstalasiDkHandler : IRequestHandler<LayananListByInst
                 x.Instalasi.InstalasiId,
                 x.Instalasi.InstalasiName,
                 x.PoliBpjs.PoliBpjsId,
-                x.PoliBpjs.PoliBpjsName
+                x.PoliBpjs.PoliBpjsName,
+                x.DokterId,
+                x.DokterName
             ));
         
         return Task.FromResult(result);     

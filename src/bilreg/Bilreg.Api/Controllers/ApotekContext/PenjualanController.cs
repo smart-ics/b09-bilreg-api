@@ -22,7 +22,9 @@ public record PenjualanCreateFromTelaahRequest(
     string? KelasId = null,
     DateTime? TransactionDate = null,
     bool? IsRanap = null,
-    IReadOnlyList<string>? NonFornasBrgIds = null);
+    IReadOnlyList<string>? NonFornasBrgIds = null,
+    string AntrianId = "",
+    int NoUrut = 0);
 
 /// <summary>
 /// HTTP Request body untuk endpoint penerbitan tagihan penjualan Jenis 2 (langsung registrasi).
@@ -41,7 +43,9 @@ public record PenjualanCreateDirectRequest(
     decimal BiayaLain = 0,
     decimal Pembulatan = 0,
     bool? IsRanap = null,
-    string? PenjualanId = null);
+    string? PenjualanId = null,
+    string AntrianId = "",
+    int NoUrut = 0);
 
 /// <summary>
 /// HTTP Request body untuk endpoint penerbitan tagihan penjualan Jenis 3 (bebas walk-in OTC).
@@ -58,7 +62,9 @@ public record PenjualanCreateWalkInRequest(
     decimal DiskonLain = 0,
     decimal BiayaLain = 0,
     decimal Pembulatan = 0,
-    string? PenjualanId = null);
+    string? PenjualanId = null,
+    string AntrianId = "",
+    int NoUrut = 0);
 
 /// <summary>
 /// HTTP Request body untuk endpoint pembatalan tagihan penjualan (Soft-Void).
@@ -113,7 +119,9 @@ public class PenjualanController : ControllerBase
             KelasId: request.KelasId,
             TransactionDate: request.TransactionDate ?? _tglJamProvider.Now,
             IsRanap: request.IsRanap,
-            NonFornasBrgIds: request.NonFornasBrgIds);
+            NonFornasBrgIds: request.NonFornasBrgIds,
+            AntrianId: request.AntrianId ?? string.Empty,
+            NoUrut: request.NoUrut);
 
         var result = await _mediator.Send(cmd);
         return Ok(new JSendOk(result));
@@ -150,7 +158,9 @@ public class PenjualanController : ControllerBase
             BiayaLain: request.BiayaLain,
             Pembulatan: request.Pembulatan,
             IsRanap: request.IsRanap,
-            PenjualanId: request.PenjualanId);
+            PenjualanId: request.PenjualanId,
+            AntrianId: request.AntrianId ?? string.Empty,
+            NoUrut: request.NoUrut);
 
         var result = await _mediator.Send(cmd);
         return Ok(new JSendOk(result));
@@ -183,7 +193,9 @@ public class PenjualanController : ControllerBase
             DiskonLain: request.DiskonLain,
             BiayaLain: request.BiayaLain,
             Pembulatan: request.Pembulatan,
-            PenjualanId: request.PenjualanId);
+            PenjualanId: request.PenjualanId,
+            AntrianId: request.AntrianId ?? string.Empty,
+            NoUrut: request.NoUrut);
 
         var result = await _mediator.Send(cmd);
         return Ok(new JSendOk(result));
@@ -255,7 +267,7 @@ public class PenjualanController : ControllerBase
     }
 
     /// <summary>
-    /// GET /api/v1/apotek/penjualan/search-resep: Pencarian universal e-resep aktif hari ini yang belum tertagih.
+    /// GET /api/v1/apotek/penjualan/search-resep: Pencarian universal e-resep aktif hari ini (termasuk status tertagih/belum tertagih).
     /// Multi-parameter: No RM, No Registrasi, Nama Pasien, No Resep.
     /// </summary>
     [HttpGet("search-resep")]
@@ -265,8 +277,29 @@ public class PenjualanController : ControllerBase
         [FromQuery] DateOnly? date)
     {
         var searchQuery = !string.IsNullOrWhiteSpace(q) ? q : query ?? string.Empty;
-        var targetDate = date ?? DateOnly.FromDateTime(_tglJamProvider.Now);
+        var targetDate = date;
+        if (string.IsNullOrWhiteSpace(searchQuery) && !targetDate.HasValue)
+        {
+            targetDate = DateOnly.FromDateTime(_tglJamProvider.Now);
+        }
         var result = await _mediator.Send(new PenjualanSearchResepQry(searchQuery, targetDate));
+        return Ok(new JSendOk(result));
+    }
+
+    /// <summary>
+    /// GET /api/v1/apotek/penjualan/search-obat: Pencarian obat/BMHP aktif untuk Mode 2 (Direct / Resep Kertas).
+    /// Parameter isRanap=true memakai konteks penetapan harga rawat inap, selain itu rawat jalan.
+    /// Harga yang tidak dapat ditentukan diserialisasi sebagai null, bukan nol.
+    /// </summary>
+    [HttpGet("search-obat")]
+    public async Task<IActionResult> SearchObat(
+        [FromQuery] string keyword = "",
+        [FromQuery] string layananId = "",
+        [FromQuery] string? tipeJaminanId = null,
+        [FromQuery] int limit = 20,
+        [FromQuery] bool isRanap = false)
+    {
+        var result = await _mediator.Send(new PenjualanSearchObatQry(keyword, layananId, tipeJaminanId, limit, isRanap));
         return Ok(new JSendOk(result));
     }
 }

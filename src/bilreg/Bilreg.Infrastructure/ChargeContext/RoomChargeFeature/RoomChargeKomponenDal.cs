@@ -1,5 +1,6 @@
 using System.Data;
 using System.Data.SqlClient;
+using Bilreg.Application.Shared;
 using Bilreg.Domain.ChargeContext.RoomChargeFeature;
 using Bilreg.Infrastructure.Shared.Helpers;
 using Dapper;
@@ -11,11 +12,15 @@ namespace Bilreg.Infrastructure.ChargeContext.RoomChargeFeature;
 public class RoomChargeKomponenDal : IRoomChargeKomponenDal
 {
     private readonly DatabaseOptions _opt;
+    private readonly ISqlConnectionScope _connectionScope;
 
-    public RoomChargeKomponenDal(IOptions<DatabaseOptions> opt)
+    public RoomChargeKomponenDal(IOptions<DatabaseOptions> opt, ISqlConnectionScope? connectionScope = null)
     {
         _opt = opt.Value;
+        _connectionScope = connectionScope ?? new SqlConnectionScope(opt);
     }
+
+    private SqlConnection GetConnection() => _connectionScope.GetConnection();
 
     private static string SafeTruncate(string? val, int maxLen)
     {
@@ -45,7 +50,7 @@ public class RoomChargeKomponenDal : IRoomChargeKomponenDal
                 @fs_kd_rek_pdpt, @fs_kd_rek_diskon)
             """;
 
-        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
+        var conn = GetConnection();
         conn.Execute(sql, rows.Select(MapParams));
     }
 
@@ -59,7 +64,7 @@ public class RoomChargeKomponenDal : IRoomChargeKomponenDal
         var dp = new DynamicParameters();
         dp.AddParam("@fs_kd_trs", SafeTruncate(roomChargeId, 15), SqlDbType.VarChar);
 
-        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
+        var conn = GetConnection();
         conn.Execute(sql, dp);
     }
 
@@ -84,7 +89,7 @@ public class RoomChargeKomponenDal : IRoomChargeKomponenDal
         var dp = new DynamicParameters();
         dp.AddParam("@fs_kd_trs", SafeTruncate(roomChargeId, 15), SqlDbType.VarChar);
 
-        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
+        var conn = GetConnection();
         return conn.Read<RoomChargeKomponenDto>(sql, dp) ?? [];
     }
 

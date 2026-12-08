@@ -157,12 +157,21 @@ public class DeliveryOrderModel : IDeliveryOrderKey
         if (item == null)
             throw new ArgumentNullException(nameof(item));
 
+        if (string.IsNullOrWhiteSpace(item.NoBatch))
+            throw new ArgumentException("Nomor lot/batch tidak boleh kosong.", nameof(item));
+        if (item.NoBatch.Trim().Length > 15)
+            throw new ArgumentException("Nomor lot/batch maksimal 15 karakter.", nameof(item));
+
         var isDuplicate = _listItem.Any(x =>
             x.Brg.BrgId == item.Brg.BrgId &&
-            string.Equals(x.NoBatch, item.NoBatch, StringComparison.OrdinalIgnoreCase));
+            string.Equals(x.NoBatch, item.NoBatch, StringComparison.OrdinalIgnoreCase) &&
+            x.Inspection.IsBonus == item.Inspection.IsBonus);
 
         if (isDuplicate)
-            throw new ArgumentException($"Barang '{item.Brg.BrgName}' dengan nomor batch '{item.NoBatch}' sudah ada dalam daftar item.");
+        {
+            var jenisBaris = item.Inspection.IsBonus ? "bonus" : "reguler";
+            throw new ArgumentException($"Barang '{item.Brg.BrgName}' ({jenisBaris}) dengan nomor batch '{item.NoBatch}' sudah ada dalam daftar item.");
+        }
 
         var refDate = referenceDate ?? DeliveryOrderDate;
         var today = refDate.Date;
@@ -262,14 +271,15 @@ public class DeliveryOrderModel : IDeliveryOrderKey
         }
     }
 
-    public void RemoveItem(string brgId, string noBatch)
+    public void RemoveItem(string brgId, string noBatch, bool? isBonus = null)
     {
         if (Status != DeliveryOrderStatusEnum.Draft)
             throw new InvalidOperationException($"Tidak dapat menghapus item pada dokumen berstatus {Status}.");
 
         var removed = _listItem.RemoveAll(x =>
             x.Brg.BrgId == brgId &&
-            string.Equals(x.NoBatch, noBatch, StringComparison.OrdinalIgnoreCase));
+            string.Equals(x.NoBatch, noBatch, StringComparison.OrdinalIgnoreCase) &&
+            (!isBonus.HasValue || x.Inspection.IsBonus == isBonus.Value));
         if (removed > 0)
         {
             var i = 1;

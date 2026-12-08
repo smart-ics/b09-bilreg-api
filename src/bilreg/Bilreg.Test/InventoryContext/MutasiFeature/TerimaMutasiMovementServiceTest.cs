@@ -17,7 +17,6 @@ namespace Bilreg.Test.InventoryContext.MutasiFeature;
 [Collection(StockLedgerSqlCollection.Name)]
 public class TerimaMutasiMovementServiceTest
 {
-    private readonly MutasiBrgMovementService _dispatchMovement = new();
     private readonly TerimaMutasiMovementService _sut = new();
 
     private static string NextTestStokId()
@@ -78,6 +77,45 @@ public class TerimaMutasiMovementServiceTest
         conn.Execute(sql, dp, transaction: trans);
     }
 
+    private static void SeedTransitFromDispatch(
+        SqlConnection conn,
+        SqlTransaction trans,
+        string mutasiId,
+        string brgId,
+        string batchNo,
+        string expiredDate,
+        decimal qty,
+        decimal hpp)
+    {
+        InsertStok(conn, trans, NextTestStokId(), brgId, InventoryLocationIds.LogisticsTransitLayananId, batchNo, expiredDate, qty, hpp);
+
+        const string bukuSql = """
+            INSERT INTO tb_buku(
+                fs_kd_trs, fs_kd_barang, fs_kd_layanan,
+                fs_kd_po, fs_kd_do, fd_tgl_ed, fs_no_batch,
+                fn_stok_in, fn_stok_out, fn_hpp,
+                fs_kd_mutasi, fd_tgl_jam_mutasi, fd_tgl_mutasi, fs_jam_mutasi,
+                fs_kd_jenis_mutasi, fs_kd_satuan)
+            VALUES(
+                @fs_kd_trs, @fs_kd_barang, @fs_kd_layanan,
+                'PO01', 'DO01', @fd_tgl_ed, @fs_no_batch,
+                @fn_stok_in, 0, @fn_hpp,
+                @fs_kd_mutasi, '2025-01-01 08:00:00', '2025-01-01', '08:00:00',
+                'MT_IN', 'TAB')
+            """;
+        conn.Execute(bukuSql, new
+        {
+            fs_kd_trs = NextTestStokId(),
+            fs_kd_barang = brgId,
+            fs_kd_layanan = InventoryLocationIds.LogisticsTransitLayananId,
+            fd_tgl_ed = expiredDate,
+            fs_no_batch = batchNo,
+            fn_stok_in = qty,
+            fn_hpp = hpp,
+            fs_kd_mutasi = mutasiId
+        }, trans);
+    }
+
     [Fact]
     public void SettleReceivedStock_FullReceipt_ShouldMoveFromTransToTujuanAndRecordLedger()
     {
@@ -89,25 +127,8 @@ public class TerimaMutasiMovementServiceTest
             var layananAsal = "TS01";
             var layananTujuan = "TS02";
 
-            var trsAsal = NextTestStokId();
-            InsertStok(conn, trans, trsAsal, brgId, layananAsal, "BATCH-A", "2025-05-01", 10m, 150m);
-
             var mutasiId = NunaId.NewLegacy("MT", 'A');
-            var mutasi = MutasiBrgModel.Create(
-                mutasiId,
-                DateTime.Now,
-                new LayananReff(layananAsal, "Asal"),
-                new LayananReff(layananTujuan, "Tujuan"),
-                userId: "sender1");
-            mutasi.AddItem(MutasiBrgItemModel.Create(
-                1,
-                new BrgReff(brgId, "Barang Test"),
-                "BATCH-A",
-                "2025-05-01",
-                6m,
-                new SatuanType("TAB", "Tablet")));
-
-            _dispatchMovement.DeductStockAutoFefo(mutasi, conn, trans);
+            SeedTransitFromDispatch(conn, trans, mutasiId, brgId, "BATCH-A", "2025-05-01", 6m, 150m);
 
             var terima = TerimaMutasiModel.CreateConfirmed(
                 mutasiId,
@@ -182,25 +203,9 @@ public class TerimaMutasiMovementServiceTest
             var layananAsal = "TS01";
             var layananTujuan = "TS02";
 
-            InsertStok(conn, trans, NextTestStokId(), brgId, layananAsal, "BATCH-1", "2025-02-01", 5m, 100m);
-            InsertStok(conn, trans, NextTestStokId(), brgId, layananAsal, "BATCH-2", "2025-06-01", 10m, 120m);
-
             var mutasiId = NunaId.NewLegacy("MT", 'A');
-            var mutasi = MutasiBrgModel.Create(
-                mutasiId,
-                DateTime.Now,
-                new LayananReff(layananAsal, "Asal"),
-                new LayananReff(layananTujuan, "Tujuan"),
-                userId: "sender1");
-            mutasi.AddItem(MutasiBrgItemModel.Create(
-                1,
-                new BrgReff(brgId, "Barang Multi"),
-                string.Empty,
-                string.Empty,
-                8m,
-                new SatuanType("TAB", "Tablet")));
-
-            _dispatchMovement.DeductStockAutoFefo(mutasi, conn, trans);
+            SeedTransitFromDispatch(conn, trans, mutasiId, brgId, "BATCH-1", "2025-02-01", 5m, 100m);
+            SeedTransitFromDispatch(conn, trans, mutasiId, brgId, "BATCH-2", "2025-06-01", 3m, 120m);
 
             var terima = TerimaMutasiModel.CreateConfirmed(
                 mutasiId,

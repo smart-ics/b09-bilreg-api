@@ -34,6 +34,8 @@ public sealed class ApotekApiTestHarness
     public FakeTataRekeningPermissionPort TataRekeningPermissionPort { get; } = new();
     public FakeFornasCheckPort FornasCheckPort { get; } = new();
     public InMemoryQueueMappingRepo QueueMappingRepo { get; } = new();
+    public InMemoryBrgRepo BrgRepo { get; } = new();
+    public InMemoryPakaiBrgRepo PakaiBrgRepo { get; } = new();
 
     public void Reset()
     {
@@ -44,6 +46,8 @@ public sealed class ApotekApiTestHarness
         SalesOrderRepo.Store.Clear();
         CopyResepRepo.Store.Clear();
         QueueMappingRepo.Store.Clear();
+        BrgRepo.Store.Clear();
+        PakaiBrgRepo.StokByLayanan.Clear();
         AvailableStockPort = new FailClosedAvailableStockPort();
         KemkesKajianCatalogPort = new FakeKemkesKajianResepCatalogPort();
         PenjualanRepo.Store.Clear();
@@ -102,6 +106,12 @@ public sealed class ApotekApiTestHarness
 
         services.RemoveAll<IQueueMappingRepo>();
         services.AddScoped<IQueueMappingRepo>(_ => QueueMappingRepo);
+
+        services.RemoveAll<Bilreg.Application.BrgContext.BrgFeature.IBrgRepo>();
+        services.AddScoped<Bilreg.Application.BrgContext.BrgFeature.IBrgRepo>(_ => BrgRepo);
+
+        services.RemoveAll<Bilreg.Application.InventoryContext.PakaiBrgFeature.IPakaiBrgRepo>();
+        services.AddScoped<Bilreg.Application.InventoryContext.PakaiBrgFeature.IPakaiBrgRepo>(_ => PakaiBrgRepo);
 
         // Keep the REAL claims-based user context so the actor id stamped by
         // AptActor.Require comes from the authenticated principal, not a test double.

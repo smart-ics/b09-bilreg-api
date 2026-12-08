@@ -21,10 +21,18 @@ BEGIN
         UpdDate         DATETIME        NOT NULL CONSTRAINT DF_BILRG_RequestStok_UpdDate DEFAULT('3000-01-01'),
         VodUser         VARCHAR(50)     NOT NULL CONSTRAINT DF_BILRG_RequestStok_VodUser DEFAULT(''),
         VodDate         DATETIME        NOT NULL CONSTRAINT DF_BILRG_RequestStok_VodDate DEFAULT('3000-01-01'),
+        Priority        INT             NOT NULL CONSTRAINT DF_BILRG_RequestStok_Priority DEFAULT(1),
 
         CONSTRAINT PK_BILRG_RequestStok PRIMARY KEY CLUSTERED (RequestStokId),
         CONSTRAINT UQ_BILRG_RequestStok_Layanan_Brg UNIQUE (LayananId, BrgId)
     );
+END;
+GO
+
+IF COL_LENGTH('BILRG_RequestStok', 'Priority') IS NULL
+BEGIN
+    ALTER TABLE BILRG_RequestStok
+        ADD Priority INT NOT NULL CONSTRAINT DF_BILRG_RequestStok_Priority DEFAULT(1);
 END;
 GO
 

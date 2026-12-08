@@ -18,7 +18,8 @@ public class RequestStokModel : IRequestStokKey
         SatuanReff satuan,
         GroupRekDkType groupRekDk,
         DateTime lastRequestDate,
-        AuditTrailType auditTrail)
+        AuditTrailType auditTrail,
+        RequestStokPriorityEnum priority = RequestStokPriorityEnum.Cito)
     {
         RequestStokId = requestStokId;
         Brg = brg;
@@ -30,6 +31,7 @@ public class RequestStokModel : IRequestStokKey
         GroupRekDk = groupRekDk;
         LastRequestDate = lastRequestDate;
         AuditTrail = auditTrail;
+        Priority = priority;
     }
 
     public static RequestStokModel Create(
@@ -38,7 +40,8 @@ public class RequestStokModel : IRequestStokKey
         decimal requestQty,
         SatuanType satuan,
         string userId,
-        DateTime? timestamp = null)
+        DateTime? timestamp = null,
+        RequestStokPriorityEnum priority = RequestStokPriorityEnum.Cito)
     {
         Guard.Against.Null(brg, nameof(brg));
         Guard.Against.Null(layanan, nameof(layanan));
@@ -51,7 +54,8 @@ public class RequestStokModel : IRequestStokKey
             satuan.ToReff(),
             brg.GroupRekDk,
             userId,
-            timestamp);
+            timestamp,
+            priority);
     }
 
     public static RequestStokModel Create(
@@ -61,7 +65,8 @@ public class RequestStokModel : IRequestStokKey
         SatuanReff satuan,
         GroupRekDkType groupRekDk,
         string userId,
-        DateTime? timestamp = null)
+        DateTime? timestamp = null,
+        RequestStokPriorityEnum priority = RequestStokPriorityEnum.Cito)
     {
         Guard.Against.Null(brg, nameof(brg));
         Guard.Against.Null(layanan, nameof(layanan));
@@ -86,7 +91,8 @@ public class RequestStokModel : IRequestStokKey
             satuan,
             groupRekDk,
             now,
-            auditTrail);
+            auditTrail,
+            priority);
     }
 
     public static IRequestStokKey Key(string id) => new RequestStokKey(id);
@@ -118,10 +124,18 @@ public class RequestStokModel : IRequestStokKey
 
     public DateTime LastRequestDate { get; private set; }
     public AuditTrailType AuditTrail { get; private set; }
+    public RequestStokPriorityEnum Priority { get; private set; }
     #endregion
 
     #region BEHAVIOR
     public void AddRequest(decimal qty, string? userId = null, DateTime? timestamp = null)
+        => AddRequest(qty, RequestStokPriorityEnum.Cito, userId, timestamp);
+
+    public void AddRequest(
+        decimal qty,
+        RequestStokPriorityEnum priority,
+        string? userId = null,
+        DateTime? timestamp = null)
     {
         if (qty <= 0)
             throw new ArgumentException("Qty harus lebih besar dari 0", nameof(qty));
@@ -133,10 +147,13 @@ public class RequestStokModel : IRequestStokKey
             RequestQty = qty;
             ReceivedQty = 0m;
             IsClosed = false;
+            Priority = priority;
         }
         else
         {
             RequestQty += qty;
+            if (priority == RequestStokPriorityEnum.Cito)
+                Priority = RequestStokPriorityEnum.Cito;
         }
 
         LastRequestDate = now;

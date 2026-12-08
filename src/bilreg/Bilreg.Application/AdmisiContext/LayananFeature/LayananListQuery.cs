@@ -11,7 +11,9 @@ namespace Bilreg.Application.AdmisiContext.LayananFeature
         string InstalasiId,
         string InstalasiName,
         string PoliBpjsId,
-        string PoliBpjsName
+        string PoliBpjsName,
+        string DokterId = "",
+        string DokterName = ""
         );
     public class LayananListHandler : IRequestHandler<LayananListQuery, IEnumerable<LayananListResponse>>
     {
@@ -30,7 +32,8 @@ namespace Bilreg.Application.AdmisiContext.LayananFeature
                 .OrderBy(x => x.LayananName)
                 .Select(x => new LayananListResponse(x.LayananId, x.LayananName,
                     x.IsAktif, x.Instalasi.InstalasiId, x.Instalasi.InstalasiName,
-                    x.PoliBpjs.PoliBpjsId, x.PoliBpjs.PoliBpjsName));
+                    x.PoliBpjs.PoliBpjsId, x.PoliBpjs.PoliBpjsName,
+                    x.DokterId, x.DokterName));
             return Task.FromResult(response);
         }
     }

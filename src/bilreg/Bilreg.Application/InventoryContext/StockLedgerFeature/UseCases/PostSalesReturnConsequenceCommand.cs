@@ -110,8 +110,8 @@ public class PostSalesReturnConsequenceHandler
                 string.Empty);
         }
 
-        var legacyBukuId = NunaId.NewLegacyCompact("BK");
-        var legacyStokId = NunaId.NewLegacyCompact("ST");
+        var legacyBukuId = LegacyStockIdGenerator.NextId("BK");
+        var legacyStokId = LegacyStockIdGenerator.NextId("ST");
 
         var draft = new StockConsequenceDraft(
             BatchUpserts: [],
