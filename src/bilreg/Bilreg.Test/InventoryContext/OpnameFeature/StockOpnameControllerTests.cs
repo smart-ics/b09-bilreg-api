@@ -557,4 +557,27 @@ public class StockOpnameControllerTests
         services.Should().Contain(d => d.ServiceType == typeof(IStockOpnameSessionRepo));
         services.Should().Contain(d => d.ServiceType == typeof(IStockOpnameAdjustmentRepo));
     }
+
+    [Fact]
+    public void CreateSessionRequest_ResolvedCutoffDate_AlwaysReturnsUtc()
+    {
+        var defaultReq = new CreateSessionRequest { LayananId = "FAR01" };
+        defaultReq.ResolvedCutoffDate.Kind.Should().Be(DateTimeKind.Utc);
+
+        var unspecifiedReq = new CreateSessionRequest
+        {
+            LayananId = "FAR01",
+            CutoffDate = new DateTime(2026, 12, 4, 3, 0, 0, DateTimeKind.Unspecified)
+        };
+        unspecifiedReq.ResolvedCutoffDate.Kind.Should().Be(DateTimeKind.Utc);
+
+        var localTime = new DateTime(2026, 12, 4, 10, 0, 0, DateTimeKind.Local);
+        var localReq = new CreateSessionRequest
+        {
+            LayananId = "FAR01",
+            CutoffTime = localTime
+        };
+        localReq.ResolvedCutoffDate.Kind.Should().Be(DateTimeKind.Utc);
+        localReq.ResolvedCutoffDate.Should().Be(localTime.ToUniversalTime());
+    }
 }

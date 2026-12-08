@@ -65,9 +65,11 @@ public class SubmitCountingHandler : IRequestHandler<SubmitCountingCommand, Subm
         if (session.Status != SessionStatusEnum.Counting)
             throw new InvalidOperationException($"Cannot submit counting from status {session.Status}. Expected Counting.");
 
-        var submittedAt = request.SubmittedAt ?? DateTime.Now;
+        var submittedAt = request.SubmittedAt.HasValue
+            ? StockOpnameSessionModel.NormalizeToUtc(request.SubmittedAt.Value)
+            : DateTime.UtcNow;
         var countTime = session.CountedItems.Count > 0
-            ? session.CountedItems.Max(c => c.LastCountTime)
+            ? StockOpnameSessionModel.NormalizeToUtc(session.CountedItems.Max(c => c.LastCountTime))
             : submittedAt;
         if (countTime == default) countTime = submittedAt;
 

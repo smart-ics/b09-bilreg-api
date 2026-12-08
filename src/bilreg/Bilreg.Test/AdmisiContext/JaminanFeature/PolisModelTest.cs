@@ -272,4 +272,63 @@ public class PolisModelTest
         updatedCover.Status.StatusCode.Should().Be("S");
         updatedCover.Status.StatusDesc.Should().Be("Suami");
     }
+
+    [Theory]
+    [InlineData("P", "P", "Peserta")]
+    [InlineData("p", "P", "Peserta")]
+    [InlineData(" s ", "S", "Suami")]
+    [InlineData("I", "I", "Istri")]
+    [InlineData("A", "A", "Anak")]
+    [InlineData("O", "O", "Orang Tua")]
+    [InlineData("X", "X", "Lainnya")]
+    public void GivenValidStatusCode_WhenCreateStatusPesertaType_ThenNormalizesAndMapsDescription(
+        string input, string expectedCode, string expectedDesc)
+    {
+        // Act
+        var result = StatusPesertaType.Create(input);
+
+        // Assert
+        result.StatusCode.Should().Be(expectedCode);
+        result.StatusDesc.Should().Be(expectedDesc);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(" ")]
+    [InlineData(null)]
+    [InlineData("C")]
+    [InlineData("0")]
+    [InlineData("INVALID")]
+    public void GivenInvalidStatusCode_WhenCreateStatusPesertaType_ThenThrowsArgumentException(string? input)
+    {
+        // Act
+        var act = () => StatusPesertaType.Create(input!);
+
+        // Assert
+        act.Should().Throw<ArgumentException>().WithMessage("*Invalid status code*");
+    }
+
+    [Theory]
+    [InlineData("P", "P", "Peserta")]
+    [InlineData("p", "P", "Peserta")]
+    [InlineData(" S ", "S", "Suami")]
+    [InlineData("I", "I", "Istri")]
+    [InlineData("A", "A", "Anak")]
+    [InlineData("O", "O", "Orang Tua")]
+    [InlineData("X", "X", "Lainnya")]
+    [InlineData("", "", "Lainnya")]
+    [InlineData(" ", "", "Lainnya")]
+    [InlineData(null, "", "Lainnya")]
+    [InlineData("C", "C", "Lainnya")]
+    [InlineData("0", "0", "Lainnya")]
+    public void GivenStandardOrLegacyStatusCode_WhenFromDb_ThenReturnsSafeStatusPesertaTypeWithoutThrowing(
+        string? input, string expectedCode, string expectedDesc)
+    {
+        // Act
+        var result = StatusPesertaType.FromDb(input);
+
+        // Assert
+        result.StatusCode.Should().Be(expectedCode);
+        result.StatusDesc.Should().Be(expectedDesc);
+    }
 }

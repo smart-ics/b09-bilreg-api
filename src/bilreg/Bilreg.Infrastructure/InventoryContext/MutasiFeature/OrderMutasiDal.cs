@@ -18,8 +18,14 @@ public interface IOrderMutasiDal :
     IListData<OrderMutasiDto, Periode>,
     IListData<OrderMutasiDto, ILayananKey, Periode>
 {
+    void Insert(OrderMutasiDto dto, IDbConnection conn, IDbTransaction? trans = null);
+    void Update(OrderMutasiDto dto, IDbConnection conn, IDbTransaction? trans = null);
+    void Delete(IOrderMutasiKey key, IDbConnection conn, IDbTransaction? trans = null);
+    OrderMutasiDto GetData(IOrderMutasiKey key, IDbConnection conn, IDbTransaction? trans = null);
+
     IEnumerable<OrderMutasiDto> ListDraftState();
     IEnumerable<OrderMutasiDto> ListApprovedState(Periode filter);
+    IEnumerable<OrderMutasiDto> ListApprovedState(Periode filter, string? layananTujuanId);
     IEnumerable<OrderMutasiDto> ListByLayananOrder(ILayananKey layananOrder, Periode filter) => ListData(layananOrder, filter);
 }
 
@@ -34,6 +40,12 @@ public class OrderMutasiDal : IOrderMutasiDal
 
     public void Insert(OrderMutasiDto dto)
     {
+        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
+        Insert(dto, conn, null);
+    }
+
+    public void Insert(OrderMutasiDto dto, IDbConnection conn, IDbTransaction? trans = null)
+    {
         const string sql = """
             INSERT INTO FARIN_OrderMutasi (
                 OrderMutasiId, OrderMutasiDate, State, Priority,
@@ -41,42 +53,27 @@ public class OrderMutasiDal : IOrderMutasiDal
                 LayananTujuanId, LayananTujuanName, 
                 ApprovalUserId, ApprovalDate, 
                 RejectionUserId, RejectionDate, OrderNote,
-                CrtUser, CrtDate, UpdUser, UpdDate, VodUser, VodDate)
+                CrtUser, CrtDate, UpdUser, UpdDate, VodUser, VodDate, DecisionReason)
             VALUES (
                 @OrderMutasiId, @OrderMutasiDate, @State, @Priority,
                 @LayananOrderId, @LayananOrderName, 
                 @LayananTujuanId, @LayananTujuanName, 
                 @ApprovalUserId, @ApprovalDate, 
                 @RejectionUserId, @RejectionDate, @OrderNote,
-                @CrtUser, @CrtDate, @UpdUser, @UpdDate, @VodUser, @VodDate
+                @CrtUser, @CrtDate, @UpdUser, @UpdDate, @VodUser, @VodDate, @DecisionReason
             )
             """;
-        var dp = new DynamicParameters();
-        dp.AddParam("@OrderMutasiId", dto.OrderMutasiId, SqlDbType.VarChar);
-        dp.AddParam("@OrderMutasiDate", dto.OrderMutasiDate, SqlDbType.DateTime);
-        dp.AddParam("@State", (int)dto.State, SqlDbType.Int);
-        dp.AddParam("@Priority", (int)dto.Priority, SqlDbType.Int);
-        dp.AddParam("@LayananOrderId", dto.LayananOrderId, SqlDbType.VarChar);
-        dp.AddParam("@LayananOrderName", dto.LayananOrderName, SqlDbType.VarChar);
-        dp.AddParam("@LayananTujuanId", dto.LayananTujuanId, SqlDbType.VarChar);
-        dp.AddParam("@LayananTujuanName", dto.LayananTujuanName, SqlDbType.VarChar);
-        dp.AddParam("@ApprovalUserId", dto.ApprovalUserId, SqlDbType.VarChar);
-        dp.AddParam("@ApprovalDate", dto.ApprovalDate, SqlDbType.DateTime);
-        dp.AddParam("@RejectionUserId", dto.RejectionUserId, SqlDbType.VarChar);
-        dp.AddParam("@RejectionDate", dto.RejectionDate, SqlDbType.DateTime);
-        dp.AddParam("@OrderNote", dto.OrderNote, SqlDbType.VarChar);
-        dp.AddParam("@CrtUser", dto.CrtUser, SqlDbType.VarChar);
-        dp.AddParam("@CrtDate", dto.CrtDate, SqlDbType.DateTime);
-        dp.AddParam("@UpdUser", dto.UpdUser, SqlDbType.VarChar);
-        dp.AddParam("@UpdDate", dto.UpdDate, SqlDbType.DateTime);
-        dp.AddParam("@VodUser", dto.VodUser, SqlDbType.VarChar);
-        dp.AddParam("@VodDate", dto.VodDate, SqlDbType.DateTime);
-
-        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
-        conn.Execute(sql, dp);
+        var dp = BuildParams(dto);
+        conn.Execute(sql, dp, trans);
     }
 
     public void Update(OrderMutasiDto dto)
+    {
+        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
+        Update(dto, conn, null);
+    }
+
+    public void Update(OrderMutasiDto dto, IDbConnection conn, IDbTransaction? trans = null)
     {
         const string sql = """
             UPDATE FARIN_OrderMutasi SET
@@ -92,6 +89,7 @@ public class OrderMutasiDal : IOrderMutasiDal
                 RejectionUserId = @RejectionUserId,
                 RejectionDate = @RejectionDate,
                 OrderNote = @OrderNote,
+                DecisionReason = @DecisionReason,
                 CrtUser = @CrtUser,
                 CrtDate = @CrtDate,
                 UpdUser = @UpdUser,
@@ -101,32 +99,17 @@ public class OrderMutasiDal : IOrderMutasiDal
             WHERE 
                 OrderMutasiId = @OrderMutasiId
             """;
-        var dp = new DynamicParameters();
-        dp.AddParam("@OrderMutasiId", dto.OrderMutasiId, SqlDbType.VarChar);
-        dp.AddParam("@OrderMutasiDate", dto.OrderMutasiDate, SqlDbType.DateTime);
-        dp.AddParam("@State", (int)dto.State, SqlDbType.Int);
-        dp.AddParam("@Priority", (int)dto.Priority, SqlDbType.Int);
-        dp.AddParam("@LayananOrderId", dto.LayananOrderId, SqlDbType.VarChar);
-        dp.AddParam("@LayananOrderName", dto.LayananOrderName, SqlDbType.VarChar);
-        dp.AddParam("@LayananTujuanId", dto.LayananTujuanId, SqlDbType.VarChar);
-        dp.AddParam("@LayananTujuanName", dto.LayananTujuanName, SqlDbType.VarChar);
-        dp.AddParam("@ApprovalUserId", dto.ApprovalUserId, SqlDbType.VarChar);
-        dp.AddParam("@ApprovalDate", dto.ApprovalDate, SqlDbType.DateTime);
-        dp.AddParam("@RejectionUserId", dto.RejectionUserId, SqlDbType.VarChar);
-        dp.AddParam("@RejectionDate", dto.RejectionDate, SqlDbType.DateTime);
-        dp.AddParam("@OrderNote", dto.OrderNote, SqlDbType.VarChar);
-        dp.AddParam("@CrtUser", dto.CrtUser, SqlDbType.VarChar);
-        dp.AddParam("@CrtDate", dto.CrtDate, SqlDbType.DateTime);
-        dp.AddParam("@UpdUser", dto.UpdUser, SqlDbType.VarChar);
-        dp.AddParam("@UpdDate", dto.UpdDate, SqlDbType.DateTime);
-        dp.AddParam("@VodUser", dto.VodUser, SqlDbType.VarChar);
-        dp.AddParam("@VodDate", dto.VodDate, SqlDbType.DateTime);
-
-        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
-        conn.Execute(sql, dp);
+        var dp = BuildParams(dto);
+        conn.Execute(sql, dp, trans);
     }
 
     public void Delete(IOrderMutasiKey key)
+    {
+        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
+        Delete(key, conn, null);
+    }
+
+    public void Delete(IOrderMutasiKey key, IDbConnection conn, IDbTransaction? trans = null)
     {
         const string sql = """
             DELETE FROM FARIN_OrderMutasi WHERE OrderMutasiId = @OrderMutasiId;
@@ -134,11 +117,16 @@ public class OrderMutasiDal : IOrderMutasiDal
         var dp = new DynamicParameters();
         dp.AddParam("@OrderMutasiId", key.OrderMutasiId, SqlDbType.VarChar);
 
-        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
-        conn.Execute(sql, dp);
+        conn.Execute(sql, dp, trans);
     }
 
     public OrderMutasiDto GetData(IOrderMutasiKey key)
+    {
+        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
+        return GetData(key, conn, null);
+    }
+
+    public OrderMutasiDto GetData(IOrderMutasiKey key, IDbConnection conn, IDbTransaction? trans = null)
     {
         const string sql = """
             SELECT 
@@ -147,7 +135,7 @@ public class OrderMutasiDal : IOrderMutasiDal
                 LayananTujuanId, LayananTujuanName, 
                 ApprovalUserId, ApprovalDate, 
                 RejectionUserId, RejectionDate, OrderNote,
-                CrtUser, CrtDate, UpdUser, UpdDate, VodUser, VodDate
+                CrtUser, CrtDate, UpdUser, UpdDate, VodUser, VodDate, DecisionReason
             FROM 
                 FARIN_OrderMutasi
             WHERE 
@@ -156,8 +144,7 @@ public class OrderMutasiDal : IOrderMutasiDal
         var dp = new DynamicParameters();
         dp.AddParam("@OrderMutasiId", key.OrderMutasiId, SqlDbType.VarChar);
 
-        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
-        return conn.ReadSingle<OrderMutasiDto>(sql, dp);
+        return conn.QuerySingleOrDefault<OrderMutasiDto>(sql, dp, trans)!;
     }
 
     public IEnumerable<OrderMutasiDto> ListData(Periode filter)
@@ -169,7 +156,7 @@ public class OrderMutasiDal : IOrderMutasiDal
                 LayananTujuanId, LayananTujuanName, 
                 ApprovalUserId, ApprovalDate, 
                 RejectionUserId, RejectionDate, OrderNote,
-                CrtUser, CrtDate, UpdUser, UpdDate, VodUser, VodDate
+                CrtUser, CrtDate, UpdUser, UpdDate, VodUser, VodDate, DecisionReason
             FROM 
                 FARIN_OrderMutasi
             WHERE 
@@ -192,7 +179,7 @@ public class OrderMutasiDal : IOrderMutasiDal
                 LayananTujuanId, LayananTujuanName, 
                 ApprovalUserId, ApprovalDate, 
                 RejectionUserId, RejectionDate, OrderNote,
-                CrtUser, CrtDate, UpdUser, UpdDate, VodUser, VodDate
+                CrtUser, CrtDate, UpdUser, UpdDate, VodUser, VodDate, DecisionReason
             FROM 
                 FARIN_OrderMutasi
             WHERE 
@@ -204,6 +191,9 @@ public class OrderMutasiDal : IOrderMutasiDal
     }
 
     public IEnumerable<OrderMutasiDto> ListApprovedState(Periode filter)
+        => ListApprovedState(filter, null);
+
+    public IEnumerable<OrderMutasiDto> ListApprovedState(Periode filter, string? layananTujuanId)
     {
         const string sql = """
             SELECT 
@@ -212,16 +202,27 @@ public class OrderMutasiDal : IOrderMutasiDal
                 LayananTujuanId, LayananTujuanName, 
                 ApprovalUserId, ApprovalDate, 
                 RejectionUserId, RejectionDate, OrderNote,
-                CrtUser, CrtDate, UpdUser, UpdDate, VodUser, VodDate
+                CrtUser, CrtDate, UpdUser, UpdDate, VodUser, VodDate, DecisionReason
             FROM 
                 FARIN_OrderMutasi
             WHERE 
                 State IN (2, 5)
-                AND ApprovalDate BETWEEN @Tgl1 AND @Tgl2
+                AND (
+                    ApprovalDate BETWEEN @Tgl1 AND @Tgl2
+                    OR EXISTS (
+                        SELECT 1
+                        FROM FARIN_OrderMutasiItem i
+                        WHERE i.OrderMutasiId = FARIN_OrderMutasi.OrderMutasiId
+                          AND i.Qty > i.QtyTerpenuhi
+                    )
+                )
+                AND (@LayananTujuanId IS NULL OR LayananTujuanId = @LayananTujuanId)
             """;
+        var normalizedTujuan = string.IsNullOrWhiteSpace(layananTujuanId) ? null : layananTujuanId.Trim();
         var dp = new DynamicParameters();
         dp.AddParam("@Tgl1", filter.Tgl1, SqlDbType.DateTime);
         dp.AddParam("@Tgl2", filter.Tgl2, SqlDbType.DateTime);
+        dp.Add("@LayananTujuanId", normalizedTujuan, DbType.String);
 
         using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
         return conn.Read<OrderMutasiDto>(sql, dp) ?? [];
@@ -236,7 +237,7 @@ public class OrderMutasiDal : IOrderMutasiDal
                 LayananTujuanId, LayananTujuanName, 
                 ApprovalUserId, ApprovalDate, 
                 RejectionUserId, RejectionDate, OrderNote,
-                CrtUser, CrtDate, UpdUser, UpdDate, VodUser, VodDate
+                CrtUser, CrtDate, UpdUser, UpdDate, VodUser, VodDate, DecisionReason
             FROM 
                 FARIN_OrderMutasi
             WHERE 
@@ -254,4 +255,30 @@ public class OrderMutasiDal : IOrderMutasiDal
 
     public IEnumerable<OrderMutasiDto> ListByLayananOrder(ILayananKey layananOrder, Periode filter)
         => ListData(layananOrder, filter);
+
+    private static DynamicParameters BuildParams(OrderMutasiDto dto)
+    {
+        var dp = new DynamicParameters();
+        dp.AddParam("@OrderMutasiId", dto.OrderMutasiId, SqlDbType.VarChar);
+        dp.AddParam("@OrderMutasiDate", dto.OrderMutasiDate, SqlDbType.DateTime);
+        dp.AddParam("@State", (int)dto.State, SqlDbType.Int);
+        dp.AddParam("@Priority", (int)dto.Priority, SqlDbType.Int);
+        dp.AddParam("@LayananOrderId", dto.LayananOrderId, SqlDbType.VarChar);
+        dp.AddParam("@LayananOrderName", dto.LayananOrderName, SqlDbType.VarChar);
+        dp.AddParam("@LayananTujuanId", dto.LayananTujuanId, SqlDbType.VarChar);
+        dp.AddParam("@LayananTujuanName", dto.LayananTujuanName, SqlDbType.VarChar);
+        dp.AddParam("@ApprovalUserId", dto.ApprovalUserId, SqlDbType.VarChar);
+        dp.AddParam("@ApprovalDate", dto.ApprovalDate, SqlDbType.DateTime);
+        dp.AddParam("@RejectionUserId", dto.RejectionUserId, SqlDbType.VarChar);
+        dp.AddParam("@RejectionDate", dto.RejectionDate, SqlDbType.DateTime);
+        dp.AddParam("@OrderNote", dto.OrderNote, SqlDbType.VarChar);
+        dp.AddParam("@DecisionReason", dto.DecisionReason ?? string.Empty, SqlDbType.VarChar);
+        dp.AddParam("@CrtUser", dto.CrtUser, SqlDbType.VarChar);
+        dp.AddParam("@CrtDate", dto.CrtDate, SqlDbType.DateTime);
+        dp.AddParam("@UpdUser", dto.UpdUser, SqlDbType.VarChar);
+        dp.AddParam("@UpdDate", dto.UpdDate, SqlDbType.DateTime);
+        dp.AddParam("@VodUser", dto.VodUser, SqlDbType.VarChar);
+        dp.AddParam("@VodDate", dto.VodDate, SqlDbType.DateTime);
+        return dp;
+    }
 }

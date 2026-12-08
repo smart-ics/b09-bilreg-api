@@ -39,7 +39,7 @@ public class LabResultVerificationWorklistDal : ILabResultVerificationWorklistDa
                 CAST(CASE WHEN o.Urgency = 1 THEN 1 ELSE 0 END AS BIT) AS IsCito,
                 ISNULL(o.Gender, '') AS Gender,
                 ISNULL(o.AgeAtOrder, 0) AS AgeAtOrder,
-                ISNULL(o.LayananPerujukName, '') AS LayananPerujukName,
+                COALESCE(NULLIF(LTRIM(RTRIM(o.LayananPerujukName)), ''), lyn.fs_nm_layanan, '') AS LayananPerujukName,
                 ISNULL(o.DokterPerujukName, '') AS DokterPerujukName,
                 ISNULL(STUFF((
                     SELECT ', ' + bb.LabTestName
@@ -58,11 +58,19 @@ public class LabResultVerificationWorklistDal : ILabResultVerificationWorklistDa
                 d.ResultSource
             FROM BILRG_LabOrder o
             INNER JOIN BILRG_LabResultDocument d ON d.OrderId = o.OrderId
+            LEFT JOIN ta_layanan lyn ON o.LayananPerujukId = lyn.fs_kd_layanan
             WHERE o.VodDate = @VodDate
               AND d.VodDate = @VodDate
               AND d.IsCurrentVersion = 1
               AND o.LabOrderStatus = @OrderStatusRecorded
               AND d.ResultStatus = @ResultStatusRecorded
+              AND NOT EXISTS (
+                  SELECT 1
+                  FROM BILRG_LabResultItem pm
+                  WHERE pm.ResultDocumentId = d.ResultDocumentId
+                    AND pm.IsMandatory = 1
+                    AND pm.IsValueFilled = 0
+              )
             """;
 
         if (filter.Date1.HasValue && filter.Date2.HasValue)

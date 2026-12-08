@@ -26,7 +26,9 @@ public class LabOrderWorklistDal : ILabOrderWorklistDal
                 aa.OrderId, aa.OrderNo, aa.LabOrderStatus, aa.OrderSource,
                 aa.PatientId, aa.PatientName, aa.Gender, aa.AgeAtOrder,
                 aa.LastBillingReleaseStatus, aa.OwareStatus, aa.CrtDate, aa.BillingTindakanId,
-                aa.Urgency, aa.DokterPerujukName, aa.LayananPerujukName, aa.DeferredReason,
+                aa.Urgency, aa.DokterPerujukName,
+                COALESCE(NULLIF(LTRIM(RTRIM(aa.LayananPerujukName)), ''), lyn.fs_nm_layanan, '') AS LayananPerujukName,
+                aa.DeferredReason,
                 (SELECT COUNT(*) FROM BILRG_LabOrderItem bb WHERE bb.OrderId = aa.OrderId) AS ItemCount,
                 STUFF((
                     SELECT ', ' + bb.LabTestName
@@ -34,8 +36,23 @@ public class LabOrderWorklistDal : ILabOrderWorklistDal
                     WHERE bb.OrderId = aa.OrderId
                     ORDER BY bb.ItemNo
                     FOR XML PATH(''), TYPE
-                ).value('.', 'NVARCHAR(MAX)'), 1, 2, '') AS TestNamesCsv
+                ).value('.', 'NVARCHAR(MAX)'), 1, 2, '') AS TestNamesCsv,
+                rc.FilledItemCount,
+                rc.TotalItemCount,
+                rc.HasPendingMandatory
             FROM BILRG_LabOrder aa
+            LEFT JOIN ta_layanan lyn ON aa.LayananPerujukId = lyn.fs_kd_layanan
+            OUTER APPLY (
+                SELECT
+                    ISNULL(SUM(CASE WHEN ri.IsValueFilled = 1 THEN 1 ELSE 0 END), 0) AS FilledItemCount,
+                    COUNT(ri.ItemNo) AS TotalItemCount,
+                    CAST(ISNULL(MAX(CASE WHEN ri.IsMandatory = 1 AND ri.IsValueFilled = 0 THEN 1 ELSE 0 END), 0) AS BIT) AS HasPendingMandatory
+                FROM BILRG_LabResultDocument rd
+                INNER JOIN BILRG_LabResultItem ri ON ri.ResultDocumentId = rd.ResultDocumentId
+                WHERE rd.OrderId = aa.OrderId
+                  AND rd.IsCurrentVersion = 1
+                  AND rd.VodDate = @VodDate
+            ) rc
             WHERE aa.VodDate = @VodDate
               AND (@OrderSource IS NULL OR aa.OrderSource = @OrderSource)
             """;
@@ -105,7 +122,10 @@ public class LabOrderWorklistDal : ILabOrderWorklistDal
             row.DokterPerujukName ?? string.Empty,
             row.LayananPerujukName ?? string.Empty,
             row.DeferredReason ?? string.Empty,
-            testNames);
+            testNames,
+            row.FilledItemCount,
+            row.TotalItemCount,
+            row.HasPendingMandatory);
     }
 
     private sealed record LabOrderWorklistRowDto(
@@ -126,10 +146,14 @@ public class LabOrderWorklistDal : ILabOrderWorklistDal
         string LayananPerujukName,
         string DeferredReason,
         int ItemCount,
-        string? TestNamesCsv)
+        string? TestNamesCsv,
+        int FilledItemCount,
+        int TotalItemCount,
+        bool HasPendingMandatory)
     {
         public static LabOrderWorklistRowDto Default() => new LabOrderWorklistRowDto(
             string.Empty, string.Empty, 0, 0, string.Empty, string.Empty, string.Empty, 
-            0, 0, 0, VoidSentinel, string.Empty, 0, string.Empty, string.Empty, string.Empty, 0, string.Empty);
+            0, 0, 0, VoidSentinel, string.Empty, 0, string.Empty, string.Empty, string.Empty, 0, string.Empty,
+            0, 0, false);
     };
 }

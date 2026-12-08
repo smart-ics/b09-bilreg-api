@@ -31,7 +31,6 @@ public class VoidTransaksiKasirHandler : IRequestHandler<VoidTransaksiKasirComma
 
     private readonly ITrsKasirRepo _trsKasirRepo;
     private readonly ITrsKasirLegacyDal _trsKasirLegacyDal;
-    private readonly IKasirSupervisorAuthDal _supervisorAuthDal;
     private readonly IUsmanGetUserService _usmanGetUserService;
     private readonly IKasirStatusSyncDal _statusSyncDal;
     private readonly ITglJamProvider _tglJamProvider;
@@ -39,14 +38,12 @@ public class VoidTransaksiKasirHandler : IRequestHandler<VoidTransaksiKasirComma
     public VoidTransaksiKasirHandler(
         ITrsKasirRepo trsKasirRepo,
         ITrsKasirLegacyDal trsKasirLegacyDal,
-        IKasirSupervisorAuthDal supervisorAuthDal,
         IUsmanGetUserService usmanGetUserService,
         IKasirStatusSyncDal statusSyncDal,
         ITglJamProvider tglJamProvider)
     {
         _trsKasirRepo = trsKasirRepo;
         _trsKasirLegacyDal = trsKasirLegacyDal;
-        _supervisorAuthDal = supervisorAuthDal;
         _usmanGetUserService = usmanGetUserService;
         _statusSyncDal = statusSyncDal;
         _tglJamProvider = tglJamProvider;
@@ -65,8 +62,8 @@ public class VoidTransaksiKasirHandler : IRequestHandler<VoidTransaksiKasirComma
             throw new BusinessValidationException("Alasan void minimal 10 karakter.");
         }
 
-        // Rule 1: Validasi kredensial supervisor via Usman (role celestial / ksr-spv) dengan fallback TZ_USER
-        var (isValidSupervisor, resolvedPegId) = ValidateSupervisorAuthorization(request.SupervisorUserId, request.SupervisorPassword);
+        // Rule 1: Validasi kredensial supervisor murni via Usman (role celestial / ksr-spv)
+        var (isValidSupervisor, resolvedPegId) = ValidateSupervisorViaUsman(request.SupervisorUserId, request.SupervisorPassword);
         if (!isValidSupervisor)
         {
             throw new BusinessValidationException("Kredensial supervisor tidak valid atau user tidak memiliki hak otorisasi void kasir.");
@@ -108,7 +105,7 @@ public class VoidTransaksiKasirHandler : IRequestHandler<VoidTransaksiKasirComma
         return Task.FromResult(response);
     }
 
-    private (bool IsValid, string? ResolvedPegId) ValidateSupervisorAuthorization(string supervisorUserId, string supervisorPassword)
+    private (bool IsValid, string? ResolvedPegId) ValidateSupervisorViaUsman(string supervisorUserId, string supervisorPassword)
     {
         try
         {
@@ -137,10 +134,9 @@ public class VoidTransaksiKasirHandler : IRequestHandler<VoidTransaksiKasirComma
         }
         catch (Exception)
         {
-            // Fallback ke TZ_USER saat kredensial tidak terdaftar di Usman atau layanan Usman gagal
+            return (false, null);
         }
 
-        var isLegacyValid = _supervisorAuthDal.ValidateSupervisor(supervisorUserId, supervisorPassword);
-        return (isLegacyValid, null);
+        return (false, null);
     }
 }

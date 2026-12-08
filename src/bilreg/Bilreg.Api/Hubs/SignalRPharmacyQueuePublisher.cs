@@ -13,12 +13,12 @@ public class SignalRPharmacyQueuePublisher(
     IHubContext<PharmacyQueueHub> hubContext,
     ILogger<SignalRPharmacyQueuePublisher> logger) : IPharmacyQueuePublisher
 {
-    public async Task PublishWorklistRefresh(string depoId, CancellationToken cancellationToken = default)
+    public async Task PublishWorklistRefresh(string layananId, CancellationToken cancellationToken = default)
     {
         try
         {
-            var hint = new PharmacyWorklistRefreshHint(depoId ?? string.Empty);
-            if (string.IsNullOrWhiteSpace(depoId))
+            var hint = new PharmacyWorklistRefreshHint(layananId ?? string.Empty);
+            if (string.IsNullOrWhiteSpace(layananId))
             {
                 await hubContext.Clients.All.SendAsync(
                     PharmacyQueueContracts.NotifyWorklistRefreshEvent,
@@ -27,7 +27,7 @@ public class SignalRPharmacyQueuePublisher(
             }
             else
             {
-                await hubContext.Clients.Group(PharmacyQueueContracts.DepoGroup(depoId)).SendAsync(
+                await hubContext.Clients.Group(PharmacyQueueContracts.LayananGroup(layananId)).SendAsync(
                     PharmacyQueueContracts.NotifyWorklistRefreshEvent,
                     hint,
                     cancellationToken);
@@ -37,8 +37,8 @@ public class SignalRPharmacyQueuePublisher(
         {
             logger.LogWarning(
                 ex,
-                "Pharmacy queue SignalR worklist refresh hint failed for DepoId {DepoId}; queue state remains unchanged",
-                depoId);
+                "Pharmacy queue SignalR worklist refresh hint failed for LayananId {LayananId}; queue state remains unchanged",
+                layananId);
         }
     }
 

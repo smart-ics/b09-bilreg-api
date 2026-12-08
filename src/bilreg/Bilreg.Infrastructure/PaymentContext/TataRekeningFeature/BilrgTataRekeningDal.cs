@@ -1,6 +1,7 @@
 using System.Data;
 using System.Data.SqlClient;
 using Bilreg.Application.PaymentContext.TataRekeningFeature;
+using Bilreg.Application.Shared;
 using Bilreg.Domain.AdmisiContext.RegFeature;
 using Bilreg.Infrastructure.Shared.Helpers;
 using Dapper;
@@ -24,11 +25,15 @@ public class BilrgTataRekeningDal :
     Bilreg.Application.PaymentContext.TataRekeningFeature.IBilrgTataRekeningDal
 {
     private readonly DatabaseOptions _opt;
+    private readonly ISqlConnectionScope _connectionScope;
 
-    public BilrgTataRekeningDal(IOptions<DatabaseOptions> opt)
+    public BilrgTataRekeningDal(IOptions<DatabaseOptions> opt, ISqlConnectionScope? connectionScope = null)
     {
         _opt = opt.Value;
+        _connectionScope = connectionScope ?? new SqlConnectionScope(opt);
     }
+
+    private SqlConnection GetConnection() => _connectionScope.GetConnection();
 
     public void Insert(BilrgTataRekeningDto model)
     {
@@ -42,7 +47,7 @@ public class BilrgTataRekeningDal :
                 @FinVerifStatus, @FinVerifPetugas, @FinVerifDate,
                 @IsAllocated, @SettlementInitiated, @Version)
             """;
-        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
+        var conn = GetConnection();
         conn.Execute(sql, BuildParams(model));
     }
 
@@ -64,7 +69,7 @@ public class BilrgTataRekeningDal :
             WHERE
                 RegId = @RegId
             """;
-        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
+        var conn = GetConnection();
         conn.Execute(sql, BuildParams(model));
     }
 
@@ -88,7 +93,7 @@ public class BilrgTataRekeningDal :
         var dp = BuildParams(dto);
         dp.AddParam("@ExpectedVersion", expectedVersion, SqlDbType.Int);
 
-        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
+        var conn = GetConnection();
         return conn.Execute(sql, dp);
     }
 
@@ -103,7 +108,7 @@ public class BilrgTataRekeningDal :
         var dp = new DynamicParameters();
         dp.AddParam("@RegId", key.RegId, SqlDbType.VarChar);
 
-        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
+        var conn = GetConnection();
         conn.Execute(sql, dp);
     }
 
@@ -129,7 +134,7 @@ public class BilrgTataRekeningDal :
         var dp = new DynamicParameters();
         dp.AddParam("@RegId", key.RegId, SqlDbType.VarChar);
 
-        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
+        var conn = GetConnection();
         return conn.ReadSingle<BilrgTataRekeningDto>(sql, dp);
     }
 
@@ -164,7 +169,7 @@ public class BilrgTataRekeningDal :
         var dp = new DynamicParameters();
         dp.Add("@JenisReg", jenisReg?.ToString(), DbType.String);
 
-        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
+        var conn = GetConnection();
         return conn.Read<TataRekeningQueueDto>(sql, dp);
     }
 

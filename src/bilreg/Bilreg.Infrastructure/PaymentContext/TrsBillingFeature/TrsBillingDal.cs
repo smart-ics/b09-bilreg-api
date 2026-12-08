@@ -1,5 +1,6 @@
 using System.Data;
 using System.Data.SqlClient;
+using Bilreg.Application.Shared;
 using Bilreg.Domain.AdmisiContext.RegFeature;
 using Bilreg.Domain.PaymentContext.TrsBillFeature;
 using Bilreg.Domain.PaymentContext.TrsBillingFeature;
@@ -22,10 +23,15 @@ public interface ITrsBillingDal :
 public class TrsBillingDal : ITrsBillingDal
 {
     private readonly DatabaseOptions _opt;
-    public TrsBillingDal(IOptions<DatabaseOptions> opt)
+    private readonly ISqlConnectionScope _connectionScope;
+
+    public TrsBillingDal(IOptions<DatabaseOptions> opt, ISqlConnectionScope? connectionScope = null)
     {
         _opt = opt.Value;
+        _connectionScope = connectionScope ?? new SqlConnectionScope(opt);
     }
+
+    private SqlConnection GetConnection() => _connectionScope.GetConnection();
     
     public void Insert(TrsBillingDto dto)
     {
@@ -65,7 +71,7 @@ public class TrsBillingDal : ITrsBillingDal
         dp.AddParam("@fs_kd_trs_main", dto.fs_kd_trs_main, SqlDbType.VarChar);
         dp.AddParam("@fd_tgl_jam_trs", dto.fd_tgl_jam_trs, SqlDbType.VarChar);
 
-        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
+        var conn = GetConnection();
         conn.Execute(sql, dp);
     }
     
@@ -119,7 +125,7 @@ public class TrsBillingDal : ITrsBillingDal
         dp.AddParam("@fs_kd_trs_main", dto.fs_kd_trs_main, SqlDbType.VarChar);
         dp.AddParam("@fd_tgl_jam_trs", dto.fd_tgl_jam_trs, SqlDbType.VarChar);
 
-        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
+        var conn = GetConnection();
         conn.Execute(sql, dp);
     }
     
@@ -133,7 +139,7 @@ public class TrsBillingDal : ITrsBillingDal
             """;
         var dp = new DynamicParameters();
         dp.AddParam("@fs_kd_trs", key.TrsBillingId, SqlDbType.VarChar);
-        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
+        var conn = GetConnection();
         conn.Execute(sql, dp);
     }
     
@@ -165,7 +171,7 @@ public class TrsBillingDal : ITrsBillingDal
             """;
         var dp = new DynamicParameters();
         dp.AddParam("@fs_kd_trs", key.TrsBillingId, SqlDbType.VarChar);
-        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
+        var conn = GetConnection();
         var result = conn.ReadSingle<TrsBillingDto>(sql, dp);
         return result;
     }
@@ -200,7 +206,7 @@ public class TrsBillingDal : ITrsBillingDal
         var dp = new DynamicParameters();
         dp.AddParam("@fs_kd_reg", regKey.RegId, SqlDbType.VarChar);
         
-        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
+        var conn = GetConnection();
         return conn.Read<TrsBillingDto>(sql, dp);
     }
 }

@@ -124,6 +124,8 @@ internal record RawTindakanRow
     public bool HasJasaDokter { get; init; } = false;
     public string RegId { get; init; } = string.Empty;
     public bool IsBayi { get; init; } = false;
+    public string PakaiBedId { get; init; } = string.Empty;
+    public string LayananId { get; init; } = string.Empty;
 
     public RawTindakanRow() { }
 
@@ -149,12 +151,16 @@ internal record RawTindakanRow
         string TindakanId = "",
         bool HasJasaDokter = false,
         string RegId = "",
-        bool IsBayi = false)
+        bool IsBayi = false,
+        string PakaiBedId = "",
+        string LayananId = "")
         : this(TindakanId, TglJam, ItemTindakan, Petugas, Biaya)
     {
         this.HasJasaDokter = HasJasaDokter;
         this.RegId = RegId;
         this.IsBayi = IsBayi;
+        this.PakaiBedId = PakaiBedId;
+        this.LayananId = LayananId;
     }
 }
 

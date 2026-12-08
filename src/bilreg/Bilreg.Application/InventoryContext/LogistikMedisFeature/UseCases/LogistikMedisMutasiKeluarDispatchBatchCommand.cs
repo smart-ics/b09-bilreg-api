@@ -2,10 +2,13 @@ using Ardalis.GuardClauses;
 using Bilreg.Application.AdmisiContext.LayananFeature;
 using Bilreg.Application.BrgContext.BrgFeature;
 using Bilreg.Application.InventoryContext.MutasiFeature;
+using Bilreg.Application.InventoryContext.MutasiFeature.UseCases;
+using Bilreg.Application.InventoryContext.RequestStokFeature;
 using Bilreg.Domain.AdmisiContext.LayananFeature;
 using Bilreg.Domain.BrgContext.BrgFeature;
 using Bilreg.Domain.InventoryContext.MutasiFeature;
 using MediatR;
+using Nuna.Lib.TransactionHelper;
 using Nuna.Lib.ValidationHelper;
 
 namespace Bilreg.Application.InventoryContext.LogistikMedisFeature.UseCases;
@@ -33,38 +36,38 @@ public class LogistikMedisMutasiKeluarDispatchBatchHandler
     : IRequestHandler<LogistikMedisMutasiKeluarDispatchBatchCommand, LogistikMedisMutasiKeluarDispatchBatchResponse>
 {
     private readonly IMutasiBrgRepo _mutasiBrgRepo;
-    private readonly IMutasiBrgMovementService _movementService;
-    private readonly ISqlDatabase _sqlDatabase;
+    private readonly IMediator _mediator;
     private readonly ILayananRepo _layananRepo;
     private readonly IBrgRepo _brgRepo;
     private readonly ISatuanRepo _satuanRepo;
     private readonly ILogistikMedisBffDal _bffDal;
-    private readonly IOrderMutasiRepo? _orderMutasiRepo;
+    private readonly IOrderMutasiRepo _orderMutasiRepo;
     private readonly ITglJamProvider? _tglJamProvider;
+    private readonly IRequestStokRefreshNotifier _refreshNotifier;
 
     public LogistikMedisMutasiKeluarDispatchBatchHandler(
         IMutasiBrgRepo mutasiBrgRepo,
-        IMutasiBrgMovementService movementService,
-        ISqlDatabase sqlDatabase,
+        IMediator mediator,
         ILayananRepo layananRepo,
         IBrgRepo brgRepo,
         ISatuanRepo satuanRepo,
         ILogistikMedisBffDal bffDal,
-        IOrderMutasiRepo? orderMutasiRepo = null,
-        ITglJamProvider? tglJamProvider = null)
+        IOrderMutasiRepo orderMutasiRepo,
+        ITglJamProvider? tglJamProvider = null,
+        IRequestStokRefreshNotifier? refreshNotifier = null)
     {
         _mutasiBrgRepo = mutasiBrgRepo;
-        _movementService = movementService;
-        _sqlDatabase = sqlDatabase;
+        _mediator = mediator;
         _layananRepo = layananRepo;
         _brgRepo = brgRepo;
         _satuanRepo = satuanRepo;
         _bffDal = bffDal;
-        _orderMutasiRepo = orderMutasiRepo;
+        _orderMutasiRepo = orderMutasiRepo ?? throw new ArgumentNullException(nameof(orderMutasiRepo));
         _tglJamProvider = tglJamProvider;
+        _refreshNotifier = refreshNotifier ?? new NullRequestStokRefreshNotifier();
     }
 
-    public Task<LogistikMedisMutasiKeluarDispatchBatchResponse> Handle(
+    public async Task<LogistikMedisMutasiKeluarDispatchBatchResponse> Handle(
         LogistikMedisMutasiKeluarDispatchBatchCommand request,
         CancellationToken cancellationToken)
     {
@@ -72,6 +75,12 @@ public class LogistikMedisMutasiKeluarDispatchBatchHandler
         Guard.Against.NullOrWhiteSpace(request.LayananAsalId, nameof(request.LayananAsalId));
         Guard.Against.NullOrWhiteSpace(request.LayananTujuanId, nameof(request.LayananTujuanId));
         Guard.Against.NullOrWhiteSpace(request.UserId, nameof(request.UserId));
+
+        var orderMutasiId = request.OrderMutasiId?.Trim() ?? string.Empty;
+        if (orderMutasiId == "-")
+            orderMutasiId = string.Empty;
+        if (string.IsNullOrWhiteSpace(orderMutasiId))
+            throw new ArgumentException("OrderMutasiId wajib diisi untuk mutasi keluar unit layanan.", nameof(request.OrderMutasiId));
 
         var layananAsalId = request.LayananAsalId.Trim();
         var layananTujuanId = request.LayananTujuanId.Trim();
@@ -95,10 +104,6 @@ public class LogistikMedisMutasiKeluarDispatchBatchHandler
 
         var layananAsal = GetLayanan(layananAsalId, nameof(request.LayananAsalId));
         var layananTujuan = GetLayanan(layananTujuanId, nameof(request.LayananTujuanId));
-
-        var orderMutasiId = request.OrderMutasiId?.Trim() ?? string.Empty;
-        if (orderMutasiId == "-")
-            orderMutasiId = string.Empty;
 
         ILookup<string, LogistikMedisStokBatchRowDto>? stokBatchesByBrg = null;
 
@@ -133,10 +138,14 @@ public class LogistikMedisMutasiKeluarDispatchBatchHandler
                     foreach (var fefoBatch in batches)
                     {
                         var take = Math.Min(remaining, fefoBatch.QtySisa);
+                        var fefoEd = (fefoBatch.TglEd ?? string.Empty).Trim();
+                        if (string.Equals(fefoEd, "3000-01-01", StringComparison.Ordinal))
+                            fefoEd = string.Empty;
+
                         preparedItems.Add(MutasiBrgItemModel.Create(
                             brg: brg.ToReff(),
                             batchNo: fefoBatch.NoBatch ?? string.Empty,
-                            expiredDate: fefoBatch.TglEd ?? string.Empty,
+                            expiredDate: fefoEd,
                             qtyKirim: take,
                             satuan: satuan));
                         remaining -= take;
@@ -147,10 +156,40 @@ public class LogistikMedisMutasiKeluarDispatchBatchHandler
                 }
             }
 
-            if (isPharmacy && (string.IsNullOrWhiteSpace(expiredDate) || !DateTime.TryParse(expiredDate, out _)))
-                throw new ArgumentException(
-                    $"ExpiredDate wajib diisi atau tersedia dari batch stok untuk barang farmasi '{brg.BrgName}' ({groupRekDkId}).",
-                    nameof(item.ExpiredDate));
+            if (isPharmacy)
+            {
+                var isSentinel = string.Equals(expiredDate, "3000-01-01", StringComparison.Ordinal);
+                var isEmptyOrSentinel = string.IsNullOrWhiteSpace(expiredDate) || isSentinel;
+
+                if (!isEmptyOrSentinel)
+                {
+                    if (!DateTime.TryParse(expiredDate, out _))
+                        throw new ArgumentException(
+                            $"ExpiredDate wajib diisi atau tersedia dari batch stok untuk barang farmasi '{brg.BrgName}' ({groupRekDkId}).",
+                            nameof(item.ExpiredDate));
+                }
+                else
+                {
+                    stokBatchesByBrg ??= (_bffDal.ListStokBatch(layananAsalId) ?? [])
+                        .Where(x => x.QtySisa > 0m)
+                        .ToLookup(x => x.BrgId, StringComparer.OrdinalIgnoreCase);
+
+                    var hasNoEdLot = stokBatchesByBrg[brg.BrgId].Any(x =>
+                        string.Equals((x.NoBatch ?? string.Empty).Trim(), batchNo, StringComparison.OrdinalIgnoreCase)
+                        && (string.IsNullOrWhiteSpace(x.TglEd) || string.Equals(x.TglEd.Trim(), "3000-01-01", StringComparison.Ordinal)));
+
+                    if (!hasNoEdLot)
+                        throw new ArgumentException(
+                            $"ExpiredDate wajib diisi atau tersedia dari batch stok untuk barang farmasi '{brg.BrgName}' ({groupRekDkId}).",
+                            nameof(item.ExpiredDate));
+
+                    expiredDate = string.Empty;
+                }
+            }
+            else if (string.Equals(expiredDate, "3000-01-01", StringComparison.Ordinal))
+            {
+                expiredDate = string.Empty;
+            }
 
             preparedItems.Add(MutasiBrgItemModel.Create(
                 brg: brg.ToReff(),
@@ -176,41 +215,36 @@ public class LogistikMedisMutasiKeluarDispatchBatchHandler
             mutasi.AddItem(preparedItem);
         }
 
-        _sqlDatabase.ExecuteTransaction((conn, trans) =>
+        using var trans = TransHelper.NewScope();
+
+        mutasi.Dispatch(userId, now);
+
+        await MutasiStockTransferHelper.DispatchItemsToTransitAsync(
+            _mediator,
+            mutasi,
+            userId,
+            now,
+            cancellationToken);
+
+        MutasiStockTransferHelper.RecordOrderMutasiFulfillmentIfLinked(
+            _orderMutasiRepo,
+            mutasi,
+            userId,
+            now);
+
+        _mutasiBrgRepo.SaveChanges(mutasi);
+        trans.Complete();
+
+        try
         {
-            mutasi.Dispatch(userId, now);
-            _movementService.DeductStock(mutasi, conn, trans);
+            await _refreshNotifier.NotifyRefreshAsync(mutasi.LayananTujuan.LayananId, "MutasiBrgDispatch", cancellationToken);
+        }
+        catch
+        {
+            // Best-effort notification after commit
+        }
 
-            if (!string.IsNullOrWhiteSpace(mutasi.OrderMutasiId) && _orderMutasiRepo is not null)
-            {
-                var orderKey = OrderMutasiModel.Key(mutasi.OrderMutasiId);
-                var orderMaybe = _orderMutasiRepo.LoadEntity(orderKey);
-                if (orderMaybe.HasValue)
-                {
-                    var orderMutasi = orderMaybe.Value;
-                    if (orderMutasi.State == OrderMutasiStateEnum.Approved)
-                    {
-                        var isFulfilled = orderMutasi.ListItem.Count > 0 && orderMutasi.ListItem.All(orderItem =>
-                        {
-                            var dispatchedQty = mutasi.ListItem
-                                .Where(x => x.Brg.BrgId == orderItem.Brg.BrgId)
-                                .Sum(x => x.QtyKirim);
-                            return dispatchedQty >= orderItem.Qty;
-                        });
-
-                        if (isFulfilled)
-                        {
-                            orderMutasi.Complete();
-                            _orderMutasiRepo.SaveChanges(orderMutasi);
-                        }
-                    }
-                }
-            }
-
-            _mutasiBrgRepo.SaveChanges(mutasi, conn, trans);
-        });
-
-        return Task.FromResult(new LogistikMedisMutasiKeluarDispatchBatchResponse(mutasi.MutasiBrgId));
+        return new LogistikMedisMutasiKeluarDispatchBatchResponse(mutasi.MutasiBrgId);
     }
 
     private LayananType GetLayanan(string layananId, string paramName)

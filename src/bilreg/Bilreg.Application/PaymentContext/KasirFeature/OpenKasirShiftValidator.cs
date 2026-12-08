@@ -7,8 +7,7 @@ public class OpenKasirShiftValidator : AbstractValidator<OpenKasirShiftCommand>
     public OpenKasirShiftValidator()
     {
         RuleFor(x => x.KodeShift)
-            .NotEmpty().WithMessage("Kode shift wajib diisi.")
-            .Must(k => k == "1" || k == "2" || k == "3").WithMessage("Kode shift harus bernilai '1', '2', atau '3'.");
+            .NotEmpty().WithMessage("Kode shift wajib diisi.");
 
         RuleFor(x => x.KasirId)
             .NotEmpty().WithMessage("KasirId wajib diisi.");

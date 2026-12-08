@@ -15,7 +15,8 @@ public class OrderMutasiModel : IOrderMutasiKey
         LayananReff layananOrder, LayananReff layananTujuan, 
         ApprovalType approval, ApprovalType rejection, string orderNote, 
         AuditTrailType auditTrail, IEnumerable<OrderMutasiItemModel> listItem,
-        OrderMutasiPriorityEnum priority = OrderMutasiPriorityEnum.Rutin)
+        OrderMutasiPriorityEnum priority = OrderMutasiPriorityEnum.Rutin,
+        string decisionReason = "")
     {
         OrderMutasiId = orderMutasiId;
         OrderMutasiDate = orderMutasiDate;
@@ -25,6 +26,7 @@ public class OrderMutasiModel : IOrderMutasiKey
         Approval = approval;
         Rejection = rejection;
         OrderNote = orderNote;
+        DecisionReason = decisionReason ?? string.Empty;
         AuditTrail = auditTrail;
         Priority = priority;
 
@@ -78,6 +80,7 @@ public class OrderMutasiModel : IOrderMutasiKey
     public ApprovalType Approval { get; private set; }
     public ApprovalType Rejection { get; private set; }
     public string OrderNote { get; private set; }
+    public string DecisionReason { get; private set; }
 
     public AuditTrailType AuditTrail { get; init; }
 
@@ -131,6 +134,9 @@ public class OrderMutasiModel : IOrderMutasiKey
     public void RemoveItem(IBrgKey key, string? userId = null, DateTime? trxDate = null)
     {
         GuardStatus(OrderMutasiStateEnum.Draft, OrderMutasiStateEnum.Submitted);
+        if (State == OrderMutasiStateEnum.Submitted && _listItem.Count <= 1)
+            throw new InvalidOperationException("Order Mutasi yang diajukan harus memiliki minimal 1 item.");
+
         _listItem.RemoveAll(x => x.Brg.BrgId == key.BrgId);
         Reorder();
         if (!string.IsNullOrWhiteSpace(userId))
@@ -167,6 +173,7 @@ public class OrderMutasiModel : IOrderMutasiKey
     public void Approve(string userId, DateTime? trxDate = null)
     {
         GuardStatus(OrderMutasiStateEnum.Submitted);
+        GuardHasItem();
         var now = trxDate ?? DateTime.Now;
         State = OrderMutasiStateEnum.Approved;
         Approval = new ApprovalType(userId, now);
@@ -176,10 +183,14 @@ public class OrderMutasiModel : IOrderMutasiKey
     public void Reject(string note, string userId, DateTime? trxDate = null)
     {
         GuardStatus(OrderMutasiStateEnum.Submitted);
+        var trimmed = (note ?? string.Empty).Trim();
+        if (trimmed.Length < 5)
+            throw new ArgumentException("Alasan penolakan minimal 5 karakter", nameof(note));
+
         var now = trxDate ?? DateTime.Now;
         State = OrderMutasiStateEnum.Rejected;
         Rejection = new ApprovalType(userId, now);
-        UpdateNote(note);
+        DecisionReason = trimmed;
         AuditTrail.Modif(userId, now);
     }
 
@@ -203,14 +214,30 @@ public class OrderMutasiModel : IOrderMutasiKey
         AuditTrail.Modif(userId, trxDate ?? DateTime.Now);
     }
 
+    public void RevertFulfillment(IBrgKey brgKey, decimal cancelledQty, string userId, DateTime? trxDate = null)
+    {
+        GuardStatus(OrderMutasiStateEnum.Completed, OrderMutasiStateEnum.PartiallyFulfilled);
+        var item = _listItem.FirstOrDefault(x => x.Brg.BrgId == brgKey.BrgId)
+            ?? throw new ArgumentException("Item tidak ditemukan");
+
+        item.SubtractFulfilledQty(cancelledQty);
+
+        State = _listItem.All(x => x.QtyTerpenuhi == 0m)
+            ? OrderMutasiStateEnum.Approved
+            : OrderMutasiStateEnum.PartiallyFulfilled;
+
+        AuditTrail.Modif(userId, trxDate ?? DateTime.Now);
+    }
+
     public void ForceClose(string reason, string userId, DateTime? trxDate = null)
     {
         GuardStatus(OrderMutasiStateEnum.Approved, OrderMutasiStateEnum.PartiallyFulfilled);
-        if (string.IsNullOrWhiteSpace(reason))
-            throw new ArgumentException("Alasan force close wajib diisi", nameof(reason));
+        var trimmed = (reason ?? string.Empty).Trim();
+        if (trimmed.Length < 5)
+            throw new ArgumentException("Alasan force close wajib diisi minimal 5 karakter", nameof(reason));
 
         State = OrderMutasiStateEnum.ForceClosed;
-        UpdateNote(reason);
+        DecisionReason = trimmed;
         AuditTrail.Modif(userId, trxDate ?? DateTime.Now);
     }
 
@@ -224,10 +251,7 @@ public class OrderMutasiModel : IOrderMutasiKey
         GuardStatus(OrderMutasiStateEnum.Draft, OrderMutasiStateEnum.Submitted, OrderMutasiStateEnum.Approved);
 
         State = OrderMutasiStateEnum.Cancelled;
-        if (!string.IsNullOrWhiteSpace(reason))
-        {
-            UpdateNote(reason);
-        }
+        DecisionReason = reason?.Trim() ?? string.Empty;
         AuditTrail.Batal(userId, trxDate ?? DateTime.Now);
     }
 
@@ -312,4 +336,5 @@ public record OrderMutasiHeaderView(string OrderMutasiId,
     DateTime OrderMutasiDate, OrderMutasiStateEnum State,
     LayananReff LayananOrder, LayananReff LayananTujuan,
     OrderMutasiPriorityEnum Priority = OrderMutasiPriorityEnum.Rutin,
-    string OrderNote = "-") : IOrderMutasiKey;
+    string OrderNote = "-",
+    string DecisionReason = "") : IOrderMutasiKey;

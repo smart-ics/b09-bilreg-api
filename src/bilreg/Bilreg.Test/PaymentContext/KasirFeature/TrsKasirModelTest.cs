@@ -40,6 +40,7 @@ public class TrsKasirModelTest
         sut.JenisTrs.Should().Be(KasirConst.JenisTrsTerima);
         sut.ShiftId.Should().Be("SH00000001");
         sut.KasirId.Should().Be("KASIR-01");
+        sut.KasirName.Should().Be(string.Empty);
         sut.RegId.Should().Be("REG-001");
         sut.PasienId.Should().Be("RM-001");
         sut.PasienName.Should().Be("Tn. Budi Santoso");

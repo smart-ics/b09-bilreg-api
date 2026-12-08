@@ -10,6 +10,8 @@ public class GetTransaksiKasirDetailQueryTest
 {
     private readonly Mock<ITrsKasirRepo> _trsKasirRepoMock;
     private readonly Mock<ITrsKasirItemDal> _trsKasirItemDalMock;
+    private readonly Mock<IKasirShiftRepo> _kasirShiftRepoMock;
+    private readonly Mock<IKasirReceiptContextDal> _receiptContextDalMock;
     private readonly GetTransaksiKasirDetailHandler _sut;
     private readonly GetTransaksiKasirDetailValidator _validator;
 
@@ -19,7 +21,17 @@ public class GetTransaksiKasirDetailQueryTest
     {
         _trsKasirRepoMock = new Mock<ITrsKasirRepo>();
         _trsKasirItemDalMock = new Mock<ITrsKasirItemDal>();
-        _sut = new GetTransaksiKasirDetailHandler(_trsKasirRepoMock.Object, _trsKasirItemDalMock.Object);
+        _kasirShiftRepoMock = new Mock<IKasirShiftRepo>();
+        _receiptContextDalMock = new Mock<IKasirReceiptContextDal>();
+        _receiptContextDalMock.Setup(x => x.GetNamaLoket(It.IsAny<string>())).Returns("Loket Kasir 01");
+        _receiptContextDalMock.Setup(x => x.GetNamaShift(It.IsAny<string>())).Returns("Shift 1 - Pagi");
+        _receiptContextDalMock.Setup(x => x.GetPenjaminName(It.IsAny<string>())).Returns("BPJS KESEHATAN");
+
+        _sut = new GetTransaksiKasirDetailHandler(
+            _trsKasirRepoMock.Object,
+            _trsKasirItemDalMock.Object,
+            _kasirShiftRepoMock.Object,
+            _receiptContextDalMock.Object);
         _validator = new GetTransaksiKasirDetailValidator();
     }
 
@@ -39,7 +51,8 @@ public class GetTransaksiKasirDetailQueryTest
             keterangan: "Pembayaran rawat jalan",
             totalNilai: 300_000m,
             payments: new[] { pTunai, pDebit },
-            trsTime: FixedNow);
+            trsTime: FixedNow,
+            kasirName: "Petugas Kasir 01");
 
         var expectedItems = new List<TrsKasirItemDto>
         {
@@ -47,9 +60,20 @@ public class GetTransaksiKasirDetailQueryTest
             new("KI002", model.TrsKasirId, 2, "BL26000002", "RG26000001", "LAY02", "Pemeriksaan Lab", 150_000m, 150_000m)
         };
 
+        var shift = KasirShiftModel.OpenShift(
+            kodeShift: "1",
+            kasirId: "KASIR-01",
+            loket: "LOKET-01",
+            saldoAwal: 100_000m,
+            openTime: FixedNow.AddHours(-1));
+
         _trsKasirRepoMock
             .Setup(x => x.GetKey(model.TrsKasirId))
             .Returns(model);
+
+        _kasirShiftRepoMock
+            .Setup(x => x.GetKey(model.ShiftId))
+            .Returns(shift);
 
         _trsKasirItemDalMock
             .Setup(x => x.ListDataByTrsKasir(model.TrsKasirId))
@@ -75,6 +99,12 @@ public class GetTransaksiKasirDetailQueryTest
         result.TotalNilai.Should().Be(300_000m);
         result.StatusTrs.Should().Be(KasirConst.StatusTrsBerhasil);
         result.IsVoid.Should().BeFalse();
+        result.KodeShift.Should().Be("1");
+        result.NamaShift.Should().Be("Shift 1 - Pagi");
+        result.Loket.Should().Be("LOKET-01");
+        result.NamaLoket.Should().Be("Loket Kasir 01");
+        result.NamaKasir.Should().Be("Petugas Kasir 01");
+        result.PenjaminName.Should().Be("BPJS KESEHATAN");
 
         result.Payments.Should().HaveCount(2);
         var pList = result.Payments.ToList();

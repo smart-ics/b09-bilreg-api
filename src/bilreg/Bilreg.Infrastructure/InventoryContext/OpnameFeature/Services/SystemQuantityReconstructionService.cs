@@ -22,22 +22,26 @@ public record ReconstructedRowDto(
 public class SystemQuantityReconstructionService : ISystemQuantityReconstructionService
 {
     private readonly ISqlDatabase? _sqlDatabase;
+    private readonly ISqlServerClock? _sqlServerClock;
     private readonly Func<string, DynamicParameters, CancellationToken, Task<IEnumerable<ReconstructedRowDto>>>? _queryExecutor;
 
-    public SystemQuantityReconstructionService(ISqlDatabase sqlDatabase)
+    public SystemQuantityReconstructionService(ISqlDatabase sqlDatabase, ISqlServerClock? sqlServerClock = null)
     {
         _sqlDatabase = sqlDatabase ?? throw new ArgumentNullException(nameof(sqlDatabase));
+        _sqlServerClock = sqlServerClock;
     }
 
-    internal SystemQuantityReconstructionService(IOptions<DatabaseOptions> options)
-        : this(new SqlDatabase(options))
+    internal SystemQuantityReconstructionService(IOptions<DatabaseOptions> options, ISqlServerClock? sqlServerClock = null)
+        : this(new SqlDatabase(options), sqlServerClock)
     {
     }
 
     internal SystemQuantityReconstructionService(
-        Func<string, DynamicParameters, CancellationToken, Task<IEnumerable<ReconstructedRowDto>>> queryExecutor)
+        Func<string, DynamicParameters, CancellationToken, Task<IEnumerable<ReconstructedRowDto>>> queryExecutor,
+        ISqlServerClock? sqlServerClock = null)
     {
         _queryExecutor = queryExecutor ?? throw new ArgumentNullException(nameof(queryExecutor));
+        _sqlServerClock = sqlServerClock;
     }
 
     public static decimal CalculateReconstructedQuantity(decimal currentQty, decimal inAfterCutoff, decimal outAfterCutoff) =>
@@ -111,11 +115,14 @@ public class SystemQuantityReconstructionService : ISystemQuantityReconstruction
         if (string.IsNullOrWhiteSpace(layananId))
             return new Dictionary<ItemTupleKey, decimal>();
 
-        var (sql, parameters) = BuildQuery(layananId, cutoffTime, filterBrgIds);
+        var utcCutoffTime = StockOpnameSessionModel.NormalizeToUtc(cutoffTime);
 
         IEnumerable<ReconstructedRowDto> rows;
         if (_queryExecutor != null)
         {
+            var offset = _sqlServerClock?.GetUtcOffset() ?? TimeSpan.Zero;
+            var localCutoffTime = utcCutoffTime + offset;
+            var (sql, parameters) = BuildQuery(layananId, localCutoffTime, filterBrgIds);
             rows = await _queryExecutor(sql, parameters, cancellationToken);
         }
         else
@@ -126,6 +133,13 @@ public class SystemQuantityReconstructionService : ISystemQuantityReconstruction
                 await conn.OpenAsync(cancellationToken);
             }
 
+            var offset = _sqlServerClock != null
+                ? _sqlServerClock.GetUtcOffset()
+                : TimeSpan.FromMinutes(await conn.ExecuteScalarAsync<int>(
+                    new CommandDefinition("SELECT DATEDIFF(MINUTE, GETUTCDATE(), GETDATE())", cancellationToken: cancellationToken)));
+
+            var localCutoffTime = utcCutoffTime + offset;
+            var (sql, parameters) = BuildQuery(layananId, localCutoffTime, filterBrgIds);
             var commandDef = new CommandDefinition(sql, parameters, commandTimeout: 120, cancellationToken: cancellationToken);
             rows = await conn.QueryAsync<ReconstructedRowDto>(commandDef);
         }

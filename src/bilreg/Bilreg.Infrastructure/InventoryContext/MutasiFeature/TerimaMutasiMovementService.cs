@@ -5,6 +5,7 @@ using Bilreg.Application.InventoryContext.MutasiFeature;
 using Bilreg.Domain.InventoryContext;
 using Bilreg.Domain.InventoryContext.MutasiFeature;
 using Dapper;
+using Nuna.Lib.AutoNumberHelper;
 using Nuna.Lib.DataAccessHelper;
 
 namespace Bilreg.Infrastructure.InventoryContext.MutasiFeature;
@@ -65,7 +66,7 @@ public class TerimaMutasiMovementService : ITerimaMutasiMovementService
                     ? item.Satuan.SatuanId
                     : layer.SatuanId;
 
-                InsertBuku(conn, trans, MutasiLegacyIdGenerator.NextId("BK"), layer.BrgId, transitLayananId,
+                InsertBuku(conn, trans, NextLegacyId("BK"), layer.BrgId, transitLayananId,
                     layer.PoNo, layer.DoNo, layer.ExpiredDate, layer.BatchNo,
                     stokIn: 0m, stokOut: take, layer.Hpp,
                     terimaMutasiId, tglJamMutasi, tglMutasi, jamMutasi,
@@ -76,7 +77,7 @@ public class TerimaMutasiMovementService : ITerimaMutasiMovementService
                     layer.PoNo, layer.DoNo, satuanId,
                     terimaMutasiId, tglMutasi, jamMutasi);
 
-                InsertBuku(conn, trans, MutasiLegacyIdGenerator.NextId("BK"), layer.BrgId, tujuanLayananId,
+                InsertBuku(conn, trans, NextLegacyId("BK"), layer.BrgId, tujuanLayananId,
                     layer.PoNo, layer.DoNo, layer.ExpiredDate, layer.BatchNo,
                     stokIn: take, stokOut: 0m, layer.Hpp,
                     terimaMutasiId, tglJamMutasi, tglMutasi, jamMutasi,
@@ -102,9 +103,13 @@ public class TerimaMutasiMovementService : ITerimaMutasiMovementService
             ORDER BY fd_tgl_ed ASC, fs_kd_trs ASC
             """;
 
+        var dp = new DynamicParameters();
+        dp.AddParam("@MutasiBrgId", SafeSubstring(mutasiBrgId, 10), SqlDbType.VarChar);
+        dp.AddParam("@TransitLayananId", SafeSubstring(transitLayananId, 5), SqlDbType.VarChar);
+
         var rows = conn.Query<BukuInRow>(
             sql,
-            new { MutasiBrgId = mutasiBrgId, TransitLayananId = transitLayananId },
+            dp,
             transaction: trans
         ).ToList();
 
@@ -144,18 +149,18 @@ public class TerimaMutasiMovementService : ITerimaMutasiMovementService
             ORDER BY fs_kd_trs DESC
             """;
 
+        var findDp = new DynamicParameters();
+        findDp.AddParam("@TransitLayananId", SafeSubstring(transitLayananId, 5), SqlDbType.VarChar);
+        findDp.AddParam("@BrgId", SafeSubstring(layer.BrgId, 13), SqlDbType.VarChar);
+        findDp.AddParam("@BatchNo", SafeSubstring(layer.BatchNo, 15), SqlDbType.VarChar);
+        findDp.AddParam("@ExpiredDate", SafeSubstring(layer.ExpiredDate, 10), SqlDbType.VarChar);
+        findDp.AddParam("@Hpp", layer.Hpp, SqlDbType.Decimal);
+        findDp.AddParam("@DoNo", SafeSubstring(layer.DoNo, 10), SqlDbType.VarChar);
+        findDp.AddParam("@PoNo", SafeSubstring(layer.PoNo, 10), SqlDbType.VarChar);
+
         var existing = conn.QueryFirstOrDefault<StokRow>(
             findSql,
-            new
-            {
-                TransitLayananId = transitLayananId,
-                BrgId = layer.BrgId,
-                BatchNo = layer.BatchNo,
-                ExpiredDate = layer.ExpiredDate,
-                Hpp = layer.Hpp,
-                DoNo = layer.DoNo,
-                PoNo = layer.PoNo
-            },
+            findDp,
             transaction: trans);
 
         if (existing is null)
@@ -169,7 +174,10 @@ public class TerimaMutasiMovementService : ITerimaMutasiMovementService
             SET fn_qty = fn_qty - @Qty
             WHERE fs_kd_trs = @TrsId
             """;
-        conn.Execute(updateSql, new { Qty = qtyToDeduct, TrsId = existing.fs_kd_trs }, transaction: trans);
+        var updateDp = new DynamicParameters();
+        updateDp.AddParam("@Qty", qtyToDeduct, SqlDbType.Decimal);
+        updateDp.AddParam("@TrsId", SafeSubstring(existing.fs_kd_trs, 10), SqlDbType.VarChar);
+        conn.Execute(updateSql, updateDp, transaction: trans);
     }
 
     private static TransitBukuLayer DeductTransitStokFallback(
@@ -190,9 +198,14 @@ public class TerimaMutasiMovementService : ITerimaMutasiMovementService
             ORDER BY fs_kd_trs DESC
             """;
 
+        var findDp = new DynamicParameters();
+        findDp.AddParam("@TransitLayananId", SafeSubstring(transitLayananId, 5), SqlDbType.VarChar);
+        findDp.AddParam("@BrgId", SafeSubstring(layer.BrgId, 13), SqlDbType.VarChar);
+        findDp.AddParam("@BatchNo", SafeSubstring(layer.BatchNo, 15), SqlDbType.VarChar);
+
         var existing = conn.QueryFirstOrDefault<StokRow>(
             findSql,
-            new { TransitLayananId = transitLayananId, BrgId = layer.BrgId, BatchNo = layer.BatchNo },
+            findDp,
             transaction: trans);
 
         if (existing is null)
@@ -203,7 +216,10 @@ public class TerimaMutasiMovementService : ITerimaMutasiMovementService
             SET fn_qty = fn_qty - @Qty
             WHERE fs_kd_trs = @TrsId
             """;
-        conn.Execute(updateSql, new { Qty = qtyToDeduct, TrsId = existing.fs_kd_trs }, transaction: trans);
+        var updateDp = new DynamicParameters();
+        updateDp.AddParam("@Qty", qtyToDeduct, SqlDbType.Decimal);
+        updateDp.AddParam("@TrsId", SafeSubstring(existing.fs_kd_trs, 10), SqlDbType.VarChar);
+        conn.Execute(updateSql, updateDp, transaction: trans);
 
         return new TransitBukuLayer(
             layer.BrgId,
@@ -247,18 +263,18 @@ public class TerimaMutasiMovementService : ITerimaMutasiMovementService
             ORDER BY fs_kd_trs DESC
             """;
 
+        var findDp = new DynamicParameters();
+        findDp.AddParam("@LayananId", SafeSubstring(layananId, 5), SqlDbType.VarChar);
+        findDp.AddParam("@BrgId", SafeSubstring(brgId, 13), SqlDbType.VarChar);
+        findDp.AddParam("@BatchNo", SafeSubstring(batchNo, 15), SqlDbType.VarChar);
+        findDp.AddParam("@ExpiredDate", SafeSubstring(expiredDate, 10), SqlDbType.VarChar);
+        findDp.AddParam("@Hpp", hpp, SqlDbType.Decimal);
+        findDp.AddParam("@DoNo", SafeSubstring(doNo, 10), SqlDbType.VarChar);
+        findDp.AddParam("@PoNo", SafeSubstring(poNo, 10), SqlDbType.VarChar);
+
         var existing = conn.QueryFirstOrDefault<StokRow>(
             findSql,
-            new
-            {
-                LayananId = SafeSubstring(layananId, 5),
-                BrgId = SafeSubstring(brgId, 13),
-                BatchNo = SafeSubstring(batchNo, 15),
-                ExpiredDate = SafeSubstring(expiredDate, 10),
-                Hpp = hpp,
-                DoNo = SafeSubstring(doNo, 10),
-                PoNo = SafeSubstring(poNo, 10)
-            },
+            findDp,
             transaction: trans);
 
         if (existing is not null)
@@ -268,7 +284,10 @@ public class TerimaMutasiMovementService : ITerimaMutasiMovementService
                 SET fn_qty = fn_qty + @Qty
                 WHERE fs_kd_trs = @TrsId
                 """;
-            conn.Execute(updateSql, new { Qty = qty, TrsId = existing.fs_kd_trs }, transaction: trans);
+            var updateDp = new DynamicParameters();
+            updateDp.AddParam("@Qty", qty, SqlDbType.Decimal);
+            updateDp.AddParam("@TrsId", SafeSubstring(existing.fs_kd_trs, 10), SqlDbType.VarChar);
+            conn.Execute(updateSql, updateDp, transaction: trans);
             return;
         }
 
@@ -290,7 +309,7 @@ public class TerimaMutasiMovementService : ITerimaMutasiMovementService
             """;
 
         var dp = new DynamicParameters();
-        dp.AddParam("@fs_kd_trs", MutasiLegacyIdGenerator.NextId("ST"), SqlDbType.VarChar);
+        dp.AddParam("@fs_kd_trs", NextLegacyId("ST"), SqlDbType.VarChar);
         dp.AddParam("@fs_kd_barang", SafeSubstring(brgId, 13), SqlDbType.VarChar);
         dp.AddParam("@fs_kd_layanan", SafeSubstring(layananId, 5), SqlDbType.VarChar);
         dp.AddParam("@fs_kd_po", SafeSubstring(poNo, 10), SqlDbType.VarChar);
@@ -416,6 +435,41 @@ public class TerimaMutasiMovementService : ITerimaMutasiMovementService
         decimal fn_stok_in,
         decimal fn_hpp,
         string fs_kd_satuan);
+
+    private static readonly object IdLock = new();
+    private static readonly Dictionary<string, string> LastIds = new(StringComparer.Ordinal);
+    private const string Base36Alphabet = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+
+    private static string NextLegacyId(string prefix)
+    {
+        lock (IdLock)
+        {
+            var candidate = NunaId.NewLegacyCompact(prefix);
+            if (candidate.Length > 10)
+                candidate = candidate[..10];
+
+            if (LastIds.TryGetValue(prefix, out var last)
+                && string.Compare(candidate, last, StringComparison.Ordinal) <= 0)
+            {
+                var chars = last.ToCharArray();
+                for (var i = chars.Length - 1; i >= prefix.Length; i--)
+                {
+                    var idx = Base36Alphabet.IndexOf(chars[i]);
+                    if (idx < 0) continue;
+                    if (idx < Base36Alphabet.Length - 1)
+                    {
+                        chars[i] = Base36Alphabet[idx + 1];
+                        break;
+                    }
+                    chars[i] = Base36Alphabet[0];
+                }
+                candidate = new string(chars);
+            }
+
+            LastIds[prefix] = candidate;
+            return candidate;
+        }
+    }
 
     private sealed record StokRow(
         string fs_kd_trs,

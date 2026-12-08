@@ -8,6 +8,7 @@ using Bilreg.Application.BrgContext.BrgFeature;
 using Bilreg.Application.ChargeContext.TarifFeature;
 using Bilreg.Application.PaymentContext.TrsBillingFeature;
 using Bilreg.Application.Shared.BillingLockFeature;
+using Bilreg.Application.Shared.EmrLabelFeature;
 using Bilreg.Domain.AccountingContext.JurnalFeature;
 using Bilreg.Domain.AccountingContext.UnitFeature;
 using Bilreg.Domain.AdmisiContext.JaminanFeature;
@@ -18,6 +19,7 @@ using Bilreg.Domain.BrgContext.BrgFeature;
 using Bilreg.Domain.ChargeContext.TarifFeature;
 using Bilreg.Domain.ChargeContext.TindakanFeature;
 using Bilreg.Domain.PaymentContext.TrsBillingFeature;
+using Bilreg.Domain.Shared.EmrLabelFeature;
 using MediatR;
 using Nuna.Lib.TransactionHelper;
 using Nuna.Lib.ValidationHelper;
@@ -66,6 +68,8 @@ public class TindakanCreateHandler : IRequestHandler<TdkCreateTindakanCmd, Tinda
     private readonly ITindakanBomProcessor? _tindakanBomProcessor;
     private readonly IBrgRepo? _brgRepo;
     private readonly IGroupRekRepo? _groupRekRepo;
+    private readonly IEmrLabelOutboundEnqueueService? _emrLabelEnqueueService;
+    private readonly ITindakanEmrLabelPayloadBuilder? _emrLabelPayloadBuilder;
 
     public TindakanCreateHandler(ITindakanRepo tindakanRepo,
         IRegRepo regRepo, ILayananRepo layananRepo, INilaiTarifRepo nilaiTarifRepo,
@@ -79,7 +83,9 @@ public class TindakanCreateHandler : IRequestHandler<TdkCreateTindakanCmd, Tinda
         IBillingLockValidationService billingLockValidator,
         ITindakanBomProcessor? tindakanBomProcessor = null,
         IBrgRepo? brgRepo = null,
-        IGroupRekRepo? groupRekRepo = null)
+        IGroupRekRepo? groupRekRepo = null,
+        IEmrLabelOutboundEnqueueService? emrLabelEnqueueService = null,
+        ITindakanEmrLabelPayloadBuilder? emrLabelPayloadBuilder = null)
     {
         _tindakanRepo = tindakanRepo;
         _regRepo = regRepo;
@@ -98,6 +104,8 @@ public class TindakanCreateHandler : IRequestHandler<TdkCreateTindakanCmd, Tinda
         _tindakanBomProcessor = tindakanBomProcessor;
         _brgRepo = brgRepo;
         _groupRekRepo = groupRekRepo;
+        _emrLabelEnqueueService = emrLabelEnqueueService;
+        _emrLabelPayloadBuilder = emrLabelPayloadBuilder;
     }
 
     public TindakanCreateHandler(ITindakanRepo tindakanRepo,
@@ -110,7 +118,7 @@ public class TindakanCreateHandler : IRequestHandler<TdkCreateTindakanCmd, Tinda
         IJurnalRepo jurnalRepo,
         ITglJamProvider tglJamProvider,
         IBillingLockValidationService billingLockValidator)
-        : this(tindakanRepo, regRepo, layananRepo, nilaiTarifRepo, komponenRepo, ppaRepo, tarifRepo, jaminanRepo, trsBillingRepo, addBillAppService, mapJaminanJkRepo, jurnalRepo, tglJamProvider, billingLockValidator, null, null, null)
+        : this(tindakanRepo, regRepo, layananRepo, nilaiTarifRepo, komponenRepo, ppaRepo, tarifRepo, jaminanRepo, trsBillingRepo, addBillAppService, mapJaminanJkRepo, jurnalRepo, tglJamProvider, billingLockValidator, null, null, null, null, null)
     {
     }
 
@@ -122,7 +130,7 @@ public class TindakanCreateHandler : IRequestHandler<TdkCreateTindakanCmd, Tinda
         IMapJaminanJkRepo mapJaminanJkRepo, 
         IJurnalRepo jurnalRepo,
         ITglJamProvider tglJamProvider)
-        : this(tindakanRepo, regRepo, layananRepo, nilaiTarifRepo, komponenRepo, ppaRepo, tarifRepo, jaminanRepo, null, addBillAppService, mapJaminanJkRepo, jurnalRepo, tglJamProvider, new NullBillingLockValidationService(), null, null, null)
+        : this(tindakanRepo, regRepo, layananRepo, nilaiTarifRepo, komponenRepo, ppaRepo, tarifRepo, jaminanRepo, null, addBillAppService, mapJaminanJkRepo, jurnalRepo, tglJamProvider, new NullBillingLockValidationService(), null, null, null, null, null)
     {
     }
 
@@ -249,6 +257,18 @@ public class TindakanCreateHandler : IRequestHandler<TdkCreateTindakanCmd, Tinda
                     _jurnalRepo.SaveChanges(jurnalBarang);
                 }
             }
+        }
+
+        if (_emrLabelEnqueueService != null && _emrLabelPayloadBuilder != null)
+        {
+            var labelPayloadJson = _emrLabelPayloadBuilder.BuildJson(tindakan, request.UserId);
+            _emrLabelEnqueueService.EnqueueOrUpdate(
+                regId: tindakan.Reg.RegId,
+                reffId: tindakan.TindakanId,
+                labelTypeId: EmrLabelTypeEnum.MedicalProcedure.ToCode(),
+                sourceContext: TindakanEmrLabelDeliveredHandler.SOURCE_CONTEXT,
+                payloadJson: labelPayloadJson,
+                createdAt: occurredAt);
         }
 
         trans.Complete();

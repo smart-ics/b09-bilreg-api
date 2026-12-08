@@ -13,7 +13,6 @@ public class VoidTransaksiKasirCommandTest
 {
     private readonly Mock<ITrsKasirRepo> _trsKasirRepoMock;
     private readonly Mock<ITrsKasirLegacyDal> _legacyDalMock;
-    private readonly Mock<IKasirSupervisorAuthDal> _supervisorAuthDalMock;
     private readonly Mock<IUsmanGetUserService> _usmanGetUserServiceMock;
     private readonly Mock<IKasirStatusSyncDal> _statusSyncDalMock;
     private readonly Mock<ITglJamProvider> _tglJamProviderMock;
@@ -26,7 +25,6 @@ public class VoidTransaksiKasirCommandTest
     {
         _trsKasirRepoMock = new Mock<ITrsKasirRepo>();
         _legacyDalMock = new Mock<ITrsKasirLegacyDal>();
-        _supervisorAuthDalMock = new Mock<IKasirSupervisorAuthDal>();
         _usmanGetUserServiceMock = new Mock<IUsmanGetUserService>();
         _usmanGetUserServiceMock
             .Setup(x => x.Execute(It.IsAny<UsmanGetUserRequest>()))
@@ -38,7 +36,6 @@ public class VoidTransaksiKasirCommandTest
         _sut = new VoidTransaksiKasirHandler(
             _trsKasirRepoMock.Object,
             _legacyDalMock.Object,
-            _supervisorAuthDalMock.Object,
             _usmanGetUserServiceMock.Object,
             _statusSyncDalMock.Object,
             _tglJamProviderMock.Object);
@@ -87,9 +84,9 @@ public class VoidTransaksiKasirCommandTest
             payments: new[] { pTunai },
             trsTime: FixedNow.AddHours(-1));
 
-        _supervisorAuthDalMock
-            .Setup(x => x.ValidateSupervisor("SPV01", "password123"))
-            .Returns(true);
+        _usmanGetUserServiceMock
+            .Setup(x => x.Execute(new UsmanGetUserRequest("SPV01", "password123", "Bilreg")))
+            .Returns(CreateUsmanUser("SPV01", "ksr-spv"));
 
         _trsKasirRepoMock
             .Setup(x => x.GetKey(model.TrsKasirId))
@@ -108,15 +105,15 @@ public class VoidTransaksiKasirCommandTest
         response.Should().NotBeNull();
         response.TrsKasirId.Should().Be(model.TrsKasirId);
         response.StatusTrs.Should().Be(KasirConst.StatusTrsVoid);
-        response.PetugasVoid.Should().Be("SPV01");
+        response.PetugasVoid.Should().Be("PG001");
         response.AlasanVoid.Should().Be("Salah nominal bayar tagihan pasien");
         response.TglVoid.Should().Be("2026-11-07");
         response.JamVoid.Should().Be("12:00:00");
 
         model.IsVoid.Should().BeTrue();
-        _supervisorAuthDalMock.Verify(x => x.ValidateSupervisor("SPV01", "password123"), Times.Once);
+        _usmanGetUserServiceMock.Verify(x => x.Execute(new UsmanGetUserRequest("SPV01", "password123", "Bilreg")), Times.Once);
         _trsKasirRepoMock.Verify(x => x.Save(model), Times.Once);
-        _legacyDalMock.Verify(x => x.Void(model.TrsKasirId, "2026-11-07", "12:00:00", "SPV01"), Times.Once);
+        _legacyDalMock.Verify(x => x.Void(model.TrsKasirId, "2026-11-07", "12:00:00", "PG001"), Times.Once);
         _statusSyncDalMock.Verify(x => x.Reversal("BL260001", model.TrsKasirId, "RG260001"), Times.Once);
     }
 
@@ -124,9 +121,9 @@ public class VoidTransaksiKasirCommandTest
     public async Task GivenInvalidSupervisor_WhenHandle_ThenThrowsBusinessValidationException()
     {
         // Arrange
-        _supervisorAuthDalMock
-            .Setup(x => x.ValidateSupervisor("SPV01", "wrongpass"))
-            .Returns(false);
+        _usmanGetUserServiceMock
+            .Setup(x => x.Execute(new UsmanGetUserRequest("SPV01", "wrongpass", "Bilreg")))
+            .Returns((UsmanGetUserResponse?)null!);
 
         var cmd = new VoidTransaksiKasirCommand(
             TrsKasirId: "DX00000001",
@@ -168,9 +165,9 @@ public class VoidTransaksiKasirCommandTest
     public async Task GivenNonExistentTransaction_WhenHandle_ThenThrowsKeyNotFoundException()
     {
         // Arrange
-        _supervisorAuthDalMock
-            .Setup(x => x.ValidateSupervisor("SPV01", "password123"))
-            .Returns(true);
+        _usmanGetUserServiceMock
+            .Setup(x => x.Execute(new UsmanGetUserRequest("SPV01", "password123", "Bilreg")))
+            .Returns(CreateUsmanUser("SPV01", "ksr-spv"));
 
         _trsKasirRepoMock
             .Setup(x => x.GetKey("DX99999999"))
@@ -209,9 +206,9 @@ public class VoidTransaksiKasirCommandTest
 
         model.Void("SUPERVISOR1", "Batal pertama tagihan", FixedNow.AddHours(-1));
 
-        _supervisorAuthDalMock
-            .Setup(x => x.ValidateSupervisor("SPV01", "password123"))
-            .Returns(true);
+        _usmanGetUserServiceMock
+            .Setup(x => x.Execute(new UsmanGetUserRequest("SPV01", "password123", "Bilreg")))
+            .Returns(CreateUsmanUser("SPV01", "ksr-spv"));
 
         _trsKasirRepoMock
             .Setup(x => x.GetKey(model.TrsKasirId))
@@ -266,9 +263,6 @@ public class VoidTransaksiKasirCommandTest
         _usmanGetUserServiceMock.Verify(
             x => x.Execute(new UsmanGetUserRequest("kasir-spv@email.com", "kasirspv123", "Bilreg")),
             Times.Once);
-        _supervisorAuthDalMock.Verify(
-            x => x.ValidateSupervisor(It.IsAny<string>(), It.IsAny<string>()),
-            Times.Never);
         _trsKasirRepoMock.Verify(x => x.Save(model), Times.Once);
         _legacyDalMock.Verify(x => x.Void(model.TrsKasirId, "2026-11-07", "12:00:00", "PG001"), Times.Once);
     }
@@ -339,64 +333,21 @@ public class VoidTransaksiKasirCommandTest
         _usmanGetUserServiceMock.Verify(
             x => x.Execute(new UsmanGetUserRequest("kasir@email.com", "kasir123", "Bilreg")),
             Times.Once);
-        _supervisorAuthDalMock.Verify(
-            x => x.ValidateSupervisor(It.IsAny<string>(), It.IsAny<string>()),
-            Times.Never);
         _trsKasirRepoMock.Verify(x => x.Save(It.IsAny<TrsKasirModel>()), Times.Never);
     }
 
     [Fact]
-    public async Task GivenUsmanThrowsException_WhenLegacySupervisorValid_ThenFallbackSucceeds()
+    public async Task GivenUsmanThrowsException_WhenHandle_ThenThrowsBusinessValidationExceptionWithoutFallback()
     {
         // Arrange
-        var model = CreateSampleBerhasilModel();
-
         _usmanGetUserServiceMock
             .Setup(x => x.Execute(new UsmanGetUserRequest("SPVLEGACY", "legacy123", "Bilreg")))
             .Throws(new ArgumentException("User invalid"));
 
-        _supervisorAuthDalMock
-            .Setup(x => x.ValidateSupervisor("SPVLEGACY", "legacy123"))
-            .Returns(true);
-
-        _trsKasirRepoMock
-            .Setup(x => x.GetKey(model.TrsKasirId))
-            .Returns(model);
-
-        var cmd = new VoidTransaksiKasirCommand(
-            TrsKasirId: model.TrsKasirId,
-            SupervisorUserId: "SPVLEGACY",
-            SupervisorPassword: "legacy123",
-            AlasanVoid: "Salah nominal bayar tagihan pasien");
-
-        // Act
-        var response = await _sut.Handle(cmd, CancellationToken.None);
-
-        // Assert
-        response.StatusTrs.Should().Be(KasirConst.StatusTrsVoid);
-        _usmanGetUserServiceMock.Verify(
-            x => x.Execute(new UsmanGetUserRequest("SPVLEGACY", "legacy123", "Bilreg")),
-            Times.Once);
-        _supervisorAuthDalMock.Verify(x => x.ValidateSupervisor("SPVLEGACY", "legacy123"), Times.Once);
-        _trsKasirRepoMock.Verify(x => x.Save(model), Times.Once);
-    }
-
-    [Fact]
-    public async Task GivenUsmanThrowsException_WhenLegacySupervisorInvalid_ThenThrowsBusinessValidationException()
-    {
-        // Arrange
-        _usmanGetUserServiceMock
-            .Setup(x => x.Execute(new UsmanGetUserRequest("SPVLEGACY", "wrongpass", "Bilreg")))
-            .Throws(new ArgumentException("User invalid"));
-
-        _supervisorAuthDalMock
-            .Setup(x => x.ValidateSupervisor("SPVLEGACY", "wrongpass"))
-            .Returns(false);
-
         var cmd = new VoidTransaksiKasirCommand(
             TrsKasirId: "DX00000001",
             SupervisorUserId: "SPVLEGACY",
-            SupervisorPassword: "wrongpass",
+            SupervisorPassword: "legacy123",
             AlasanVoid: "Salah nominal bayar tagihan pasien");
 
         // Act
@@ -406,8 +357,12 @@ public class VoidTransaksiKasirCommandTest
         await act.Should().ThrowAsync<BusinessValidationException>()
             .WithMessage("*Kredensial supervisor tidak valid atau user tidak memiliki hak otorisasi void kasir.*");
 
-        _supervisorAuthDalMock.Verify(x => x.ValidateSupervisor("SPVLEGACY", "wrongpass"), Times.Once);
+        _usmanGetUserServiceMock.Verify(
+            x => x.Execute(new UsmanGetUserRequest("SPVLEGACY", "legacy123", "Bilreg")),
+            Times.Once);
         _trsKasirRepoMock.Verify(x => x.Save(It.IsAny<TrsKasirModel>()), Times.Never);
+        _legacyDalMock.Verify(x => x.Void(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+        _statusSyncDalMock.Verify(x => x.Reversal(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
     }
 
     [Fact]

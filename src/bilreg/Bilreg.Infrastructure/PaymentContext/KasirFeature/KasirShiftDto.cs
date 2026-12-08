@@ -22,7 +22,8 @@ public record KasirShiftDto(
     string crtusr,
     string updtgl,
     string updjam,
-    string updusr)
+    string updusr,
+    string KasirName = "")
 {
     public static KasirShiftDto FromModel(KasirShiftModel model)
     {
@@ -44,7 +45,8 @@ public record KasirShiftDto(
             crtusr: model.Audit.Created.UserId,
             updtgl: model.Audit.Modified.Timestamp.ToString(DateFormatEnum.YMD),
             updjam: model.Audit.Modified.Timestamp.ToString(DateFormatEnum.HMS),
-            updusr: model.Audit.Modified.UserId);
+            updusr: model.Audit.Modified.UserId,
+            KasirName: model.KasirName);
     }
 
     public KasirShiftModel ToModel()
@@ -72,6 +74,7 @@ public record KasirShiftDto(
             totalTerimaSistem: TotalTerimaSistem,
             totalKeluarSistem: TotalKeluarSistem,
             statusShift: StatusShift,
-            audit: auditTrail);
+            audit: auditTrail,
+            kasirName: KasirName ?? string.Empty);
     }
 }

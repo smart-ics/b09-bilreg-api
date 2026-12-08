@@ -190,7 +190,24 @@ public class OrderMutasiModelTests
     }
 
     [Fact]
-    public void GivenSubmittedOrder_WhenSetItemQtyToZero_ThenItemIsRemoved()
+    public void GivenSubmittedOrder_WhenSetItemQtyToZeroWithMultipleItems_ThenItemIsRemoved()
+    {
+        // Arrange
+        var order = CreateDraftOrder();
+        order.AddItem(CreateItem("B01", qty: 10));
+        order.AddItem(CreateItem("B02", qty: 5));
+        order.Submit(LayananTujuan().ToReff(), "user-submit");
+
+        // Act
+        order.SetItemQty(SampleBrg("B01"), 0, "kepala-unit");
+
+        // Assert
+        order.ListItem.Should().HaveCount(1);
+        order.ListItem.First().Brg.BrgId.Should().Be("B02");
+    }
+
+    [Fact]
+    public void GivenSubmittedOrderWithSingleItem_WhenRemoveItem_ThenThrowsInvalidOperationException()
     {
         // Arrange
         var order = CreateDraftOrder();
@@ -198,10 +215,35 @@ public class OrderMutasiModelTests
         order.Submit(LayananTujuan().ToReff(), "user-submit");
 
         // Act
-        order.SetItemQty(SampleBrg("B01"), 0, "kepala-unit");
+        var act = () => order.RemoveItem(SampleBrg("B01"), "kepala-unit");
 
         // Assert
-        order.ListItem.Should().BeEmpty();
+        act.Should().Throw<InvalidOperationException>()
+            .WithMessage("*minimal 1 item*");
+    }
+
+    [Fact]
+    public void GivenSubmittedOrderWithoutItems_WhenApprove_ThenThrowsArgumentException()
+    {
+        // Arrange
+        var order = new OrderMutasiModel(
+            "OM-EMPTY",
+            DateTime.Now,
+            OrderMutasiStateEnum.Submitted,
+            LayananOrder().ToReff(),
+            LayananTujuan().ToReff(),
+            Bilreg.Domain.Shared.Helpers.CommonValueObjects.ApprovalType.Default,
+            Bilreg.Domain.Shared.Helpers.CommonValueObjects.ApprovalType.Default,
+            "Catatan",
+            Bilreg.Domain.Shared.Helpers.CommonValueObjects.AuditTrailType.Default,
+            []);
+
+        // Act
+        var act = () => order.Approve("kepala-unit");
+
+        // Assert
+        act.Should().Throw<ArgumentException>()
+            .WithMessage("*minimal 1 item*");
     }
 
     [Fact]
@@ -222,7 +264,7 @@ public class OrderMutasiModelTests
     }
 
     [Fact]
-    public void GivenSubmittedOrder_WhenReject_ThenStateBecomesRejectedWithNote()
+    public void GivenSubmittedOrder_WhenReject_ThenStateBecomesRejectedAndOrderNotePreserved()
     {
         // Arrange
         var order = CreateDraftOrder();
@@ -235,7 +277,24 @@ public class OrderMutasiModelTests
         // Assert
         order.State.Should().Be(OrderMutasiStateEnum.Rejected);
         order.Rejection.UserId.Should().Be("kepala-unit");
-        order.OrderNote.Should().Be("Stok pengaju masih mencukupi");
+        order.DecisionReason.Should().Be("Stok pengaju masih mencukupi");
+        order.OrderNote.Should().Be("Permintaan rutin mingguan");
+    }
+
+    [Fact]
+    public void GivenSubmittedOrder_WhenRejectWithShortReason_ThenThrowsArgumentException()
+    {
+        // Arrange
+        var order = CreateDraftOrder();
+        order.AddItem(CreateItem());
+        order.Submit(LayananTujuan().ToReff(), "user-submit");
+
+        // Act
+        var act = () => order.Reject("No  ", "kepala-unit");
+
+        // Assert
+        act.Should().Throw<ArgumentException>()
+            .WithMessage("*minimal 5 karakter*");
     }
 
     [Fact]
@@ -299,7 +358,45 @@ public class OrderMutasiModelTests
     }
 
     [Fact]
-    public void GivenPartiallyFulfilledOrder_WhenForceClose_ThenTransitionsToForceClosed()
+    public void GivenCompletedOrder_WhenRevertFulfillmentPartially_ThenTransitionsToPartiallyFulfilled()
+    {
+        // Arrange
+        var order = CreateDraftOrder();
+        order.AddItem(CreateItem("B01", qty: 10));
+        order.Submit(LayananTujuan().ToReff(), "user-submit", autoApprove: true);
+        order.RecordFulfillment(SampleBrg("B01"), 10, "petugas-gudang");
+
+        // Act
+        order.RevertFulfillment(SampleBrg("B01"), 4, "petugas-batal");
+
+        // Assert
+        order.State.Should().Be(OrderMutasiStateEnum.PartiallyFulfilled);
+        var b01 = order.ListItem.First();
+        b01.QtyTerpenuhi.Should().Be(6);
+        b01.SisaBackorder.Should().Be(4);
+    }
+
+    [Fact]
+    public void GivenPartiallyFulfilledOrder_WhenRevertFulfillmentCompletely_ThenTransitionsToApproved()
+    {
+        // Arrange
+        var order = CreateDraftOrder();
+        order.AddItem(CreateItem("B01", qty: 10));
+        order.Submit(LayananTujuan().ToReff(), "user-submit", autoApprove: true);
+        order.RecordFulfillment(SampleBrg("B01"), 6, "petugas-gudang");
+
+        // Act
+        order.RevertFulfillment(SampleBrg("B01"), 6, "petugas-batal");
+
+        // Assert
+        order.State.Should().Be(OrderMutasiStateEnum.Approved);
+        var b01 = order.ListItem.First();
+        b01.QtyTerpenuhi.Should().Be(0);
+        b01.SisaBackorder.Should().Be(10);
+    }
+
+    [Fact]
+    public void GivenPartiallyFulfilledOrder_WhenForceClose_ThenTransitionsToForceClosedAndOrderNotePreserved()
     {
         // AC-06: Penutupan paksa sisa backorder
         // Arrange
@@ -313,8 +410,25 @@ public class OrderMutasiModelTests
 
         // Assert
         order.State.Should().Be(OrderMutasiStateEnum.ForceClosed);
-        order.OrderNote.Should().Be("Stok distributor kosong nasional");
+        order.DecisionReason.Should().Be("Stok distributor kosong nasional");
+        order.OrderNote.Should().Be("Permintaan rutin mingguan");
         order.AuditTrail.Modified.UserId.Should().Be("kepala-gudang");
+    }
+
+    [Fact]
+    public void GivenForceCloseWithShortReason_WhenExecuted_ThenThrowsArgumentException()
+    {
+        // Arrange
+        var order = CreateDraftOrder();
+        order.AddItem(CreateItem("B01", qty: 10));
+        order.Submit(LayananTujuan().ToReff(), "user-submit", autoApprove: true);
+
+        // Act
+        var act = () => order.ForceClose("Abc ", "kepala-gudang");
+
+        // Assert
+        act.Should().Throw<ArgumentException>()
+            .WithMessage("*minimal 5 karakter*");
     }
 
     [Fact]
@@ -334,7 +448,7 @@ public class OrderMutasiModelTests
     }
 
     [Fact]
-    public void GivenUnfulfilledApprovedOrder_WhenCancel_ThenTransitionsToCancelled()
+    public void GivenUnfulfilledApprovedOrder_WhenCancel_ThenTransitionsToCancelledAndOrderNotePreserved()
     {
         // AC-07: Pembatalan saat belum ada pemenuhan mutasi
         // Arrange
@@ -347,7 +461,8 @@ public class OrderMutasiModelTests
 
         // Assert
         order.State.Should().Be(OrderMutasiStateEnum.Cancelled);
-        order.OrderNote.Should().Be("Unit tidak memerlukan lagi");
+        order.DecisionReason.Should().Be("Unit tidak memerlukan lagi");
+        order.OrderNote.Should().Be("Permintaan rutin mingguan");
         order.AuditTrail.IsVoided.Should().BeTrue();
         order.AuditTrail.Voided.UserId.Should().Be("user-batal");
     }

@@ -1,4 +1,5 @@
 using Bilreg.Application.PaymentContext.KasirFeature;
+using Bilreg.Application.Shared.ShiftFeature;
 using Bilreg.Domain.PaymentContext.KasirFeature;
 using Bilreg.Domain.Shared;
 using FluentAssertions;
@@ -11,7 +12,9 @@ namespace Bilreg.Test.PaymentContext.KasirFeature.UseCases;
 public class OpenKasirShiftCommandTest
 {
     private readonly Mock<IKasirShiftRepo> _kasirShiftRepoMock;
+    private readonly Mock<IShiftDal> _shiftDalMock;
     private readonly Mock<ITglJamProvider> _tglJamProviderMock;
+    private readonly Mock<IKasirReceiptContextDal> _receiptContextDalMock;
     private readonly OpenKasirShiftHandler _sut;
     private readonly OpenKasirShiftValidator _validator;
 
@@ -20,10 +23,25 @@ public class OpenKasirShiftCommandTest
     public OpenKasirShiftCommandTest()
     {
         _kasirShiftRepoMock = new Mock<IKasirShiftRepo>();
+        _shiftDalMock = new Mock<IShiftDal>();
         _tglJamProviderMock = new Mock<ITglJamProvider>();
+        _receiptContextDalMock = new Mock<IKasirReceiptContextDal>();
         _tglJamProviderMock.Setup(x => x.Now).Returns(FixedNow);
+        _receiptContextDalMock.Setup(x => x.GetNamaLoket(It.IsAny<string>())).Returns("Loket Kasir 01");
+        _receiptContextDalMock.Setup(x => x.GetNamaShift(It.IsAny<string>())).Returns("Shift 1 - Pagi");
 
-        _sut = new OpenKasirShiftHandler(_kasirShiftRepoMock.Object, _tglJamProviderMock.Object);
+        _shiftDalMock
+            .Setup(x => x.GetData("1"))
+            .Returns(new ShiftDto("1", "Shift 1 - Pagi", "07:00", "14:00", 1, true));
+        _shiftDalMock
+            .Setup(x => x.GetData("2"))
+            .Returns(new ShiftDto("2", "Shift 2 - Siang", "14:00", "21:00", 2, true));
+
+        _sut = new OpenKasirShiftHandler(
+            _kasirShiftRepoMock.Object,
+            _shiftDalMock.Object,
+            _tglJamProviderMock.Object,
+            _receiptContextDalMock.Object);
         _validator = new OpenKasirShiftValidator();
     }
 
@@ -35,7 +53,8 @@ public class OpenKasirShiftCommandTest
             KodeShift: "1",
             KasirId: "KASIR-01",
             Loket: "Loket 01",
-            SaldoAwal: 500_000m);
+            SaldoAwal: 500_000m,
+            KasirName: "Petugas Kasir 01");
 
         _kasirShiftRepoMock
             .Setup(x => x.GetActiveShift("KASIR-01"))
@@ -59,11 +78,36 @@ public class OpenKasirShiftCommandTest
         response.TglShift.Should().Be("2026-11-07");
         response.TglJamBuka.Should().Be("2026-11-07 08:00:00");
         response.StatusShift.Should().Be(KasirConst.StatusShiftBuka);
+        response.NamaKasir.Should().Be("Petugas Kasir 01");
+        response.NamaLoket.Should().Be("Loket Kasir 01");
+        response.NamaShift.Should().Be("Shift 1 - Pagi");
 
         _kasirShiftRepoMock.Verify(x => x.Save(It.IsAny<KasirShiftModel>()), Times.Once);
         savedModel.Should().NotBeNull();
         savedModel!.KasirId.Should().Be("KASIR-01");
+        savedModel.KasirName.Should().Be("Petugas Kasir 01");
         savedModel.IsOpen.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task GivenEmptyKasirName_WhenOpenShift_ThenNamaKasirFallsBackToKasirId()
+    {
+        // Arrange
+        var cmd = new OpenKasirShiftCommand(
+            KodeShift: "1",
+            KasirId: "KASIR-01",
+            Loket: "Loket 01",
+            SaldoAwal: 500_000m);
+
+        _kasirShiftRepoMock
+            .Setup(x => x.GetActiveShift("KASIR-01"))
+            .Returns((KasirShiftModel?)null);
+
+        // Act
+        var response = await _sut.Handle(cmd, CancellationToken.None);
+
+        // Assert
+        response.NamaKasir.Should().Be("KASIR-01");
     }
 
     [Fact]
@@ -125,11 +169,13 @@ public class OpenKasirShiftCommandTest
     [InlineData("0")]
     [InlineData("4")]
     [InlineData("A")]
-    public async Task GivenInvalidKodeShift_WhenHandle_ThenThrowsBusinessValidationException(string invalidKode)
+    public async Task GivenUnregisteredKodeShift_WhenHandle_ThenThrowsBusinessValidationException(string unknownKode)
     {
         // Arrange
+        _shiftDalMock.Setup(x => x.GetData(unknownKode)).Returns((ShiftDto?)null);
+
         var cmd = new OpenKasirShiftCommand(
-            KodeShift: invalidKode,
+            KodeShift: unknownKode,
             KasirId: "KASIR-01",
             Loket: "Loket 01",
             SaldoAwal: 100_000m);
@@ -139,7 +185,55 @@ public class OpenKasirShiftCommandTest
 
         // Assert
         await act.Should().ThrowAsync<BusinessValidationException>()
-            .WithMessage("*Kode shift harus bernilai '1', '2', atau '3'*");
+            .WithMessage($"*Kode shift '{unknownKode}' tidak terdaftar atau tidak aktif*");
+    }
+
+    [Fact]
+    public async Task GivenInactiveKodeShift_WhenHandle_ThenThrowsBusinessValidationException()
+    {
+        // Arrange
+        _shiftDalMock
+            .Setup(x => x.GetData("9"))
+            .Returns(new ShiftDto("9", "Shift Nonaktif", "00:00", "06:00", 9, false));
+
+        var cmd = new OpenKasirShiftCommand(
+            KodeShift: "9",
+            KasirId: "KASIR-01",
+            Loket: "Loket 01",
+            SaldoAwal: 100_000m);
+
+        // Act
+        var act = () => _sut.Handle(cmd, CancellationToken.None);
+
+        // Assert
+        await act.Should().ThrowAsync<BusinessValidationException>()
+            .WithMessage("*Kode shift '9' tidak terdaftar atau tidak aktif*");
+    }
+
+    [Fact]
+    public async Task GivenDynamicActiveKodeShift_WhenHandle_ThenOpensShiftSuccessfully()
+    {
+        // Arrange
+        _shiftDalMock
+            .Setup(x => x.GetData("4"))
+            .Returns(new ShiftDto("4", "Shift 4 - Ekstra", "12:00", "18:00", 4, true));
+        _kasirShiftRepoMock
+            .Setup(x => x.GetActiveShift("KASIR-01"))
+            .Returns((KasirShiftModel?)null);
+
+        var cmd = new OpenKasirShiftCommand(
+            KodeShift: "4",
+            KasirId: "KASIR-01",
+            Loket: "Loket 01",
+            SaldoAwal: 100_000m);
+
+        // Act
+        var response = await _sut.Handle(cmd, CancellationToken.None);
+
+        // Assert
+        response.Should().NotBeNull();
+        response.KodeShift.Should().Be("4");
+        _kasirShiftRepoMock.Verify(x => x.Save(It.IsAny<KasirShiftModel>()), Times.Once);
     }
 
     [Theory]
@@ -179,19 +273,21 @@ public class OpenKasirShiftCommandTest
         await act.Should().ThrowAsync<ArgumentException>();
     }
 
-    [Fact]
-    public void Validator_WhenValidCommand_ShouldPassValidation()
+    [Theory]
+    [InlineData("1")]
+    [InlineData("4")]
+    [InlineData("PAGI")]
+    public void Validator_WhenNonEmptyKodeShift_ShouldPassValidation(string kodeShift)
     {
-        var cmd = new OpenKasirShiftCommand("1", "KASIR-01", "Loket 01", 100_000m);
+        var cmd = new OpenKasirShiftCommand(kodeShift, "KASIR-01", "Loket 01", 100_000m);
         var result = _validator.Validate(cmd);
         result.IsValid.Should().BeTrue();
     }
 
     [Theory]
     [InlineData("")]
-    [InlineData("4")]
-    [InlineData("X")]
-    public void Validator_WhenInvalidKodeShift_ShouldFailValidation(string kodeShift)
+    [InlineData("   ")]
+    public void Validator_WhenEmptyKodeShift_ShouldFailValidation(string kodeShift)
     {
         var cmd = new OpenKasirShiftCommand(kodeShift, "KASIR-01", "Loket 01", 100_000m);
         var result = _validator.Validate(cmd);

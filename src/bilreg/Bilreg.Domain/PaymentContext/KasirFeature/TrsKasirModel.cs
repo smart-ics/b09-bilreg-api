@@ -31,7 +31,8 @@ public class TrsKasirModel : ITrsKasirKey
         string tglVoid = "3000-01-01",
         string jamVoid = "00:00:00",
         string petugasVoid = "",
-        string alasanVoid = "")
+        string alasanVoid = "",
+        string kasirName = "")
     {
         TrsKasirId = trsKasirId?.Trim() ?? string.Empty;
         TglJamTrs = tglJamTrs;
@@ -40,6 +41,7 @@ public class TrsKasirModel : ITrsKasirKey
         JenisTrs = (jenisTrs ?? string.Empty).Trim().ToUpperInvariant();
         ShiftId = shiftId?.Trim() ?? string.Empty;
         KasirId = kasirId?.Trim() ?? string.Empty;
+        KasirName = kasirName?.Trim() ?? string.Empty;
         RegId = regId?.Trim() ?? string.Empty;
         PasienId = pasienId?.Trim() ?? string.Empty;
         PasienName = pasienName?.Trim() ?? string.Empty;
@@ -79,7 +81,8 @@ public class TrsKasirModel : ITrsKasirKey
         string tglVoid = "3000-01-01",
         string jamVoid = "00:00:00",
         string petugasVoid = "",
-        string alasanVoid = "")
+        string alasanVoid = "",
+        string kasirName = "")
         : this(
             trsKasirId,
             ParseDateTime(tglTrs, jamTrs, tglJamTrs),
@@ -98,7 +101,8 @@ public class TrsKasirModel : ITrsKasirKey
             tglVoid,
             jamVoid,
             petugasVoid,
-            alasanVoid)
+            alasanVoid,
+            kasirName)
     {
     }
 
@@ -110,6 +114,7 @@ public class TrsKasirModel : ITrsKasirKey
     public string JenisTrs { get; private set; }
     public string ShiftId { get; private set; }
     public string KasirId { get; private set; }
+    public string KasirName { get; private set; }
     public string RegId { get; private set; }
     public string PasienId { get; private set; }
     public string PasienName { get; private set; }
@@ -137,7 +142,8 @@ public class TrsKasirModel : ITrsKasirKey
         string keterangan,
         decimal totalNilai,
         IEnumerable<TrsKasirPaymentType> payments,
-        DateTime? trsTime = null)
+        DateTime? trsTime = null,
+        string kasirName = "")
     {
         var time = trsTime ?? DateTime.Now;
         var trsKasirId = NunaId.NewLegacy("DX", 'A');
@@ -161,7 +167,8 @@ public class TrsKasirModel : ITrsKasirKey
             totalNilai: totalNilai,
             statusTrs: KasirConst.StatusTrsBerhasil,
             payments: mappedPayments,
-            audit: audit);
+            audit: audit,
+            kasirName: kasirName);
     }
 
     public static TrsKasirModel CreateKeluarKas(
@@ -174,7 +181,8 @@ public class TrsKasirModel : ITrsKasirKey
         string keterangan,
         decimal totalNilai,
         IEnumerable<TrsKasirPaymentType> payments,
-        DateTime? trsTime = null)
+        DateTime? trsTime = null,
+        string kasirName = "")
     {
         var time = trsTime ?? DateTime.Now;
         var trsKasirId = NunaId.NewLegacy("DX", 'A');
@@ -198,7 +206,8 @@ public class TrsKasirModel : ITrsKasirKey
             totalNilai: totalNilai,
             statusTrs: KasirConst.StatusTrsBerhasil,
             payments: mappedPayments,
-            audit: audit);
+            audit: audit,
+            kasirName: kasirName);
     }
 
     public static TrsKasirModel CreateKeluarKas(
@@ -211,7 +220,8 @@ public class TrsKasirModel : ITrsKasirKey
         string keterangan,
         decimal totalNilai,
         string metodeBayar = KasirConst.MetodeBayarTunai,
-        DateTime? trsTime = null)
+        DateTime? trsTime = null,
+        string kasirName = "")
     {
         var payment = TrsKasirPaymentType.Create(
             metodeBayar: string.IsNullOrWhiteSpace(metodeBayar) ? KasirConst.MetodeBayarTunai : metodeBayar,
@@ -228,7 +238,8 @@ public class TrsKasirModel : ITrsKasirKey
             keterangan,
             totalNilai,
             new[] { payment },
-            trsTime);
+            trsTime,
+            kasirName);
     }
 
     public void Void(string petugasVoid, string alasanVoid, DateTime voidTime)

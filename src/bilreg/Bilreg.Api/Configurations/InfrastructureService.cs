@@ -32,6 +32,7 @@ using Bilreg.Application.ApotekContext.StockPlanningFeature;
 using Bilreg.Application.ApotekContext.TelaahResepFeature;
 using Bilreg.Application.ApotekContext.WorklistFeature;
 using Bilreg.Api.Hubs;
+using Bilreg.Infrastructure.ApotekContext.ConfigFeature;
 using Bilreg.Infrastructure.ApotekContext.QueueFeature;
 using Bilreg.Infrastructure.ApotekContext.TelaahResepFeature;
 using Bilreg.Infrastructure.ApotekContext.WorklistFeature;
@@ -45,7 +46,10 @@ using Bilreg.Application.InventoryContext.PakaiBrgFeature;
 using Bilreg.Application.InventoryContext.StockLedgerFeature;
 using Bilreg.Application.InventoryContext.StockLedgerFeature.Ports;
 using Bilreg.Application.Shared;
+using Bilreg.Application.Shared.EmrLabelFeature;
+using Bilreg.Application.Shared.ShiftFeature;
 using Bilreg.Application.Shared.User;
+using Bilreg.Infrastructure.Shared.EmrLabelFeature;
 using Bilreg.Infrastructure.Shared.User;
 using Bilreg.Domain.Shared.Helpers;
 using Bilreg.Infrastructure;
@@ -102,6 +106,7 @@ using Bilreg.Infrastructure.SalesContext.PenjualanFeature;
 using Bilreg.Infrastructure.Shared;
 using Bilreg.Infrastructure.Shared.Helpers;
 using Bilreg.Infrastructure.Shared.Param;
+using Bilreg.Infrastructure.Shared.ShiftFeature;
 using Bilreg.Infrastructure.Shared.User;
 using Nuna.Lib.AutoNumberHelper;
 using Nuna.Lib.CleanArchHelper;
@@ -174,6 +179,7 @@ public static class InfrastructureService
             .AddScoped<Bilreg.Application.ApotekContext.InvoiceFeature.IPaymentClearancePort, Bilreg.Application.ApotekContext.Shared.FailClosedPaymentClearancePort>()
             .AddScoped<Bilreg.Application.ApotekContext.QueueFeature.IPaymentClearancePort, FailClosedPharmacyPaymentClearancePort>()
             .AddScoped<IPharmacyQueuePublisher, SignalRPharmacyQueuePublisher>()
+            .AddScoped<Bilreg.Application.InventoryContext.RequestStokFeature.IRequestStokRefreshNotifier, Bilreg.Api.Hubs.SignalRRequestStokRefreshNotifier>()
             .AddScoped<ITataRekeningChargePort, FailClosedTataRekeningChargePort>()
             .AddScoped<ITataRekeningInvoicePermissionPort, DenyTataRekeningInvoicePermissionPort>()
             .AddScoped<ISepFornasPort, FailClosedSepFornasPort>()
@@ -216,6 +222,15 @@ public static class InfrastructureService
             .AddScoped<IAdmissionQueueRolloutDal, AdmissionQueueRolloutDal>()
             .AddScoped<IAdmissionQueueRolloutRepo, AdmissionQueueRolloutRepo>()
             .AddScoped<LabOwareQueueProcessor>()
+            .AddScoped<ILabEmrLabelPayloadBuilder, LabEmrLabelPayloadBuilder>()
+            .AddScoped<IEmrLabelOutboundQueueDal, EmrLabelOutboundQueueDal>()
+            .AddScoped<IEmrLabelOutboundQueueRepo, EmrLabelOutboundQueueRepo>()
+            .AddScoped<IEmrLabelOutboundEnqueueService, EmrLabelOutboundEnqueueService>()
+            .AddScoped<IEmrLabelOutboundGateway, EmrLabelOutboundGateway>()
+            .AddScoped<EmrLabelQueueProcessor>()
+            .AddScoped<ITindakanEmrLabelUpdater, TindakanEmrLabelUpdater>()
+            .AddScoped<ILabResultEmrLabelUpdater, LabResultEmrLabelUpdater>()
+            .AddScoped<ILabOrderItemEmrLabelUpdater, LabOrderItemEmrLabelUpdater>()
             .AddScoped<ILabResultPdfRenderer, LabResultPdfRenderer>()
             .AddScoped<ILabResultScaffoldService, LabResultScaffoldService>()
             .AddScoped<ITarifPublishLogRepo, TarifPublishLogRepo>()
@@ -291,6 +306,7 @@ public static class InfrastructureService
         });
 
         services.AddHostedService<LabOwareOutboundWorker>();
+        services.AddHostedService<EmrLabelOutboundWorker>();
 
         services
             .Configure<DatabaseOptions>(configuration.GetSection(DatabaseOptions.SECTION_NAME))
@@ -316,6 +332,7 @@ public static class InfrastructureService
             .Configure<SmassOptions>(configuration.GetSection(SmassOptions.SECTION_NAME))
             .Configure<IgdVisitOptions>(configuration.GetSection(IgdVisitOptions.SECTION_NAME))
             .Configure<OwareOptions>(configuration.GetSection(OwareOptions.SECTION_NAME))
+            .Configure<GenericEmrLabelOutboundOptions>(configuration.GetSection(GenericEmrLabelOutboundOptions.SECTION_NAME))
             .Configure<LabOptions>(configuration.GetSection(LabOptions.SECTION_NAME))
             .Configure<StockLedgerCoexistenceOptions>(
                 configuration.GetSection(StockLedgerCoexistenceOptions.SectionName));
@@ -386,6 +403,7 @@ public static class InfrastructureService
         services.AddScoped<IBrgHargaJualDal, BrgHargaJualDal>();
         services.AddTataRekeningFeature();
         services.AddKasirFeature();
+        services.AddScoped<IShiftDal, ShiftDal>();
         services.AddScoped<ITrsDirectDal, TrsDirectDal>();
         services.AddScoped<Bilreg.Application.PaymentContext.TrsBillingFeature.ITrsDirectDal, TrsDirectDal>();
         services.AddScoped<IJurnalDal, JurnalDal>();
@@ -400,6 +418,7 @@ public static class InfrastructureService
         services.AddScoped<IDeliveryValidationDal, DeliveryValidationDal>();
         services.AddScoped<IDeliveryOrderRepo, DeliveryOrderRepo>();
         services.AddPricingBarangFeature();
+        services.AddApotekConfigFeature();
         services.AddApotekPenjualanFeature();
         services.AddApotekQueueFeature();
 

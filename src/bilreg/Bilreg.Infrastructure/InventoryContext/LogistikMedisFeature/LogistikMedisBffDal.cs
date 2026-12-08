@@ -35,7 +35,7 @@ public class LogistikMedisBffDal : ILogistikMedisBffDal
             LEFT JOIN tb_satuan dd ON aa.fs_kd_satuan = dd.fs_kd_satuan
             LEFT JOIN tb_grup_rek cc ON bb.fs_kd_grup_rek = cc.fs_kd_grup_rek
             WHERE aa.fs_kd_layanan = @layananId
-              AND aa.fn_qty > 0
+              AND aa.fn_qty >= 0
               AND bb.fb_aktif = 1
             ORDER BY aa.fd_tgl_ed ASC, aa.fs_kd_trs ASC
             """;
@@ -85,28 +85,26 @@ public class LogistikMedisBffDal : ILogistikMedisBffDal
     {
         const string sql = """
             SELECT
-                b.BrgId,
-                br.fs_nm_barang AS BrgName,
-                MAX(ISNULL(NULLIF(b.SatuanId, ''), ISNULL(st.fs_kd_satuan, ''))) AS SatuanId,
-                MAX(ISNULL(NULLIF(b.SatuanName, ''), ISNULL(st.fs_nm_satuan, ''))) AS SatuanName,
-                ISNULL(gr.fs_kd_grup_rek_dk, '') AS GroupRekDkId,
-                SUM(CASE WHEN b.Qty > b.QtyTerpenuhi THEN b.Qty - b.QtyTerpenuhi ELSE 0 END) AS Qty
-            FROM FARIN_OrderMutasi a
-            INNER JOIN FARIN_OrderMutasiItem b ON a.OrderMutasiId = b.OrderMutasiId
-            INNER JOIN tb_barang br ON b.BrgId = br.fs_kd_barang
+                a.BrgId,
+                ISNULL(NULLIF(a.BrgName, ''), br.fs_nm_barang) AS BrgName,
+                ISNULL(NULLIF(a.SatuanId, ''), ISNULL(st.fs_kd_satuan, '')) AS SatuanId,
+                ISNULL(NULLIF(a.SatuanName, ''), ISNULL(st.fs_nm_satuan, '')) AS SatuanName,
+                ISNULL(NULLIF(a.GroupRekDkId, ''), ISNULL(gr.fs_kd_grup_rek_dk, '')) AS GroupRekDkId,
+                (a.RequestQty - a.ReceivedQty) AS Qty
+            FROM BILRG_RequestStok a
+            INNER JOIN tb_barang br ON a.BrgId = br.fs_kd_barang
             LEFT JOIN tb_grup_rek gr ON br.fs_kd_grup_rek = gr.fs_kd_grup_rek
             OUTER APPLY (
                 SELECT TOP 1 bs.fs_kd_satuan, s.fs_nm_satuan
                 FROM tb_barang_satuan bs
                 LEFT JOIN tb_satuan s ON bs.fs_kd_satuan = s.fs_kd_satuan
-                WHERE bs.fs_kd_barang = b.BrgId
+                WHERE bs.fs_kd_barang = a.BrgId
                 ORDER BY bs.fn_nilai ASC
             ) st
-            WHERE a.LayananOrderId = @layananId
-              AND a.State IN (1, 2, 5)
+            WHERE a.LayananId = @layananId
+              AND a.IsClosed = 0
+              AND a.RequestQty > a.ReceivedQty
               AND br.fb_aktif = 1
-            GROUP BY b.BrgId, br.fs_nm_barang, ISNULL(gr.fs_kd_grup_rek_dk, '')
-            HAVING SUM(CASE WHEN b.Qty > b.QtyTerpenuhi THEN b.Qty - b.QtyTerpenuhi ELSE 0 END) > 0
             """;
 
         var dp = new DynamicParameters();
@@ -166,7 +164,13 @@ public class LogistikMedisBffDal : ILogistikMedisBffDal
                 LayananOrderName,
                 LayananTujuanId,
                 LayananTujuanName,
-                ISNULL(OrderNote, '') AS OrderNote
+                ISNULL(OrderNote, '') AS OrderNote,
+                ISNULL(CrtUser, '') AS CrtUser,
+                ISNULL(DecisionReason, '') AS DecisionReason,
+                ISNULL(ApprovalUserId, '') AS ApprovalUserId,
+                ApprovalDate,
+                ISNULL(RejectionUserId, '') AS RejectionUserId,
+                RejectionDate
             FROM FARIN_OrderMutasi
             WHERE LayananOrderId = @LayananOrderId
               AND OrderMutasiDate BETWEEN @Tgl1 AND @Tgl2
@@ -178,6 +182,212 @@ public class LogistikMedisBffDal : ILogistikMedisBffDal
         dp.AddParam("@LayananOrderId", layananOrderId, SqlDbType.VarChar);
         dp.AddParam("@Tgl1", tgl1, SqlDbType.DateTime);
         dp.AddParam("@Tgl2", tgl2, SqlDbType.DateTime);
+
+        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
+        return conn.Read<LogistikMedisOrderMutasiHeaderRowDto>(sql, dp) ?? [];
+    }
+
+    public IEnumerable<LogistikMedisOrderMutasiHeaderRowDto> ListIncomingOrderMutasiActive(string layananTujuanId)
+    {
+        const string sql = """
+            SELECT
+                OrderMutasiId,
+                OrderMutasiDate,
+                State,
+                Priority,
+                LayananOrderId,
+                LayananOrderName,
+                LayananTujuanId,
+                LayananTujuanName,
+                ISNULL(OrderNote, '') AS OrderNote,
+                ISNULL(CrtUser, '') AS CrtUser,
+                ISNULL(DecisionReason, '') AS DecisionReason,
+                ISNULL(ApprovalUserId, '') AS ApprovalUserId,
+                ApprovalDate,
+                ISNULL(RejectionUserId, '') AS RejectionUserId,
+                RejectionDate
+            FROM FARIN_OrderMutasi
+            WHERE LayananTujuanId = @LayananTujuanId
+              AND State IN (2, 5)
+              AND EXISTS (
+                  SELECT 1
+                  FROM FARIN_OrderMutasiItem i
+                  WHERE i.OrderMutasiId = FARIN_OrderMutasi.OrderMutasiId
+                    AND i.Qty > i.QtyTerpenuhi
+              )
+            ORDER BY Priority DESC, OrderMutasiDate ASC
+            """;
+
+        var dp = new DynamicParameters();
+        dp.AddParam("@LayananTujuanId", layananTujuanId, SqlDbType.VarChar);
+
+        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
+        return conn.Read<LogistikMedisOrderMutasiHeaderRowDto>(sql, dp) ?? [];
+    }
+
+    public IEnumerable<LogistikMedisOrderMutasiHeaderRowDto> ListIncomingOrderMutasiHistory(
+        string layananTujuanId,
+        DateTime tgl1,
+        DateTime tgl2)
+    {
+        const string sql = """
+            SELECT
+                OrderMutasiId,
+                OrderMutasiDate,
+                State,
+                Priority,
+                LayananOrderId,
+                LayananOrderName,
+                LayananTujuanId,
+                LayananTujuanName,
+                ISNULL(OrderNote, '') AS OrderNote,
+                ISNULL(CrtUser, '') AS CrtUser,
+                ISNULL(DecisionReason, '') AS DecisionReason,
+                ISNULL(ApprovalUserId, '') AS ApprovalUserId,
+                ApprovalDate,
+                ISNULL(RejectionUserId, '') AS RejectionUserId,
+                RejectionDate
+            FROM FARIN_OrderMutasi
+            WHERE LayananTujuanId = @LayananTujuanId
+              AND State IN (4, 6)
+              AND OrderMutasiDate BETWEEN @Tgl1 AND @Tgl2
+            ORDER BY OrderMutasiDate DESC
+            """;
+
+        var dp = new DynamicParameters();
+        dp.AddParam("@LayananTujuanId", layananTujuanId, SqlDbType.VarChar);
+        dp.AddParam("@Tgl1", tgl1, SqlDbType.DateTime);
+        dp.AddParam("@Tgl2", tgl2, SqlDbType.DateTime);
+
+        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
+        return conn.Read<LogistikMedisOrderMutasiHeaderRowDto>(sql, dp) ?? [];
+    }
+
+    public IEnumerable<LogistikMedisOrderMutasiHeaderRowDto> ListApprovalQueuePending(
+        IEnumerable<string> layananOrderIds,
+        bool allServices = false)
+    {
+        var ids = NormalizeIds(layananOrderIds);
+        var hasFilter = ids.Count > 0;
+        if (!hasFilter && !allServices)
+            return [];
+
+        var sql = hasFilter
+            ? """
+              SELECT
+                  OrderMutasiId,
+                  OrderMutasiDate,
+                  State,
+                  Priority,
+                  LayananOrderId,
+                  LayananOrderName,
+                  LayananTujuanId,
+                  LayananTujuanName,
+                  ISNULL(OrderNote, '') AS OrderNote,
+                  ISNULL(CrtUser, '') AS CrtUser,
+                  ISNULL(DecisionReason, '') AS DecisionReason,
+                  ISNULL(ApprovalUserId, '') AS ApprovalUserId,
+                  ApprovalDate,
+                  ISNULL(RejectionUserId, '') AS RejectionUserId,
+                  RejectionDate
+              FROM FARIN_OrderMutasi
+              WHERE State = 1
+                AND LayananOrderId IN @LayananOrderIds
+              ORDER BY Priority DESC, OrderMutasiDate ASC
+              """
+            : """
+              SELECT
+                  OrderMutasiId,
+                  OrderMutasiDate,
+                  State,
+                  Priority,
+                  LayananOrderId,
+                  LayananOrderName,
+                  LayananTujuanId,
+                  LayananTujuanName,
+                  ISNULL(OrderNote, '') AS OrderNote,
+                  ISNULL(CrtUser, '') AS CrtUser,
+                  ISNULL(DecisionReason, '') AS DecisionReason,
+                  ISNULL(ApprovalUserId, '') AS ApprovalUserId,
+                  ApprovalDate,
+                  ISNULL(RejectionUserId, '') AS RejectionUserId,
+                  RejectionDate
+              FROM FARIN_OrderMutasi
+              WHERE State = 1
+              ORDER BY Priority DESC, OrderMutasiDate ASC
+              """;
+
+        var dp = new DynamicParameters();
+        if (hasFilter)
+            dp.Add("@LayananOrderIds", ids);
+
+        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
+        return conn.Read<LogistikMedisOrderMutasiHeaderRowDto>(sql, dp) ?? [];
+    }
+
+    public IEnumerable<LogistikMedisOrderMutasiHeaderRowDto> ListApprovalQueueHistory(
+        IEnumerable<string> layananOrderIds,
+        DateTime tgl1,
+        DateTime tgl2,
+        bool allServices = false)
+    {
+        var ids = NormalizeIds(layananOrderIds);
+        var hasFilter = ids.Count > 0;
+        if (!hasFilter && !allServices)
+            return [];
+
+        var sql = hasFilter
+            ? """
+              SELECT
+                  OrderMutasiId,
+                  OrderMutasiDate,
+                  State,
+                  Priority,
+                  LayananOrderId,
+                  LayananOrderName,
+                  LayananTujuanId,
+                  LayananTujuanName,
+                  ISNULL(OrderNote, '') AS OrderNote,
+                  ISNULL(CrtUser, '') AS CrtUser,
+                  ISNULL(DecisionReason, '') AS DecisionReason,
+                  ISNULL(ApprovalUserId, '') AS ApprovalUserId,
+                  ApprovalDate,
+                  ISNULL(RejectionUserId, '') AS RejectionUserId,
+                  RejectionDate
+              FROM FARIN_OrderMutasi
+              WHERE State IN (2, 3)
+                AND OrderMutasiDate BETWEEN @Tgl1 AND @Tgl2
+                AND LayananOrderId IN @LayananOrderIds
+              ORDER BY OrderMutasiDate DESC
+              """
+            : """
+              SELECT
+                  OrderMutasiId,
+                  OrderMutasiDate,
+                  State,
+                  Priority,
+                  LayananOrderId,
+                  LayananOrderName,
+                  LayananTujuanId,
+                  LayananTujuanName,
+                  ISNULL(OrderNote, '') AS OrderNote,
+                  ISNULL(CrtUser, '') AS CrtUser,
+                  ISNULL(DecisionReason, '') AS DecisionReason,
+                  ISNULL(ApprovalUserId, '') AS ApprovalUserId,
+                  ApprovalDate,
+                  ISNULL(RejectionUserId, '') AS RejectionUserId,
+                  RejectionDate
+              FROM FARIN_OrderMutasi
+              WHERE State IN (2, 3)
+                AND OrderMutasiDate BETWEEN @Tgl1 AND @Tgl2
+              ORDER BY OrderMutasiDate DESC
+              """;
+
+        var dp = new DynamicParameters();
+        dp.AddParam("@Tgl1", tgl1, SqlDbType.DateTime);
+        dp.AddParam("@Tgl2", tgl2, SqlDbType.DateTime);
+        if (hasFilter)
+            dp.Add("@LayananOrderIds", ids);
 
         using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
         return conn.Read<LogistikMedisOrderMutasiHeaderRowDto>(sql, dp) ?? [];
@@ -210,6 +420,55 @@ public class LogistikMedisBffDal : ILogistikMedisBffDal
 
         using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
         return conn.Read<LogistikMedisOrderMutasiItemRowDto>(sql, dp) ?? [];
+    }
+
+    public IEnumerable<LogistikMedisBarangLayananBatchRowDto> ListBarangLayananBatch(IEnumerable<string> layananIds)
+    {
+        var ids = NormalizeIds(layananIds);
+        if (ids.Count == 0)
+            return [];
+
+        const string sql = """
+            SELECT
+                fs_kd_layanan AS LayananId,
+                fs_kd_barang AS BrgId,
+                fn_stok_min AS MinStok,
+                fn_stok_max AS MaxStok
+            FROM tb_barang_layanan
+            WHERE fs_kd_layanan IN @LayananIds
+            """;
+
+        var dp = new DynamicParameters();
+        dp.Add("@LayananIds", ids);
+
+        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
+        return conn.Read<LogistikMedisBarangLayananBatchRowDto>(sql, dp) ?? [];
+    }
+
+    public IEnumerable<LogistikMedisStokSaldoBatchRowDto> ListStokSaldoBatch(IEnumerable<string> layananIds)
+    {
+        var ids = NormalizeIds(layananIds);
+        if (ids.Count == 0)
+            return [];
+
+        const string sql = """
+            SELECT
+                aa.fs_kd_layanan AS LayananId,
+                aa.fs_kd_barang AS BrgId,
+                SUM(aa.fn_qty) AS QtySisa
+            FROM tb_stok aa
+            INNER JOIN tb_barang bb ON aa.fs_kd_barang = bb.fs_kd_barang
+            WHERE aa.fs_kd_layanan IN @LayananIds
+              AND aa.fn_qty > 0
+              AND bb.fb_aktif = 1
+            GROUP BY aa.fs_kd_layanan, aa.fs_kd_barang
+            """;
+
+        var dp = new DynamicParameters();
+        dp.Add("@LayananIds", ids);
+
+        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
+        return conn.Read<LogistikMedisStokSaldoBatchRowDto>(sql, dp) ?? [];
     }
 
     public IEnumerable<LogistikMedisMutasiBrgHeaderRowDto> ListMutasiBrgInTransit(string layananTujuanId)

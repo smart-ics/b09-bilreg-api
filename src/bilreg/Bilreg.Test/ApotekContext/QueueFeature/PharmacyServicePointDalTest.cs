@@ -50,7 +50,7 @@ public class PharmacyServicePointDalTest
             var actual = _dal.GetData(PharmacyServicePointModel.Key(spId));
             actual.Should().NotBeNull();
             actual.ServicePointId.Should().Be(spId);
-            actual.DepoFarmasiId.Should().Be(depoId);
+            actual.LayananId.Should().Be(depoId);
             actual.DisplayName.Should().Be("Loket Racikan 1");
             actual.QueuePrefix.Should().Be("B");
             actual.Active.Should().BeTrue();
@@ -117,7 +117,7 @@ public class PharmacyServicePointDalTest
     }
 
     [Fact]
-    public void Dal_ListActive_And_ListByDepo_ReturnsMatchingRecords()
+    public void Dal_ListActive_And_ListByLayanan_ReturnsMatchingRecords()
     {
         var spId1 = NewId();
         var spId2 = NewId();
@@ -140,7 +140,7 @@ public class PharmacyServicePointDalTest
             activeList.Should().Contain(x => x.ServicePointId == spId1);
             activeList.Should().NotContain(x => x.ServicePointId == spId2);
 
-            var depoList = _dal.ListByDepo(depoId).ToList();
+            var depoList = _dal.ListByLayanan(depoId).ToList();
             depoList.Should().HaveCount(2);
             depoList.Should().Contain(x => x.ServicePointId == spId1);
             depoList.Should().Contain(x => x.ServicePointId == spId2);
@@ -171,7 +171,7 @@ public class PharmacyServicePointDalTest
             loadedMaybe.HasValue.Should().BeTrue();
             var loaded = loadedMaybe.Value;
             loaded.ServicePointId.Should().Be(spId);
-            loaded.DepoFarmasiId.Should().Be(depoId);
+            loaded.LayananId.Should().Be(depoId);
             loaded.DisplayName.Should().Be("Poli Apotek");
             loaded.QueuePrefix.Should().Be("A");
             loaded.Active.Should().BeTrue();
@@ -186,8 +186,8 @@ public class PharmacyServicePointDalTest
             reloaded.DisplayName.Should().Be("Poli Apotek 2");
             reloaded.QueuePrefix.Should().Be("B");
 
-            // ListByDepo through repo
-            var byDepo = _repo.ListByDepo(depoId);
+            // ListByLayanan through repo
+            var byDepo = _repo.ListByLayanan(depoId);
             byDepo.Should().ContainSingle(x => x.ServicePointId == spId);
         }
         finally

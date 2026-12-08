@@ -31,4 +31,7 @@ public record LabOrderWorklistView(
     string DokterPerujukName = "",
     string LayananPerujukName = "",
     string DeferredReason = "",
-    IReadOnlyList<string>? TestNames = null);
+    IReadOnlyList<string>? TestNames = null,
+    int FilledItemCount = 0,
+    int TotalItemCount = 0,
+    bool HasPendingMandatory = false);

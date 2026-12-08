@@ -17,19 +17,25 @@ public record KasirShiftActiveResponse(
     decimal TotalTerimaBerjalan,
     decimal TotalKeluarBerjalan,
     decimal SaldoKasBerjalan,
-    string StatusShift);
+    string StatusShift,
+    string NamaKasir = "",
+    string NamaLoket = "",
+    string NamaShift = "");
 
 public class GetKasirShiftActiveHandler : IRequestHandler<GetKasirShiftActiveQuery, KasirShiftActiveResponse?>
 {
     private readonly IKasirShiftRepo _kasirShiftRepo;
     private readonly IKasirShiftTotalsDal _trsKasirDal;
+    private readonly IKasirReceiptContextDal _receiptContextDal;
 
     public GetKasirShiftActiveHandler(
         IKasirShiftRepo kasirShiftRepo,
-        IKasirShiftTotalsDal trsKasirDal)
+        IKasirShiftTotalsDal trsKasirDal,
+        IKasirReceiptContextDal receiptContextDal)
     {
         _kasirShiftRepo = kasirShiftRepo;
         _trsKasirDal = trsKasirDal;
+        _receiptContextDal = receiptContextDal;
     }
 
     public async Task<KasirShiftActiveResponse?> Handle(GetKasirShiftActiveQuery request, CancellationToken cancellationToken)
@@ -44,6 +50,10 @@ public class GetKasirShiftActiveHandler : IRequestHandler<GetKasirShiftActiveQue
         var totals = await _trsKasirDal.GetShiftTotalsAsync(shift.ShiftId, cancellationToken);
         var saldoKasBerjalan = shift.SaldoAwal + totals.TotalTerima - totals.TotalKeluar;
 
+        var namaKasir = !string.IsNullOrWhiteSpace(shift.KasirName) ? shift.KasirName : shift.KasirId;
+        var namaLoket = _receiptContextDal.GetNamaLoket(shift.Loket);
+        var namaShift = _receiptContextDal.GetNamaShift(shift.KodeShift);
+
         var response = new KasirShiftActiveResponse(
             ShiftId: shift.ShiftId,
             TglShift: shift.TglShift,
@@ -55,7 +65,10 @@ public class GetKasirShiftActiveHandler : IRequestHandler<GetKasirShiftActiveQue
             TotalTerimaBerjalan: totals.TotalTerima,
             TotalKeluarBerjalan: totals.TotalKeluar,
             SaldoKasBerjalan: saldoKasBerjalan,
-            StatusShift: shift.StatusShift);
+            StatusShift: shift.StatusShift,
+            NamaKasir: namaKasir,
+            NamaLoket: namaLoket,
+            NamaShift: namaShift);
 
         return response;
     }

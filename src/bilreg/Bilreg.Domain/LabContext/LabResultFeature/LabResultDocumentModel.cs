@@ -300,7 +300,8 @@ public class LabResultDocumentModel : ILabResultDocumentKey
             i.Unit,
             i.ReferenceRangeText,
             i.IsMandatory,
-            i.FlagStatus)).ToList();
+            i.FlagStatus,
+            i.IsValueFilled)).ToList();
 
     private static List<LabResultItemModel> RenumberItems(IReadOnlyList<LabResultItemModel> items)
     {
@@ -321,7 +322,8 @@ public class LabResultDocumentModel : ILabResultDocumentKey
             i.Unit,
             i.ReferenceRangeText,
             i.IsMandatory,
-            i.FlagStatus)).ToList();
+            i.FlagStatus,
+            i.IsValueFilled)).ToList();
     }
 
     public void RecordResult(LabResultSourceEnum source, IEnumerable<LabResultItemCapture> captures, string userId, DateTime recordedAt = default)
@@ -354,7 +356,11 @@ public class LabResultDocumentModel : ILabResultDocumentKey
             Guard.Against.NullOrWhiteSpace(c.TestId, nameof(c.TestId));
             Guard.Against.NullOrWhiteSpace(c.TestName, nameof(c.TestName));
 
-            var flag = LabResultFlagging.Compute(c.ResultType, c.NumericValue, c.ReferenceRangeText ?? "");
+            var flag = !c.IsValueFilled
+                ? LabResultFlagEnum.Normal
+                : c.FlagStatusOverride.HasValue && Enum.IsDefined(typeof(LabResultFlagEnum), c.FlagStatusOverride.Value)
+                    ? c.FlagStatusOverride.Value
+                    : LabResultFlagging.Compute(c.ResultType, c.NumericValue, c.TextValue, c.OptionValue, c.ReferenceRangeText ?? "");
 
             var narrative = c.NarrativeValue ?? "";
             if (narrative.Length > 4000)
@@ -384,7 +390,8 @@ public class LabResultDocumentModel : ILabResultDocumentKey
                 c.Unit ?? "",
                 c.ReferenceRangeText ?? "",
                 c.IsMandatory,
-                flag));
+                flag,
+                c.IsValueFilled));
         }
 
         _items.Clear();
@@ -513,17 +520,11 @@ public class LabResultDocumentModel : ILabResultDocumentKey
         AuditTrail.Modif(userId, at);
     }
 
-    private static bool IsItemValueEmpty(LabResultItemModel item)
-    {
-        return item.ResultType switch
-        {
-            LabResultTypeEnum.Numeric => item.NumericValue == 0 && string.IsNullOrWhiteSpace(item.TextValue),
-            LabResultTypeEnum.Text => string.IsNullOrWhiteSpace(item.TextValue),
-            LabResultTypeEnum.Option => string.IsNullOrWhiteSpace(item.OptionValue),
-            LabResultTypeEnum.Narrative => string.IsNullOrWhiteSpace(item.NarrativeValue),
-            _ => string.IsNullOrWhiteSpace(item.TextValue) && item.NumericValue == 0
-        };
-    }
+    private static bool IsItemValueEmpty(LabResultItemModel item) => !item.IsValueFilled;
+
+    public int TotalItemCount => _items.Count;
+    public int FilledItemCount => _items.Count(i => i.IsValueFilled);
+    public bool HasPendingMandatory => _items.Any(i => i.IsMandatory && !i.IsValueFilled);
 
     public string ResultDocumentId { get; init; }
     public string OrderId { get; init; }

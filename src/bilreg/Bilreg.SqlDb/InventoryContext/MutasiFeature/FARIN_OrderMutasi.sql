@@ -15,6 +15,7 @@ CREATE TABLE FARIN_OrderMutasi
     RejectionUserId VARCHAR(50) NOT NULL CONSTRAINT DF_FARIN_OrderMutasi_RejectionUserId DEFAULT(''),
     RejectionDate DATETIME NOT NULL CONSTRAINT DF_FARIN_OrderMutasi_RejectionDate DEFAULT('3000-01-01'),
     OrderNote VARCHAR(200) NOT NULL CONSTRAINT DF_FARIN_OrderMutasi_OrderNote DEFAULT(''),
+    DecisionReason VARCHAR(200) NOT NULL CONSTRAINT DF_FARIN_OrderMutasi_DecisionReason DEFAULT(''),
 
     CrtUser VARCHAR(50) NOT NULL CONSTRAINT DF_FARIN_OrderMutasi_CrtUser DEFAULT(''),
     CrtDate DATETIME NOT NULL CONSTRAINT DF_FARIN_OrderMutasi_CrtDate DEFAULT('3000-01-01'),
@@ -34,5 +35,15 @@ GO
 
 CREATE INDEX IX_FARIN_OrderMutasi_LayananOrder
     ON FARIN_OrderMutasi (LayananOrderId, OrderMutasiDate)
+    WITH (FILLFACTOR = 95)
+GO
+
+CREATE INDEX IX_FARIN_OrderMutasi_LayananTujuan
+    ON FARIN_OrderMutasi (LayananTujuanId, State, OrderMutasiDate)
+    WITH (FILLFACTOR = 95)
+GO
+
+CREATE INDEX IX_FARIN_OrderMutasi_State_LayananOrder
+    ON FARIN_OrderMutasi (State, LayananOrderId)
     WITH (FILLFACTOR = 95)
 GO

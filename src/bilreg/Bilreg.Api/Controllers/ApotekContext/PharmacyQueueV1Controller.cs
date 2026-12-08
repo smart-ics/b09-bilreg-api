@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Bilreg.Api.Authorization;
 using Bilreg.Application.ApotekContext.QueueFeature;
 using Bilreg.Application.ApotekContext.QueueFeature.UseCases;
 using Bilreg.Application.Shared;
@@ -19,7 +20,7 @@ namespace Bilreg.Api.Controllers.ApotekContext;
 /// </summary>
 public record PharmacyQueueIntakeRequest(
     string? ServicePointId = null,
-    string? DepoFarmasiId = null,
+    string? LayananId = null,
     string? UserId = null,
     string? RegId = null);
 
@@ -152,7 +153,7 @@ public class PharmacyQueueV1Controller : ControllerBase
 
         var cmd = new PharmacyQueueIntakeCmd(
             ServicePointId: request.ServicePointId ?? string.Empty,
-            DepoFarmasiId: request.DepoFarmasiId ?? string.Empty,
+            LayananId: request.LayananId ?? string.Empty,
             RegId: request.RegId ?? string.Empty,
             UserId: actor);
 
@@ -167,13 +168,13 @@ public class PharmacyQueueV1Controller : ControllerBase
     /// </summary>
     [HttpGet("worklist")]
     public async Task<IActionResult> Worklist(
-        [FromQuery] string? depoFarmasiId,
+        [FromQuery] string? LayananId,
         [FromQuery] string? depoId,
         [FromQuery] string? filterTab,
         [FromQuery] ApotekPhaseEnum? phase,
         [FromQuery] string[]? servicePointIds = null)
     {
-        var targetDepo = !string.IsNullOrWhiteSpace(depoFarmasiId) ? depoFarmasiId : depoId;
+        var targetDepo = !string.IsNullOrWhiteSpace(LayananId) ? LayananId : depoId;
         if (string.IsNullOrWhiteSpace(targetDepo))
             throw new ApotekDomainException("Depo Farmasi ID wajib diisi.");
 
@@ -425,11 +426,11 @@ public class PharmacyQueueV1Controller : ControllerBase
     [HttpGet("service-points")]
     [AllowAnonymous]
     public async Task<IActionResult> ListServicePoints(
-        [FromQuery] string? depoFarmasiId,
+        [FromQuery] string? LayananId,
         [FromQuery] string? depoId,
         [FromQuery] bool activeOnly = true)
     {
-        var targetDepo = !string.IsNullOrWhiteSpace(depoFarmasiId) ? depoFarmasiId : depoId;
+        var targetDepo = !string.IsNullOrWhiteSpace(LayananId) ? LayananId : depoId;
         var result = await _mediator.Send(new PharmacyQueueServicePointsQry(targetDepo, activeOnly));
         return Ok(new JSendOk(result));
     }
@@ -465,7 +466,7 @@ public class PharmacyQueueV1Controller : ControllerBase
     /// Dibatasi hanya untuk peran Administrator dan ApotekerSupervisor.
     /// </summary>
     [HttpPut("lokets/{loketKey}/service-points")]
-    [Authorize(Roles = "Administrator,ApotekerSupervisor,Celestial")]
+    [Authorize(Policy = ApotekConfigPolicies.PolicyName)]
     public async Task<IActionResult> UpdateLoketServicePoints(
         [FromRoute] string loketKey,
         [FromBody] PharmacyQueueUpdateLoketServicePointsRequest request)

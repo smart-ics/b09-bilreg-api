@@ -1,11 +1,13 @@
 using Bilreg.Application.AdmisiContext.RegFeature;
 using Bilreg.Application.BedUsageContext.BedOperationalFeature;
+using Bilreg.Application.BedUsageContext.BhpRanapFeature;
 using Bilreg.Application.BedUsageContext.Integration;
 using Bilreg.Application.BedUsageContext.PakaiBedFeature;
 using Bilreg.Application.BedUsageContext.PakaiBedFeature.UseCases;
 using Bilreg.Application.BedUsageContext.WaitingListFeature;
 using Bilreg.Application.BedUsageContext.WardCockpitFeature;
 using Bilreg.Application.BedUsageContext.WardFeature;
+using Bilreg.Application.ChargeContext.RoomChargeFeature;
 using Bilreg.Application.ChargeContext.TindakanFeature;
 using Bilreg.Application.Shared.AuditLogFeature;
 using Bilreg.Domain.AdmisiContext.JaminanFeature;
@@ -14,10 +16,12 @@ using Bilreg.Domain.AdmisiContext.PpaFeature;
 using Bilreg.Domain.AdmisiContext.RegFeature;
 using Bilreg.Domain.AdmisiContext.RujukanFeature;
 using Bilreg.Domain.BedUsageContext.BedOperationalFeature;
+using Bilreg.Domain.BedUsageContext.BhpRanapFeature;
 using Bilreg.Domain.BedUsageContext.PakaiBedFeature;
 using Bilreg.Domain.BedUsageContext.RoomRateFeature;
 using Bilreg.Domain.BedUsageContext.WaitingListFeature;
 using Bilreg.Domain.BedUsageContext.WardFeature;
+using Bilreg.Domain.ChargeContext.RoomChargeFeature;
 using Bilreg.Domain.ChargeContext.TarifFeature;
 using Bilreg.Domain.ChargeContext.TindakanFeature;
 using Bilreg.Domain.PasienContext.PasienFeature;
@@ -43,6 +47,7 @@ public class PakaiBedVoidCommandTest
     private readonly Mock<IBedOperationalRepo> _bedOperationalRepoMock = new();
     private readonly Mock<IWardCockpitEventPublisher> _eventPublisherMock = new();
     private readonly Mock<IEmr20AntrianRanapGateway> _emr20GatewayMock = new();
+    private readonly Mock<IRoomChargeRepo> _roomChargeRepoMock = new();
     private readonly PakaiBedDeleteCommandHandler _sut;
 
     public PakaiBedVoidCommandTest()
@@ -65,7 +70,8 @@ public class PakaiBedVoidCommandTest
             _waitingListRepoMock.Object,
             bedOperationalRepo: _bedOperationalRepoMock.Object,
             eventPublisher: _eventPublisherMock.Object,
-            emr20Gateway: _emr20GatewayMock.Object);
+            emr20Gateway: _emr20GatewayMock.Object,
+            roomChargeRepo: _roomChargeRepoMock.Object);
     }
 
     private static PakaiBedModel CreateTestBed(string pakaiBedId = "PKB001", string regId = "REG001", string layananId = "LAY01")
@@ -107,7 +113,7 @@ public class PakaiBedVoidCommandTest
         var now = new DateTime(2026, 11, 3, 10, 30, 0);
         _tglJamProviderMock.Setup(x => x.Now).Returns(now);
 
-        // Pasien memiliki tindakan aktif yang sudah di-input
+        // Pasien memiliki tindakan aktif pada pemakaian bed sebelumnya (PKB000), bukan pada PKB001
         var activeTindakan = new TindakanJualView(
             "TDK001",
             new DateTime(2026, 11, 3, 9, 0, 0),
@@ -119,7 +125,7 @@ public class PakaiBedVoidCommandTest
             1,
             75000m,
             "TINDAKAN",
-            "PKB001");
+            "PKB000");
 
         _tindakanRepoMock
             .Setup(x => x.ListDataTdkJual(It.Is<IRegKey>(r => r.RegId == "REG001")))
@@ -501,7 +507,8 @@ public class PakaiBedVoidCommandTest
             bedRepo: bedRepoMock.Object,
             bedOperationalRepo: _bedOperationalRepoMock.Object,
             eventPublisher: _eventPublisherMock.Object,
-            emr20Gateway: _emr20GatewayMock.Object);
+            emr20Gateway: _emr20GatewayMock.Object,
+            roomChargeRepo: _roomChargeRepoMock.Object);
 
         var cmd = new PakaiBedVoidCommand("PKB002", "nurse_anna", "Batal check-in", "Mozilla/5.0", "127.0.0.1");
 
@@ -593,7 +600,8 @@ public class PakaiBedVoidCommandTest
             regRepo: regRepoMock.Object,
             bedOperationalRepo: _bedOperationalRepoMock.Object,
             eventPublisher: _eventPublisherMock.Object,
-            emr20Gateway: _emr20GatewayMock.Object);
+            emr20Gateway: _emr20GatewayMock.Object,
+            roomChargeRepo: _roomChargeRepoMock.Object);
 
         var cmd = new PakaiBedVoidCommand("PKB_MOTHER01", "nurse_v", "Batal check-in ibu & bayi", "Mozilla/5.0", "127.0.0.1");
 
@@ -745,7 +753,8 @@ public class PakaiBedVoidCommandTest
             regRepo: regRepoMock.Object,
             bedOperationalRepo: _bedOperationalRepoMock.Object,
             eventPublisher: _eventPublisherMock.Object,
-            emr20Gateway: _emr20GatewayMock.Object);
+            emr20Gateway: _emr20GatewayMock.Object,
+            roomChargeRepo: _roomChargeRepoMock.Object);
 
         var cmd = new PakaiBedVoidCommand("PKB_BABY03", "nurse_v", "Batal gabung", "Mozilla/5.0", "127.0.0.1");
 
@@ -934,5 +943,974 @@ public class PakaiBedVoidCommandTest
         _bedOperationalRepoMock.Verify(x => x.SaveChanges(It.Is<BedOperationalModel>(b =>
             b.CurrentReadiness == BedReadinessStatusEnum.CleaningRequired
         )), Times.Once);
+    }
+
+    private static PakaiBedModel CreateTestBedAt(
+        string pakaiBedId,
+        string regId,
+        string layananId,
+        string bedId,
+        DateTime checkInTime,
+        decimal tarif = 300000m)
+    {
+        var masuk = new AuditInfoType("usr_in", checkInTime);
+        var periode = new PeriodePakaiBedType(masuk, AuditInfoType.Default);
+        var reg = new RegReff(regId, "PAS001", "Pasien Transfer");
+        var layanan = new LayananReff(layananId, $"Bangsal {layananId}");
+        var bed = new BedReff(bedId, $"Bed {bedId}", true);
+        var tipeKamar = new TipeKamarReff("TK01", "Standar", true);
+        var kelas = new KelasReff("KL01", "Kelas 1");
+        var auditTrail = new AuditTrailType(masuk, AuditInfoType.Default, AuditInfoType.Default);
+
+        return new PakaiBedModel(
+            pakaiBedId,
+            periode,
+            reg,
+            layanan,
+            bed,
+            tipeKamar,
+            kelas,
+            tarif,
+            auditTrail);
+    }
+
+    [Fact]
+    public async Task Handle_CrossWardTransfer_WhenBangsal1HasActiveTindakan_AndBangsal2HasNone_VoidsOnlyBangsal2AndPreservesBangsal1Transactions()
+    {
+        // Arrange: Pasien punya tindakan aktif di Bangsal I (PKB-BGS1 / LAY-BGS1), pindah ke Bangsal II (PKB-BGS2 / LAY-BGS2)
+        var bedBangsal1 = CreateTestBedAt("PKB-BGS1", "REG-TRF-01", "LAY-BGS1", "BED-B1-01", new DateTime(2026, 11, 1, 8, 0, 0));
+        var bedBangsal2 = CreateTestBedAt("PKB-BGS2", "REG-TRF-01", "LAY-BGS2", "BED-B2-01", new DateTime(2026, 11, 2, 10, 0, 0));
+
+        _pakaiBedRepoMock
+            .Setup(x => x.LoadEntity(It.Is<IPakaiBed>(k => k.PakaiBedId == "PKB-BGS2")))
+            .Returns(MayBe.From(bedBangsal2));
+
+        _billingLockCheckerMock
+            .Setup(x => x.CheckIsBillingLocked("REG-TRF-01"))
+            .Returns(false);
+
+        var now = new DateTime(2026, 11, 2, 10, 30, 0);
+        _tglJamProviderMock.Setup(x => x.Now).Returns(now);
+
+        var tindakanBangsal1 = new TindakanJualView(
+            "TDK-BGS1-001",
+            new DateTime(2026, 11, 1, 12, 0, 0),
+            "ORD-BGS1-001",
+            new RegReff("REG-TRF-01", "PAS001", "Pasien Transfer"),
+            new LayananReff("LAY-BGS1", "Bangsal I"),
+            "TRF01",
+            "Pemasangan Infus Bangsal I",
+            1,
+            75000m,
+            "TINDAKAN",
+            "PKB-BGS1");
+
+        _tindakanRepoMock
+            .Setup(x => x.ListDataTdkJual(It.Is<IRegKey>(r => r.RegId == "REG-TRF-01")))
+            .Returns(new[] { tindakanBangsal1 });
+
+        var cmd = new PakaiBedVoidCommand("PKB-BGS2", "nurse_b2", "Batal pindah ke Bangsal II", "Mozilla/5.0", "127.0.0.1");
+
+        // Act
+        await _sut.Handle(cmd, CancellationToken.None);
+
+        // Assert: PKB-BGS2 ter-void, PKB-BGS1 dan transaksi Bangsal I tetap utuh
+        bedBangsal2.AuditTrail.IsVoided.Should().BeTrue();
+        bedBangsal1.AuditTrail.IsVoided.Should().BeFalse();
+        _pakaiBedRepoMock.Verify(x => x.SaveChanges(bedBangsal2), Times.Once);
+        _pakaiBedRepoMock.Verify(x => x.SaveChanges(It.Is<PakaiBedModel>(m => m.PakaiBedId == "PKB-BGS1")), Times.Never);
+        _pakaiBedDalMock.Verify(x => x.VoidBedAndRoomChargeAsync("PKB-BGS2", "nurse_b2", "Batal pindah ke Bangsal II", now), Times.Once);
+        _pakaiBedDalMock.Verify(x => x.VoidBedAndRoomChargeAsync("PKB-BGS1", It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTime?>()), Times.Never);
+        _tindakanRepoMock.Verify(x => x.Delete(It.IsAny<ITindakanKey>()), Times.Never);
+        _tindakanRepoMock.Verify(x => x.SaveChanges(It.IsAny<TindakanModel>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Handle_WhenCancelScopeIsBayi_CrossWardTransfer_WhenBangsal1HasActiveTindakan_AndBangsal2HasNone_SucceedsAndVoidsOnlyBangsal2()
+    {
+        // Arrange: Bayi punya tindakan aktif di Bangsal I (PKB-BABY-B1), pindah bersama ibu ke Bangsal II (PKB-MOM-B2 / PKB-BABY-B2)
+        var motherBangsal2 = CreateTestBedAt("PKB-MOM-B2", "REG-MOM-TRF", "LAY-BGS2", "BED-B2-01", new DateTime(2026, 11, 2, 10, 0, 0));
+        var babyBangsal2 = CreateTestBedAt("PKB-BABY-B2", "REG-BABY-TRF", "LAY-BGS2", "BED-B2-01", new DateTime(2026, 11, 2, 10, 0, 0), tarif: 0m);
+
+        _pakaiBedRepoMock
+            .Setup(x => x.LoadEntity(It.Is<IPakaiBed>(k => k.PakaiBedId == "PKB-MOM-B2")))
+            .Returns(MayBe.From(motherBangsal2));
+        _pakaiBedDalMock
+            .Setup(x => x.GetRoomingInBabyRegIdsAsync("PKB-MOM-B2"))
+            .ReturnsAsync(new List<string> { "REG-BABY-TRF" });
+        _pakaiBedRepoMock
+            .Setup(x => x.ListData(It.Is<IRegKey>(k => k.RegId == "REG-BABY-TRF")))
+            .Returns(new List<PakaiBedModel> { babyBangsal2 });
+        _billingLockCheckerMock
+            .Setup(x => x.CheckIsBillingLocked(It.IsAny<string>()))
+            .Returns(false);
+
+        var now = new DateTime(2026, 11, 2, 10, 30, 0);
+        _tglJamProviderMock.Setup(x => x.Now).Returns(now);
+
+        // Tindakan aktif di Bangsal I (PKB-BABY-B1) + legacy item dari Bangsal I (PakaiBedId kosong, LAY-BGS1)
+        _tindakanRepoMock
+            .Setup(x => x.ListData(It.Is<IRegKey>(k => k.RegId == "REG-BABY-TRF")))
+            .Returns(new[]
+            {
+                new TindakanView(
+                    "TDK-BABY-B1",
+                    new DateTime(2026, 11, 1, 14, 0, 0),
+                    "ORD-1",
+                    new RegReff("REG-BABY-TRF", "PAS_B", "By. Transfer"),
+                    new LayananReff("LAY-BGS1", "Bangsal I"),
+                    new TarifReff("TRF01", "Fototerapi Bangsal I"),
+                    "PKB-BABY-B1"),
+                new TindakanView(
+                    "TDK-BABY-B1-LEGACY",
+                    new DateTime(2026, 11, 2, 10, 5, 0),
+                    "ORD-2",
+                    new RegReff("REG-BABY-TRF", "PAS_B", "By. Transfer"),
+                    new LayananReff("LAY-BGS1", "Bangsal I"),
+                    new TarifReff("TRF02", "Tindakan Legacy Bangsal I"),
+                    "")
+            });
+
+        var cmd = new PakaiBedVoidCommand("PKB-MOM-B2", "nurse_b2", "Batal Bayi Bangsal II", "Mozilla/5.0", "127.0.0.1", CancelScope: "bayi");
+
+        // Act
+        await _sut.Handle(cmd, CancellationToken.None);
+
+        // Assert: Pembatalan bed Bangsal II sukses dan hanya me-void rooming-in Bangsal II
+        _pakaiBedDalMock.Verify(x => x.VoidRoomingInBabyAsync("PKB-MOM-B2", "nurse_b2", "Batal Bayi Bangsal II", now), Times.Once);
+        _pakaiBedDalMock.Verify(x => x.VoidRoomingInBabyAsync("PKB-MOM-B1", It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTime?>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Handle_WhenCancelScopeIsBayi_CrossWardTransfer_WhenBangsal2HasActiveTindakan_ThrowsInvalidOperationException()
+    {
+        // Arrange: Bayi memiliki tindakan aktif pada PKB-BABY-B2 di Bangsal II
+        var motherBangsal2 = CreateTestBedAt("PKB-MOM-B2", "REG-MOM-TRF", "LAY-BGS2", "BED-B2-01", new DateTime(2026, 11, 2, 10, 0, 0));
+        var babyBangsal2 = CreateTestBedAt("PKB-BABY-B2", "REG-BABY-TRF", "LAY-BGS2", "BED-B2-01", new DateTime(2026, 11, 2, 10, 0, 0), tarif: 0m);
+
+        _pakaiBedRepoMock
+            .Setup(x => x.LoadEntity(It.Is<IPakaiBed>(k => k.PakaiBedId == "PKB-MOM-B2")))
+            .Returns(MayBe.From(motherBangsal2));
+        _pakaiBedDalMock
+            .Setup(x => x.GetRoomingInBabyRegIdsAsync("PKB-MOM-B2"))
+            .ReturnsAsync(new List<string> { "REG-BABY-TRF" });
+        _pakaiBedRepoMock
+            .Setup(x => x.ListData(It.Is<IRegKey>(k => k.RegId == "REG-BABY-TRF")))
+            .Returns(new List<PakaiBedModel> { babyBangsal2 });
+
+        _tindakanRepoMock
+            .Setup(x => x.ListData(It.Is<IRegKey>(k => k.RegId == "REG-BABY-TRF")))
+            .Returns(new[]
+            {
+                new TindakanView(
+                    "TDK-BABY-B2",
+                    new DateTime(2026, 11, 2, 10, 15, 0),
+                    "ORD-3",
+                    new RegReff("REG-BABY-TRF", "PAS_B", "By. Transfer"),
+                    new LayananReff("LAY-BGS2", "Bangsal II"),
+                    new TarifReff("TRF03", "Pemeriksaan Neonatus Bangsal II"),
+                    "PKB-BABY-B2")
+            });
+
+        var cmd = new PakaiBedVoidCommand("PKB-MOM-B2", "nurse_b2", "Batal Bayi Bangsal II", "Mozilla/5.0", "127.0.0.1", CancelScope: "bayi");
+
+        // Act & Assert
+        var act = async () => await _sut.Handle(cmd, CancellationToken.None);
+        await act.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("*Tindakan bayi harus dibatalkan/void terlebih dahulu sebelum membatalkan penempatan.*");
+        _pakaiBedDalMock.Verify(x => x.VoidRoomingInBabyAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTime?>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Handle_WhenCancelScopeIsBayi_SameWardBedTransfer_IsolatesByPakaiBedId()
+    {
+        // Arrange: Pindah antar-bed dalam bangsal yang sama (LAY-MAWAR sama, pakaiBedId berbeda)
+        var motherBed2 = CreateTestBedAt("PKB-MOM-BED2", "REG-MOM-SW", "LAY-MAWAR", "BED-02", new DateTime(2026, 11, 2, 14, 0, 0));
+        var babyBed2 = CreateTestBedAt("PKB-BABY-BED2", "REG-BABY-SW", "LAY-MAWAR", "BED-02", new DateTime(2026, 11, 2, 14, 0, 0), tarif: 0m);
+
+        _pakaiBedRepoMock
+            .Setup(x => x.LoadEntity(It.Is<IPakaiBed>(k => k.PakaiBedId == "PKB-MOM-BED2")))
+            .Returns(MayBe.From(motherBed2));
+        _pakaiBedDalMock
+            .Setup(x => x.GetRoomingInBabyRegIdsAsync("PKB-MOM-BED2"))
+            .ReturnsAsync(new List<string> { "REG-BABY-SW" });
+        _pakaiBedRepoMock
+            .Setup(x => x.ListData(It.Is<IRegKey>(k => k.RegId == "REG-BABY-SW")))
+            .Returns(new List<PakaiBedModel> { babyBed2 });
+        _billingLockCheckerMock
+            .Setup(x => x.CheckIsBillingLocked(It.IsAny<string>()))
+            .Returns(false);
+
+        var now = new DateTime(2026, 11, 2, 14, 30, 0);
+        _tglJamProviderMock.Setup(x => x.Now).Returns(now);
+
+        // Kasus 1: Hanya ada tindakan di bed lama (PKB-BABY-BED1) pada layanan yang sama -> batal bed baru sukses
+        _tindakanRepoMock
+            .Setup(x => x.ListData(It.Is<IRegKey>(k => k.RegId == "REG-BABY-SW")))
+            .Returns(new[]
+            {
+                new TindakanView(
+                    "TDK-SW-BED1",
+                    new DateTime(2026, 11, 2, 11, 0, 0),
+                    "ORD-SW-1",
+                    new RegReff("REG-BABY-SW", "PAS_B", "By. SameWard"),
+                    new LayananReff("LAY-MAWAR", "Bangsal Mawar"),
+                    new TarifReff("TRF01", "Tindakan Bed 1"),
+                    "PKB-BABY-BED1")
+            });
+
+        var cmd = new PakaiBedVoidCommand("PKB-MOM-BED2", "nurse_sw", "Batal Bed 2", "Mozilla/5.0", "127.0.0.1", CancelScope: "bayi");
+        await _sut.Handle(cmd, CancellationToken.None);
+
+        _pakaiBedDalMock.Verify(x => x.VoidRoomingInBabyAsync("PKB-MOM-BED2", "nurse_sw", "Batal Bed 2", now), Times.Once);
+
+        // Kasus 2: Ada tindakan aktif di bed baru (PKB-BABY-BED2) -> batal bed baru ditolak
+        _tindakanRepoMock
+            .Setup(x => x.ListData(It.Is<IRegKey>(k => k.RegId == "REG-BABY-SW")))
+            .Returns(new[]
+            {
+                new TindakanView(
+                    "TDK-SW-BED2",
+                    new DateTime(2026, 11, 2, 14, 15, 0),
+                    "ORD-SW-2",
+                    new RegReff("REG-BABY-SW", "PAS_B", "By. SameWard"),
+                    new LayananReff("LAY-MAWAR", "Bangsal Mawar"),
+                    new TarifReff("TRF02", "Tindakan Bed 2"),
+                    "PKB-BABY-BED2")
+            });
+
+        var actBlocked = async () => await _sut.Handle(cmd, CancellationToken.None);
+        await actBlocked.Should().ThrowAsync<InvalidOperationException>();
+    }
+
+    [Fact]
+    public async Task Handle_WhenActiveTindakanOnPastDateForCurrentPakaiBed_ThrowsInvalidOperationException_AndDoesNotVoidBed()
+    {
+        // Arrange: Pasien check-in 1 Nov, hari ini 5 Nov, ada tindakan aktif tanggal lampau (2 Nov) pada PKB001
+        var bed = CreateTestBedAt("PKB001", "REG001", "LAY01", "BED01", new DateTime(2026, 11, 1, 8, 0, 0));
+        _pakaiBedRepoMock
+            .Setup(x => x.LoadEntity(It.Is<IPakaiBed>(k => k.PakaiBedId == "PKB001")))
+            .Returns(MayBe.From(bed));
+        _billingLockCheckerMock
+            .Setup(x => x.CheckIsBillingLocked("REG001"))
+            .Returns(false);
+        _tglJamProviderMock.Setup(x => x.Now).Returns(new DateTime(2026, 11, 5, 10, 0, 0));
+
+        var pastTindakan = new TindakanJualView(
+            "TDK-PAST-01",
+            new DateTime(2026, 11, 2, 14, 30, 0),
+            "ORD-PAST-01",
+            new RegReff("REG001", "PAS001", "Pasien A"),
+            new LayananReff("LAY01", "Ranap Mawar"),
+            "TRF01",
+            "Visite Dokter Spesialis",
+            1,
+            150000m,
+            "TINDAKAN",
+            "PKB001");
+
+        _tindakanRepoMock
+            .Setup(x => x.ListDataTdkJual(It.Is<IRegKey>(r => r.RegId == "REG001")))
+            .Returns(new[] { pastTindakan });
+
+        var cmd = new PakaiBedVoidCommand("PKB001", "nurse_john", "Batal check-in: Salah bed", "Mozilla/5.0", "127.0.0.1");
+
+        // Act & Assert
+        var act = async () => await _sut.Handle(cmd, CancellationToken.None);
+        await act.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("*Batal pemakaian bed tidak diizinkan karena pasien masih memiliki tindakan aktif*");
+
+        _pakaiBedRepoMock.Verify(x => x.SaveChanges(It.IsAny<PakaiBedModel>()), Times.Never);
+        _pakaiBedDalMock.Verify(x => x.VoidBedAndRoomChargeAsync(
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTime?>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Handle_WhenActiveBhpRanapOnPastDateForCurrentPakaiBed_ThrowsInvalidOperationException_AndDoesNotVoidBed()
+    {
+        // Arrange: Pasien check-in 1 Nov, hari ini 5 Nov, ada BHP Ranap aktif tanggal lampau (2 Nov) pada PKB001
+        var bhpRanapRepoMock = new Mock<IBhpRanapRepo>();
+        var sut = new PakaiBedDeleteCommandHandler(
+            _pakaiBedRepoMock.Object,
+            _auditRepoMock.Object,
+            _tglJamProviderMock.Object,
+            _billingLockCheckerMock.Object,
+            _pakaiBedDalMock.Object,
+            _tindakanRepoMock.Object,
+            _waitingListRepoMock.Object,
+            bedOperationalRepo: _bedOperationalRepoMock.Object,
+            eventPublisher: _eventPublisherMock.Object,
+            emr20Gateway: _emr20GatewayMock.Object,
+            bhpRanapRepo: bhpRanapRepoMock.Object);
+
+        var bed = CreateTestBedAt("PKB001", "REG001", "LAY01", "BED01", new DateTime(2026, 11, 1, 8, 0, 0));
+        _pakaiBedRepoMock
+            .Setup(x => x.LoadEntity(It.Is<IPakaiBed>(k => k.PakaiBedId == "PKB001")))
+            .Returns(MayBe.From(bed));
+        _billingLockCheckerMock
+            .Setup(x => x.CheckIsBillingLocked("REG001"))
+            .Returns(false);
+        _tglJamProviderMock.Setup(x => x.Now).Returns(new DateTime(2026, 11, 5, 10, 0, 0));
+
+        var pastBhp = new BhpRanapView(
+            "DU001",
+            "PKB001",
+            "REG001",
+            "LAY01",
+            "BHP01",
+            "Infus Set",
+            1,
+            25000m,
+            25000m,
+            new DateTime(2026, 11, 2, 9, 15, 0),
+            "nurse_a",
+            IsVoid: false);
+
+        bhpRanapRepoMock
+            .Setup(x => x.ListData(It.Is<IRegKey>(r => r.RegId == "REG001")))
+            .Returns(new[] { pastBhp });
+
+        var cmd = new PakaiBedVoidCommand("PKB001", "nurse_john", "Batal check-in: Salah bed", "Mozilla/5.0", "127.0.0.1");
+
+        // Act & Assert
+        var act = async () => await sut.Handle(cmd, CancellationToken.None);
+        await act.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("*Batal pemakaian bed tidak diizinkan karena pasien masih memiliki tindakan aktif*");
+
+        _pakaiBedRepoMock.Verify(x => x.SaveChanges(It.IsAny<PakaiBedModel>()), Times.Never);
+        _pakaiBedDalMock.Verify(x => x.VoidBedAndRoomChargeAsync(
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTime?>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Handle_WhenHistoricalTindakanWithoutPakaiBedId_AndSameLayananWithinBedPeriod_ThrowsInvalidOperationException()
+    {
+        // Arrange: Data historis tanpa pakaiBedId, layananId cocok, transaksi >= tglJamIn (tanggal lampau)
+        var bed = CreateTestBedAt("PKB001", "REG001", "LAY01", "BED01", new DateTime(2026, 11, 1, 8, 0, 0));
+        _pakaiBedRepoMock
+            .Setup(x => x.LoadEntity(It.Is<IPakaiBed>(k => k.PakaiBedId == "PKB001")))
+            .Returns(MayBe.From(bed));
+        _billingLockCheckerMock
+            .Setup(x => x.CheckIsBillingLocked("REG001"))
+            .Returns(false);
+        _tglJamProviderMock.Setup(x => x.Now).Returns(new DateTime(2026, 11, 5, 10, 0, 0));
+
+        var historicalTindakan = new TindakanJualView(
+            "TDK-HIST-01",
+            new DateTime(2026, 11, 2, 11, 0, 0),
+            "ORD-HIST-01",
+            new RegReff("REG001", "PAS001", "Pasien A"),
+            new LayananReff("LAY01", "Ranap Mawar"),
+            "TRF01",
+            "Tindakan Historis Tanpa PakaiBedId",
+            1,
+            50000m,
+            "TINDAKAN",
+            "");
+
+        _tindakanRepoMock
+            .Setup(x => x.ListDataTdkJual(It.Is<IRegKey>(r => r.RegId == "REG001")))
+            .Returns(new[] { historicalTindakan });
+
+        var cmd = new PakaiBedVoidCommand("PKB001", "nurse_john", "Batal check-in", "Mozilla/5.0", "127.0.0.1");
+
+        // Act & Assert
+        var act = async () => await _sut.Handle(cmd, CancellationToken.None);
+        await act.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("*Batal pemakaian bed tidak diizinkan karena pasien masih memiliki tindakan aktif*");
+
+        _pakaiBedRepoMock.Verify(x => x.SaveChanges(It.IsAny<PakaiBedModel>()), Times.Never);
+        _pakaiBedDalMock.Verify(x => x.VoidBedAndRoomChargeAsync(
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTime?>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Handle_WhenHistoricalTindakanWithoutPakaiBedIdAndLayananId_WithinBedPeriod_ThrowsInvalidOperationException()
+    {
+        // Arrange: Data historis tanpa pakaiBedId maupun layananId, transaksi tepat pada tglJamIn
+        var tglJamIn = new DateTime(2026, 11, 1, 8, 0, 0);
+        var bed = CreateTestBedAt("PKB001", "REG001", "LAY01", "BED01", tglJamIn);
+        _pakaiBedRepoMock
+            .Setup(x => x.LoadEntity(It.Is<IPakaiBed>(k => k.PakaiBedId == "PKB001")))
+            .Returns(MayBe.From(bed));
+        _billingLockCheckerMock
+            .Setup(x => x.CheckIsBillingLocked("REG001"))
+            .Returns(false);
+        _tglJamProviderMock.Setup(x => x.Now).Returns(new DateTime(2026, 11, 5, 10, 0, 0));
+
+        var historicalTindakan = new TindakanView(
+            "TDK-HIST-02",
+            tglJamIn,
+            "ORD-HIST-02",
+            new RegReff("REG001", "PAS001", "Pasien A"),
+            new LayananReff("", ""),
+            new TarifReff("TRF02", "Tindakan Historis Tanpa Layanan"),
+            "");
+
+        _tindakanRepoMock
+            .Setup(x => x.ListData(It.Is<IRegKey>(r => r.RegId == "REG001")))
+            .Returns(new[] { historicalTindakan });
+
+        var cmd = new PakaiBedVoidCommand("PKB001", "nurse_john", "Batal check-in", "Mozilla/5.0", "127.0.0.1");
+
+        // Act & Assert
+        var act = async () => await _sut.Handle(cmd, CancellationToken.None);
+        await act.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("*Batal pemakaian bed tidak diizinkan karena pasien masih memiliki tindakan aktif*");
+
+        _pakaiBedDalMock.Verify(x => x.VoidBedAndRoomChargeAsync(
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTime?>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Handle_WhenHistoricalTindakanWithoutPakaiBedId_BeforeBedCheckInTime_AllowsVoid()
+    {
+        // Arrange: Data historis tanpa pakaiBedId terjadi sebelum tglJamIn bed aktif -> tidak memblokir pembatalan bed baru
+        var bed = CreateTestBedAt("PKB002", "REG001", "LAY01", "BED02", new DateTime(2026, 11, 3, 10, 0, 0));
+        _pakaiBedRepoMock
+            .Setup(x => x.LoadEntity(It.Is<IPakaiBed>(k => k.PakaiBedId == "PKB002")))
+            .Returns(MayBe.From(bed));
+        _billingLockCheckerMock
+            .Setup(x => x.CheckIsBillingLocked("REG001"))
+            .Returns(false);
+
+        var now = new DateTime(2026, 11, 5, 10, 0, 0);
+        _tglJamProviderMock.Setup(x => x.Now).Returns(now);
+
+        var earlierHistoricalTindakan = new TindakanJualView(
+            "TDK-OLD-01",
+            new DateTime(2026, 11, 2, 15, 0, 0),
+            "ORD-OLD-01",
+            new RegReff("REG001", "PAS001", "Pasien A"),
+            new LayananReff("LAY01", "Ranap Mawar"),
+            "TRF01",
+            "Tindakan Periode Sebelumnya",
+            1,
+            50000m,
+            "TINDAKAN",
+            "");
+
+        _tindakanRepoMock
+            .Setup(x => x.ListDataTdkJual(It.Is<IRegKey>(r => r.RegId == "REG001")))
+            .Returns(new[] { earlierHistoricalTindakan });
+
+        var cmd = new PakaiBedVoidCommand("PKB002", "nurse_john", "Batal check-in", "Mozilla/5.0", "127.0.0.1");
+
+        // Act
+        await _sut.Handle(cmd, CancellationToken.None);
+
+        // Assert
+        bed.AuditTrail.IsVoided.Should().BeTrue();
+        _pakaiBedDalMock.Verify(x => x.VoidBedAndRoomChargeAsync("PKB002", "nurse_john", "Batal check-in", now), Times.Once);
+    }
+
+    [Fact]
+    public async Task Handle_CrossWardTransfer_WhenBangsal1HasHistoricalTindakanWithoutPakaiBedId_AndBangsal2HasNone_VoidsOnlyBangsal2()
+    {
+        // Arrange: Bangsal I memiliki tindakan historis tanpa pakaiBedId (LAY-BGS1), Bangsal II (PKB-BGS2 / LAY-BGS2) kosong
+        var bedBangsal2 = CreateTestBedAt("PKB-BGS2", "REG-TRF-02", "LAY-BGS2", "BED-B2-01", new DateTime(2026, 11, 2, 10, 0, 0));
+        _pakaiBedRepoMock
+            .Setup(x => x.LoadEntity(It.Is<IPakaiBed>(k => k.PakaiBedId == "PKB-BGS2")))
+            .Returns(MayBe.From(bedBangsal2));
+        _billingLockCheckerMock
+            .Setup(x => x.CheckIsBillingLocked("REG-TRF-02"))
+            .Returns(false);
+
+        var now = new DateTime(2026, 11, 5, 10, 30, 0);
+        _tglJamProviderMock.Setup(x => x.Now).Returns(now);
+
+        var historicalBangsal1Tindakan = new TindakanJualView(
+            "TDK-BGS1-HIST",
+            new DateTime(2026, 11, 2, 10, 15, 0),
+            "ORD-BGS1-HIST",
+            new RegReff("REG-TRF-02", "PAS001", "Pasien Transfer"),
+            new LayananReff("LAY-BGS1", "Bangsal I"),
+            "TRF01",
+            "Tindakan Historis Bangsal I",
+            1,
+            75000m,
+            "TINDAKAN",
+            "");
+
+        _tindakanRepoMock
+            .Setup(x => x.ListDataTdkJual(It.Is<IRegKey>(r => r.RegId == "REG-TRF-02")))
+            .Returns(new[] { historicalBangsal1Tindakan });
+
+        var cmd = new PakaiBedVoidCommand("PKB-BGS2", "nurse_b2", "Batal pindah ke Bangsal II", "Mozilla/5.0", "127.0.0.1");
+
+        // Act
+        await _sut.Handle(cmd, CancellationToken.None);
+
+        // Assert
+        bedBangsal2.AuditTrail.IsVoided.Should().BeTrue();
+        _pakaiBedDalMock.Verify(x => x.VoidBedAndRoomChargeAsync("PKB-BGS2", "nurse_b2", "Batal pindah ke Bangsal II", now), Times.Once);
+    }
+
+    private static RoomChargeModel CreateTestRoomCharge(
+        string roomChargeId,
+        string pakaiBedId,
+        string regId = "REG001")
+    {
+        var timeCharge = new DateTime(2026, 11, 2, 12, 0, 0);
+        var komponen = new List<RoomChargeKomponenModel>
+        {
+            RoomChargeKomponenModel.Create("KOMP01", "Sewa Kamar", "Akomodasi", 300_000m, 0, "411.01")
+        };
+
+        return RoomChargeModel.Create(
+            pakaiBedId: pakaiBedId,
+            regId: regId,
+            pasienId: "PAS001",
+            bangsalId: "BGS01",
+            kamarId: "KMR01",
+            bedId: "BED01",
+            chargeCycleDate: "2026-11-02",
+            timeCharge: timeCharge,
+            chargeTriggerType: ChargeTriggerTypeEnum.DailyCutOff,
+            physicalClassId: "KL01",
+            payerClassId: "KL01",
+            billingClassId: "KL01",
+            isTitipKelas: false,
+            isNaikKelas: false,
+            differentialAmount: 0m,
+            isRoomingIn: false,
+            motherPakaiBedId: string.Empty,
+            chargedUnits: 1.0m,
+            baseTariff: 300_000m,
+            discountAmount: 0m,
+            totalAmount: 300_000m,
+            listKomponen: komponen,
+            userId: "system",
+            occurredAt: timeCharge,
+            roomChargeId: roomChargeId,
+            billingItemRefId: $"BIL-{roomChargeId}");
+    }
+
+    [Fact]
+    public async Task Handle_WhenBedHasActivePostedRoomCharge_VoidsRoomChargeOnTargetPakaiBedId()
+    {
+        // Arrange
+        var bed = CreateTestBed("PKB001", "REG001");
+        _pakaiBedRepoMock
+            .Setup(x => x.LoadEntity(It.Is<IPakaiBed>(k => k.PakaiBedId == "PKB001")))
+            .Returns(MayBe.From(bed));
+        _billingLockCheckerMock
+            .Setup(x => x.CheckIsBillingLocked("REG001"))
+            .Returns(false);
+
+        var now = new DateTime(2026, 11, 3, 10, 30, 0);
+        _tglJamProviderMock.Setup(x => x.Now).Returns(now);
+
+        var activeCharge = CreateTestRoomCharge("RC-001", "PKB001", "REG001");
+        _roomChargeRepoMock
+            .Setup(x => x.ListDataByReg("REG001"))
+            .Returns([activeCharge]);
+
+        var cmd = new PakaiBedVoidCommand("PKB001", "nurse_john", "Salah pilih kamar", "Mozilla/5.0", "127.0.0.1");
+
+        // Act
+        await _sut.Handle(cmd, CancellationToken.None);
+
+        // Assert
+        activeCharge.RoomChargeStatus.Should().Be(RoomChargeStatusEnum.Reversed);
+        activeCharge.ReversalReason.Should().Be("Salah pilih kamar");
+        activeCharge.AuditTrail.Modified.UserId.Should().Be("nurse_john");
+        activeCharge.AuditTrail.Modified.Timestamp.Should().Be(now);
+        _roomChargeRepoMock.Verify(x => x.SaveChanges(activeCharge), Times.Once);
+    }
+
+    [Fact]
+    public async Task Handle_WhenBedTransferOccurred_VoidsOnlyTargetPakaiBedRoomCharge_AndKeepsPreviousBedRoomChargePosted()
+    {
+        // Arrange: Pasien transfer dari PKB001 ke PKB002 dalam satu REG001; PKB002 dibatalkan
+        var latestBed = CreateTestBed("PKB002", "REG001");
+        _pakaiBedRepoMock
+            .Setup(x => x.LoadEntity(It.Is<IPakaiBed>(k => k.PakaiBedId == "PKB002")))
+            .Returns(MayBe.From(latestBed));
+        _billingLockCheckerMock
+            .Setup(x => x.CheckIsBillingLocked("REG001"))
+            .Returns(false);
+
+        var now = new DateTime(2026, 11, 3, 14, 0, 0);
+        _tglJamProviderMock.Setup(x => x.Now).Returns(now);
+
+        var previousBedCharge = CreateTestRoomCharge("RC-PREV", "PKB001", "REG001");
+        var latestBedCharge = CreateTestRoomCharge("RC-CURR", "PKB002", "REG001");
+
+        _roomChargeRepoMock
+            .Setup(x => x.ListDataByReg("REG001"))
+            .Returns([previousBedCharge, latestBedCharge]);
+
+        var cmd = new PakaiBedVoidCommand("PKB002", "nurse_john", "Batal transfer bed", "Mozilla/5.0", "127.0.0.1");
+
+        // Act
+        await _sut.Handle(cmd, CancellationToken.None);
+
+        // Assert: Room charge bed terakhir ter-void, sedangkan room charge bed sebelumnya tetap Posted
+        latestBedCharge.RoomChargeStatus.Should().Be(RoomChargeStatusEnum.Reversed);
+        _roomChargeRepoMock.Verify(x => x.SaveChanges(latestBedCharge), Times.Once);
+
+        previousBedCharge.RoomChargeStatus.Should().Be(RoomChargeStatusEnum.Posted);
+        _roomChargeRepoMock.Verify(x => x.SaveChanges(previousBedCharge), Times.Never);
+    }
+
+    [Fact]
+    public async Task Handle_WhenCancelScopeIsBayi_DoesNotCheckOrVoidMotherRoomCharge()
+    {
+        // Arrange
+        var motherBed = CreateTestBed("PKB-MOM", "REG_MOTHER");
+        _pakaiBedRepoMock
+            .Setup(x => x.LoadEntity(It.Is<IPakaiBed>(k => k.PakaiBedId == "PKB-MOM")))
+            .Returns(MayBe.From(motherBed));
+
+        _pakaiBedDalMock
+            .Setup(x => x.GetRoomingInBabyRegIdsAsync("PKB-MOM"))
+            .ReturnsAsync(["REG_BABY"]);
+
+        _billingLockCheckerMock
+            .Setup(x => x.CheckIsBillingLocked("REG_BABY"))
+            .Returns(false);
+
+        var now = new DateTime(2026, 11, 3, 15, 0, 0);
+        _tglJamProviderMock.Setup(x => x.Now).Returns(now);
+
+        var motherCharge = CreateTestRoomCharge("RC-MOM", "PKB-MOM", "REG_MOTHER");
+        _roomChargeRepoMock
+            .Setup(x => x.ListDataByReg("REG_MOTHER"))
+            .Returns([motherCharge]);
+
+        var cmd = new PakaiBedVoidCommand("PKB-MOM", "nurse_john", "Batal rawat gabung bayi", "Mozilla/5.0", "127.0.0.1", CancelScope: "bayi");
+
+        // Act
+        await _sut.Handle(cmd, CancellationToken.None);
+
+        // Assert
+        motherCharge.RoomChargeStatus.Should().Be(RoomChargeStatusEnum.Posted);
+        _roomChargeRepoMock.Verify(x => x.ListDataByReg(It.IsAny<string>()), Times.Never);
+        _roomChargeRepoMock.Verify(x => x.SaveChanges(It.IsAny<RoomChargeModel>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Handle_WhenBillingIsLocked_WithActiveRoomCharge_ThrowsBillingLockedException_WithoutSideEffects()
+    {
+        // Arrange
+        var bed = CreateTestBed("PKB001", "REG001");
+        _pakaiBedRepoMock
+            .Setup(x => x.LoadEntity(It.Is<IPakaiBed>(k => k.PakaiBedId == "PKB001")))
+            .Returns(MayBe.From(bed));
+
+        _billingLockCheckerMock
+            .Setup(x => x.CheckIsBillingLocked("REG001"))
+            .Returns(true);
+
+        var activeCharge = CreateTestRoomCharge("RC-001", "PKB001", "REG001");
+        _roomChargeRepoMock
+            .Setup(x => x.ListDataByReg("REG001"))
+            .Returns([activeCharge]);
+
+        var cmd = new PakaiBedVoidCommand("PKB001", "nurse_john", "Batal check-in", "Mozilla/5.0", "127.0.0.1");
+
+        // Act & Assert
+        var act = () => _sut.Handle(cmd, CancellationToken.None);
+        await act.Should().ThrowAsync<BillingLockedException>()
+            .WithMessage("*REG001*");
+
+        activeCharge.RoomChargeStatus.Should().Be(RoomChargeStatusEnum.Posted);
+        bed.AuditTrail.IsVoided.Should().BeFalse();
+        _roomChargeRepoMock.Verify(x => x.SaveChanges(It.IsAny<RoomChargeModel>()), Times.Never);
+        _pakaiBedRepoMock.Verify(x => x.SaveChanges(It.IsAny<PakaiBedModel>()), Times.Never);
+        _pakaiBedDalMock.Verify(x => x.VoidBedAndRoomChargeAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTime?>()), Times.Never);
+    }
+
+    private static PakaiBedModel CreateReleasedBed(
+        string pakaiBedId,
+        string regId,
+        string bedId,
+        string layananId,
+        DateTime masukTime,
+        DateTime keluarTime,
+        decimal tarif = 300000m)
+    {
+        var masuk = new AuditInfoType("usr_in", masukTime);
+        var keluar = new AuditInfoType("usr_out", keluarTime);
+        var periode = new PeriodePakaiBedType(masuk, keluar);
+        var reg = new RegReff(regId, "PAS001", "Pasien A");
+        var layanan = new LayananReff(layananId, $"Ranap {layananId}");
+        var bed = new BedReff(bedId, $"Bed {bedId}", true);
+        var tipeKamar = new TipeKamarReff("TK01", "Standar", true);
+        var kelas = new KelasReff("KL01", "Kelas 1");
+        var auditTrail = new AuditTrailType(masuk, AuditInfoType.Default, AuditInfoType.Default);
+
+        return new PakaiBedModel(
+            pakaiBedId,
+            periode,
+            reg,
+            layanan,
+            bed,
+            tipeKamar,
+            kelas,
+            tarif,
+            auditTrail);
+    }
+
+    [Fact]
+    public async Task Handle_WhenReturnToPreviousBedTrue_AndPreviousBedAvailable_RestoresPreviousBed_SkipsWaitingList_AndPublishesCrossWardSignalR()
+    {
+        // Arrange
+        var prevBed = CreateReleasedBed("PKB-OLD", "REG001", "BED-OLD", "LAY01",
+            new DateTime(2026, 11, 1, 8, 0, 0),
+            new DateTime(2026, 11, 3, 10, 0, 0));
+        var newBed = CreateReleasedBed("PKB-NEW", "REG001", "BED-NEW", "LAY02",
+            new DateTime(2026, 11, 3, 10, 5, 0),
+            new DateTime(3000, 1, 1));
+        var now = new DateTime(2026, 11, 3, 10, 30, 0);
+
+        _pakaiBedRepoMock
+            .Setup(x => x.LoadEntity(It.Is<IPakaiBed>(k => k.PakaiBedId == "PKB-NEW")))
+            .Returns(MayBe.From(newBed));
+        _pakaiBedRepoMock
+            .Setup(x => x.ListData(It.Is<IRegKey>(r => r.RegId == "REG001")))
+            .Returns([prevBed, newBed]);
+        _pakaiBedRepoMock
+            .Setup(x => x.GetActiveOccupant(It.Is<IBedKey>(b => b.BedId == "BED-OLD")))
+            .Returns(MayBe<PakaiBedModel>.None);
+
+        _billingLockCheckerMock.Setup(x => x.CheckIsBillingLocked("REG001")).Returns(false);
+        _tglJamProviderMock.Setup(x => x.Now).Returns(now);
+
+        var activeCharge = CreateTestRoomCharge("RC-NEW", "PKB-NEW", "REG001");
+        _roomChargeRepoMock.Setup(x => x.ListDataByReg("REG001")).Returns([activeCharge]);
+
+        _pakaiBedDalMock
+            .Setup(x => x.VoidBedAndRoomChargeAsync("PKB-NEW", "nurse_1", "Salah pindah", now, false))
+            .ReturnsAsync(new List<string>());
+
+        var cmd = new PakaiBedVoidCommand("PKB-NEW", "nurse_1", "Salah pindah", "Mozilla/5.0", "127.0.0.1", ReturnToPreviousBed: true);
+
+        // Act
+        await _sut.Handle(cmd, CancellationToken.None);
+
+        // Assert
+        newBed.AuditTrail.IsVoided.Should().BeTrue();
+        activeCharge.RoomChargeStatus.Should().Be(RoomChargeStatusEnum.Reversed);
+        prevBed.Periode.Keluar.IsEmpty.Should().BeTrue();
+        prevBed.Periode.Keluar.Timestamp.Should().Be(new DateTime(3000, 1, 1));
+        prevBed.Periode.Keluar.UserId.Should().BeEmpty();
+
+        _pakaiBedRepoMock.Verify(x => x.SaveChanges(newBed), Times.Once);
+        _pakaiBedRepoMock.Verify(x => x.SaveChanges(prevBed), Times.Once);
+        _pakaiBedDalMock.Verify(x => x.VoidBedAndRoomChargeAsync("PKB-NEW", "nurse_1", "Salah pindah", now, false), Times.Once);
+        _waitingListRepoMock.Verify(x => x.SaveChanges(It.IsAny<WaitingListModel>()), Times.Never);
+        _waitingListRepoMock.Verify(x => x.Save(It.IsAny<WaitingListModel>()), Times.Never);
+        _emr20GatewayMock.Verify(x => x.DischargeRegRanapAsync(It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
+
+        _eventPublisherMock.Verify(x => x.PublishBedStatusChangedAsync("LAY02", "BED-NEW", "Cleaning", null, It.IsAny<CancellationToken>()), Times.Once);
+        _eventPublisherMock.Verify(x => x.PublishWaitingListUpdatedAsync("LAY02", It.IsAny<CancellationToken>()), Times.Once);
+        _eventPublisherMock.Verify(x => x.PublishBedStatusChangedAsync("LAY01", "BED-OLD", "Occupied", null, It.IsAny<CancellationToken>()), Times.Once);
+        _eventPublisherMock.Verify(x => x.PublishWaitingListUpdatedAsync("LAY01", It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task Handle_WhenReturnToPreviousBedTrue_WithRoomingInBaby_RestoresBabyOnPreviousBed()
+    {
+        // Arrange
+        var prevMotherBed = CreateReleasedBed("PKB-MOM-OLD", "REG-MOM", "BED-OLD", "LAY01",
+            new DateTime(2026, 11, 1, 8, 0, 0),
+            new DateTime(2026, 11, 3, 10, 0, 0));
+        var newMotherBed = CreateReleasedBed("PKB-MOM-NEW", "REG-MOM", "BED-NEW", "LAY02",
+            new DateTime(2026, 11, 3, 10, 5, 0),
+            new DateTime(3000, 1, 1));
+        var prevBabyBed = CreateReleasedBed("PKB-BABY-OLD", "REG-BABY", "BED-OLD", "LAY01",
+            new DateTime(2026, 11, 1, 8, 5, 0),
+            new DateTime(2026, 11, 3, 10, 0, 0),
+            tarif: 0m);
+        var now = new DateTime(2026, 11, 3, 10, 30, 0);
+
+        _pakaiBedRepoMock
+            .Setup(x => x.LoadEntity(It.Is<IPakaiBed>(k => k.PakaiBedId == "PKB-MOM-NEW")))
+            .Returns(MayBe.From(newMotherBed));
+        _pakaiBedRepoMock
+            .Setup(x => x.ListData(It.Is<IRegKey>(r => r.RegId == "REG-MOM")))
+            .Returns([prevMotherBed, newMotherBed]);
+        _pakaiBedRepoMock
+            .Setup(x => x.ListData(It.Is<IRegKey>(r => r.RegId == "REG-BABY")))
+            .Returns([prevBabyBed]);
+        _pakaiBedRepoMock
+            .Setup(x => x.GetActiveOccupant(It.Is<IBedKey>(b => b.BedId == "BED-OLD")))
+            .Returns(MayBe<PakaiBedModel>.None);
+        _pakaiBedDalMock
+            .Setup(x => x.GetRoomingInBabyRegIdsAsync("PKB-MOM-NEW"))
+            .ReturnsAsync(["REG-BABY"]);
+        _pakaiBedDalMock
+            .Setup(x => x.VoidBedAndRoomChargeAsync("PKB-MOM-NEW", "nurse_1", "Batal pindah gabung", now, false))
+            .ReturnsAsync(new List<string>());
+
+        _billingLockCheckerMock.Setup(x => x.CheckIsBillingLocked("REG-MOM")).Returns(false);
+        _tglJamProviderMock.Setup(x => x.Now).Returns(now);
+
+        var cmd = new PakaiBedVoidCommand("PKB-MOM-NEW", "nurse_1", "Batal pindah gabung", "Mozilla/5.0", "127.0.0.1", ReturnToPreviousBed: true);
+
+        // Act
+        await _sut.Handle(cmd, CancellationToken.None);
+
+        // Assert
+        prevMotherBed.Periode.Keluar.IsEmpty.Should().BeTrue();
+        prevBabyBed.Periode.Keluar.IsEmpty.Should().BeTrue();
+        _pakaiBedRepoMock.Verify(x => x.SaveChanges(prevMotherBed), Times.Once);
+        _pakaiBedRepoMock.Verify(x => x.SaveChanges(prevBabyBed), Times.Once);
+    }
+
+    [Fact]
+    public async Task Handle_WhenReturnToPreviousBedFalse_WithAvailablePreviousBed_DoesNotRestorePreviousBed()
+    {
+        // Arrange
+        var prevBed = CreateReleasedBed("PKB-OLD", "REG001", "BED-OLD", "LAY01",
+            new DateTime(2026, 11, 1, 8, 0, 0),
+            new DateTime(2026, 11, 3, 10, 0, 0));
+        var newBed = CreateReleasedBed("PKB-NEW", "REG001", "BED-NEW", "LAY02",
+            new DateTime(2026, 11, 3, 10, 5, 0),
+            new DateTime(3000, 1, 1));
+        var now = new DateTime(2026, 11, 3, 10, 30, 0);
+
+        _pakaiBedRepoMock
+            .Setup(x => x.LoadEntity(It.Is<IPakaiBed>(k => k.PakaiBedId == "PKB-NEW")))
+            .Returns(MayBe.From(newBed));
+        _pakaiBedRepoMock
+            .Setup(x => x.ListData(It.Is<IRegKey>(r => r.RegId == "REG001")))
+            .Returns([prevBed, newBed]);
+        _pakaiBedRepoMock
+            .Setup(x => x.GetActiveOccupant(It.Is<IBedKey>(b => b.BedId == "BED-OLD")))
+            .Returns(MayBe<PakaiBedModel>.None);
+
+        _billingLockCheckerMock.Setup(x => x.CheckIsBillingLocked("REG001")).Returns(false);
+        _tglJamProviderMock.Setup(x => x.Now).Returns(now);
+
+        var cmd = new PakaiBedVoidCommand("PKB-NEW", "nurse_1", "Batal saja", "Mozilla/5.0", "127.0.0.1", ReturnToPreviousBed: false);
+
+        // Act
+        await _sut.Handle(cmd, CancellationToken.None);
+
+        // Assert
+        newBed.AuditTrail.IsVoided.Should().BeTrue();
+        prevBed.Periode.Keluar.IsEmpty.Should().BeFalse();
+        _pakaiBedRepoMock.Verify(x => x.SaveChanges(prevBed), Times.Never);
+        _pakaiBedDalMock.Verify(x => x.VoidBedAndRoomChargeAsync("PKB-NEW", "nurse_1", "Batal saja", now), Times.Once);
+    }
+
+    [Fact]
+    public async Task Handle_WhenPreviousBedOccupiedByAnotherPatient_ThrowsPreviousBedUnavailableException_WithoutSideEffects()
+    {
+        // Arrange
+        var prevBed = CreateReleasedBed("PKB-OLD", "REG001", "BED-OLD", "LAY01",
+            new DateTime(2026, 11, 1, 8, 0, 0),
+            new DateTime(2026, 11, 3, 10, 0, 0));
+        var newBed = CreateReleasedBed("PKB-NEW", "REG001", "BED-NEW", "LAY02",
+            new DateTime(2026, 11, 3, 10, 5, 0),
+            new DateTime(3000, 1, 1));
+        var otherOccupant = CreateReleasedBed("PKB-OTHER", "REG-OTHER", "BED-OLD", "LAY01",
+            new DateTime(2026, 11, 3, 10, 15, 0),
+            new DateTime(3000, 1, 1));
+
+        _pakaiBedRepoMock
+            .Setup(x => x.LoadEntity(It.Is<IPakaiBed>(k => k.PakaiBedId == "PKB-NEW")))
+            .Returns(MayBe.From(newBed));
+        _pakaiBedRepoMock
+            .Setup(x => x.ListData(It.Is<IRegKey>(r => r.RegId == "REG001")))
+            .Returns([prevBed, newBed]);
+        _pakaiBedRepoMock
+            .Setup(x => x.GetActiveOccupant(It.Is<IBedKey>(b => b.BedId == "BED-OLD")))
+            .Returns(MayBe.From(otherOccupant));
+
+        _billingLockCheckerMock.Setup(x => x.CheckIsBillingLocked("REG001")).Returns(false);
+        _tglJamProviderMock.Setup(x => x.Now).Returns(new DateTime(2026, 11, 3, 10, 30, 0));
+
+        var cmd = new PakaiBedVoidCommand("PKB-NEW", "nurse_1", "Batal pindah", "Mozilla/5.0", "127.0.0.1", ReturnToPreviousBed: true);
+
+        // Act & Assert
+        var act = () => _sut.Handle(cmd, CancellationToken.None);
+        var ex = (await act.Should().ThrowAsync<PreviousBedUnavailableException>()).Which;
+        ex.Code.Should().Be("PREVIOUS_BED_OCCUPIED");
+        ex.BedStatus.Should().Be("Occupied");
+
+        newBed.AuditTrail.IsVoided.Should().BeFalse();
+        _pakaiBedRepoMock.Verify(x => x.SaveChanges(It.IsAny<PakaiBedModel>()), Times.Never);
+        _pakaiBedDalMock.Verify(x => x.VoidBedAndRoomChargeAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTime?>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Handle_WhenPreviousBedIsCleaning_ThrowsPreviousBedUnavailableException()
+    {
+        // Arrange
+        var prevBed = CreateReleasedBed("PKB-OLD", "REG001", "BED-OLD", "LAY01",
+            new DateTime(2026, 11, 1, 8, 0, 0),
+            new DateTime(2026, 11, 3, 10, 0, 0));
+        var newBed = CreateReleasedBed("PKB-NEW", "REG001", "BED-NEW", "LAY02",
+            new DateTime(2026, 11, 3, 10, 5, 0),
+            new DateTime(3000, 1, 1));
+        var cleaningBedOp = BedOperationalModel.Create("BED-OLD", "LAY01", "KMR01", OccupancyPolicyReff.Default)
+            .SetCleaningRequired("Cleaning", "usr_1", DateTime.UtcNow.AddMinutes(-5), DateTime.UtcNow.AddMinutes(-5), "FACT-1", "REQ-1");
+
+        _pakaiBedRepoMock
+            .Setup(x => x.LoadEntity(It.Is<IPakaiBed>(k => k.PakaiBedId == "PKB-NEW")))
+            .Returns(MayBe.From(newBed));
+        _pakaiBedRepoMock
+            .Setup(x => x.ListData(It.Is<IRegKey>(r => r.RegId == "REG001")))
+            .Returns([prevBed, newBed]);
+        _pakaiBedRepoMock
+            .Setup(x => x.GetActiveOccupant(It.Is<IBedKey>(b => b.BedId == "BED-OLD")))
+            .Returns(MayBe<PakaiBedModel>.None);
+        _bedOperationalRepoMock
+            .Setup(x => x.LoadEntity(It.Is<IBedOperationalKey>(k => k.BedId == "BED-OLD")))
+            .Returns(MayBe.From(cleaningBedOp));
+
+        _billingLockCheckerMock.Setup(x => x.CheckIsBillingLocked("REG001")).Returns(false);
+        _tglJamProviderMock.Setup(x => x.Now).Returns(new DateTime(2026, 11, 3, 10, 30, 0));
+
+        var cmd = new PakaiBedVoidCommand("PKB-NEW", "nurse_1", "Batal pindah", "Mozilla/5.0", "127.0.0.1", ReturnToPreviousBed: true);
+
+        // Act & Assert
+        var act = () => _sut.Handle(cmd, CancellationToken.None);
+        var ex = (await act.Should().ThrowAsync<PreviousBedUnavailableException>()).Which;
+        ex.Code.Should().Be("PREVIOUS_BED_UNAVAILABLE");
+        ex.BedStatus.Should().Be("Cleaning");
+    }
+
+    [Fact]
+    public async Task Handle_WhenPreviousBedIsMaintenance_ThrowsPreviousBedUnavailableException()
+    {
+        // Arrange
+        var prevBed = CreateReleasedBed("PKB-OLD", "REG001", "BED-OLD", "LAY01",
+            new DateTime(2026, 11, 1, 8, 0, 0),
+            new DateTime(2026, 11, 3, 10, 0, 0));
+        var newBed = CreateReleasedBed("PKB-NEW", "REG001", "BED-NEW", "LAY02",
+            new DateTime(2026, 11, 3, 10, 5, 0),
+            new DateTime(3000, 1, 1));
+        var maintenanceBedOp = BedOperationalModel.Create("BED-OLD", "LAY01", "KMR01", OccupancyPolicyReff.Default)
+            .RecordReadiness(BedReadinessStatusEnum.Blocked, BedRestrictionTypeEnum.Maintenance, "Perbaikan", "", "usr_1",
+                DateTime.UtcNow.AddMinutes(-5), DateTime.UtcNow.AddMinutes(-5), "FACT-2", "REQ-2");
+
+        _pakaiBedRepoMock
+            .Setup(x => x.LoadEntity(It.Is<IPakaiBed>(k => k.PakaiBedId == "PKB-NEW")))
+            .Returns(MayBe.From(newBed));
+        _pakaiBedRepoMock
+            .Setup(x => x.ListData(It.Is<IRegKey>(r => r.RegId == "REG001")))
+            .Returns([prevBed, newBed]);
+        _pakaiBedRepoMock
+            .Setup(x => x.GetActiveOccupant(It.Is<IBedKey>(b => b.BedId == "BED-OLD")))
+            .Returns(MayBe<PakaiBedModel>.None);
+        _bedOperationalRepoMock
+            .Setup(x => x.LoadEntity(It.Is<IBedOperationalKey>(k => k.BedId == "BED-OLD")))
+            .Returns(MayBe.From(maintenanceBedOp));
+
+        _billingLockCheckerMock.Setup(x => x.CheckIsBillingLocked("REG001")).Returns(false);
+        _tglJamProviderMock.Setup(x => x.Now).Returns(new DateTime(2026, 11, 3, 10, 30, 0));
+
+        var cmd = new PakaiBedVoidCommand("PKB-NEW", "nurse_1", "Batal pindah", "Mozilla/5.0", "127.0.0.1", ReturnToPreviousBed: true);
+
+        // Act & Assert
+        var act = () => _sut.Handle(cmd, CancellationToken.None);
+        var ex = (await act.Should().ThrowAsync<PreviousBedUnavailableException>()).Which;
+        ex.Code.Should().Be("PREVIOUS_BED_UNAVAILABLE");
+        ex.BedStatus.Should().Be("Maintenance");
     }
 }

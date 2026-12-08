@@ -16,6 +16,7 @@ public class CreateKeluarKasCommandTest
     private readonly Mock<ITglJamProvider> _tglJamProviderMock;
     private readonly Mock<ILoketKasirDal> _loketKasirDalMock;
     private readonly Mock<ITrsKasirLegacyDal> _trsKasirLegacyDalMock;
+    private readonly Mock<IKasirReceiptContextDal> _receiptContextDalMock;
     private readonly CreateKeluarKasHandler _sut;
     private readonly CreateKeluarKasValidator _validator;
 
@@ -30,6 +31,10 @@ public class CreateKeluarKasCommandTest
         _tglJamProviderMock.Setup(x => x.Now).Returns(FixedNow);
         _loketKasirDalMock = new Mock<ILoketKasirDal>();
         _trsKasirLegacyDalMock = new Mock<ITrsKasirLegacyDal>();
+        _receiptContextDalMock = new Mock<IKasirReceiptContextDal>();
+        _receiptContextDalMock.Setup(x => x.GetNamaLoket(It.IsAny<string>())).Returns("Loket Kasir 01");
+        _receiptContextDalMock.Setup(x => x.GetNamaShift(It.IsAny<string>())).Returns("Shift 1 - Pagi");
+        _receiptContextDalMock.Setup(x => x.GetPenjaminName(It.IsAny<string>())).Returns("UMUM/MANDIRI");
 
         _sut = new CreateKeluarKasHandler(
             _kasirShiftRepoMock.Object,
@@ -37,7 +42,8 @@ public class CreateKeluarKasCommandTest
             _statusSyncDalMock.Object,
             _tglJamProviderMock.Object,
             _loketKasirDalMock.Object,
-            _trsKasirLegacyDalMock.Object);
+            _trsKasirLegacyDalMock.Object,
+            _receiptContextDalMock.Object);
         _validator = new CreateKeluarKasValidator();
     }
 
@@ -77,7 +83,8 @@ public class CreateKeluarKasCommandTest
             Payments: new[]
             {
                 new PaymentItemInput(KasirConst.MetodeBayarTunai, 75_000m, 0m)
-            });
+            },
+            KasirName: "Petugas Kasir 01");
 
         // Act
         var response = await _sut.Handle(cmd, CancellationToken.None);
@@ -89,6 +96,12 @@ public class CreateKeluarKasCommandTest
         response.TotalNilai.Should().Be(75_000m);
         response.StatusTrs.Should().Be(KasirConst.StatusTrsBerhasil);
         response.Payments.Should().HaveCount(1);
+        response.KodeShift.Should().Be("1");
+        response.NamaShift.Should().Be("Shift 1 - Pagi");
+        response.Loket.Should().Be("Loket 01");
+        response.NamaLoket.Should().Be("Loket Kasir 01");
+        response.NamaKasir.Should().Be("Petugas Kasir 01");
+        response.PenjaminName.Should().Be("UMUM/MANDIRI");
 
         savedModel.Should().NotBeNull();
         savedModel!.TrsKasirId.Should().Be(response.TrsKasirId);

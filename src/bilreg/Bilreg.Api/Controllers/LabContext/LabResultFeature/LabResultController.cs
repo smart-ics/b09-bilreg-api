@@ -85,7 +85,7 @@ public record LabResultRecordRequest(
 
     public LabResultRecordRequest(LabResultRecordCmd cmd)
         : this(cmd.OrderId, cmd.UserId, cmd.ResultSource, cmd.Values, cmd.CriticalNote, cmd.Items?.Select(i => new LabResultRecordItemRequestDto(
-            i.TestId, i.TestName, i.ComponentCode, i.ComponentName, i.ResultType, i.NumericValue, i.TextValue, i.OptionValue, i.NarrativeValue, i.Unit, i.ReferenceRangeText, i.Value)))
+            i.TestId, i.TestName, i.ComponentCode, i.ComponentName, i.ResultType, i.NumericValue, i.TextValue, i.OptionValue, i.NarrativeValue, i.Unit, i.ReferenceRangeText, i.Value, i.FlagStatus)))
     {
     }
 
@@ -93,13 +93,14 @@ public record LabResultRecordRequest(
     {
         var valuesList = Values?.ToList() ?? new List<LabResultRecordValueDto>();
         var itemsList = Items?.Select(i => new LabResultRecordItemInputDto(
-            i.TestId, i.TestName, i.ComponentCode, i.ComponentName, i.ResultType, i.NumericValue, i.TextValue, i.OptionValue, i.NarrativeValue, i.Unit, i.ReferenceRangeText, i.Value)).ToList();
+            i.TestId, i.TestName, i.ComponentCode, i.ComponentName, i.ResultType, i.NumericValue, i.TextValue, i.OptionValue, i.NarrativeValue, i.Unit, i.ReferenceRangeText, i.Value, i.FlagStatus)).ToList();
 
         if (!valuesList.Any() && itemsList != null)
         {
             valuesList = itemsList.Select(i => new LabResultRecordValueDto(
                 !string.IsNullOrWhiteSpace(i.ComponentCode) ? i.ComponentCode : (i.TestId ?? string.Empty),
-                i.Value ?? i.OptionValue ?? i.NarrativeValue ?? i.TextValue ?? i.NumericValue?.ToString() ?? string.Empty
+                i.Value ?? i.OptionValue ?? i.NarrativeValue ?? i.TextValue ?? i.NumericValue?.ToString() ?? string.Empty,
+                i.FlagStatus
             )).ToList();
         }
 
@@ -128,7 +129,8 @@ public record LabResultRecordItemRequestDto(
     string? NarrativeValue = null,
     string? Unit = null,
     string? ReferenceRangeText = null,
-    string? Value = null);
+    string? Value = null,
+    int? FlagStatus = null);
 
 public record LabResultVerifyRequest(
     string OrderId,

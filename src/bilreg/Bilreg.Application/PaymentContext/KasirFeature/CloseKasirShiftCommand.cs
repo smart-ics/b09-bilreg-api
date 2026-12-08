@@ -9,7 +9,8 @@ namespace Bilreg.Application.PaymentContext.KasirFeature;
 public record CloseKasirShiftCommand(
     string ShiftId,
     decimal SaldoAkhirFisik,
-    string KasirId) : IRequest<CloseKasirShiftResponse>, IKasirShiftKey;
+    string KasirId,
+    string KasirName = "") : IRequest<CloseKasirShiftResponse>, IKasirShiftKey;
 
 public record CloseKasirShiftResponse(
     string ShiftId,
@@ -25,22 +26,28 @@ public record CloseKasirShiftResponse(
     decimal TotalKeluarSistem,
     decimal SaldoAkhirSistem,
     decimal SelisihKas,
-    string StatusShift);
+    string StatusShift,
+    string NamaKasir = "",
+    string NamaLoket = "",
+    string NamaShift = "");
 
 public class CloseKasirShiftHandler : IRequestHandler<CloseKasirShiftCommand, CloseKasirShiftResponse>
 {
     private readonly IKasirShiftRepo _kasirShiftRepo;
     private readonly ITrsKasirRepo _trsKasirRepo;
     private readonly ITglJamProvider _tglJamProvider;
+    private readonly IKasirReceiptContextDal _receiptContextDal;
 
     public CloseKasirShiftHandler(
         IKasirShiftRepo kasirShiftRepo,
         ITrsKasirRepo trsKasirRepo,
-        ITglJamProvider tglJamProvider)
+        ITglJamProvider tglJamProvider,
+        IKasirReceiptContextDal receiptContextDal)
     {
         _kasirShiftRepo = kasirShiftRepo;
         _trsKasirRepo = trsKasirRepo;
         _tglJamProvider = tglJamProvider;
+        _receiptContextDal = receiptContextDal;
     }
 
     public Task<CloseKasirShiftResponse> Handle(CloseKasirShiftCommand request, CancellationToken cancellationToken)
@@ -78,6 +85,12 @@ public class CloseKasirShiftHandler : IRequestHandler<CloseKasirShiftCommand, Cl
         shift.CloseShift(request.SaldoAkhirFisik, totalTerima, totalKeluar, _tglJamProvider.Now);
         _kasirShiftRepo.Save(shift);
 
+        var namaKasir = !string.IsNullOrWhiteSpace(shift.KasirName)
+            ? shift.KasirName
+            : (!string.IsNullOrWhiteSpace(request.KasirName) ? request.KasirName.Trim() : shift.KasirId);
+        var namaLoket = _receiptContextDal.GetNamaLoket(shift.Loket);
+        var namaShift = _receiptContextDal.GetNamaShift(shift.KodeShift);
+
         var response = new CloseKasirShiftResponse(
             ShiftId: shift.ShiftId,
             TglShift: shift.TglShift,
@@ -92,7 +105,10 @@ public class CloseKasirShiftHandler : IRequestHandler<CloseKasirShiftCommand, Cl
             TotalKeluarSistem: shift.TotalKeluarSistem,
             SaldoAkhirSistem: shift.SaldoAkhirSistem,
             SelisihKas: shift.SelisihKas,
-            StatusShift: shift.StatusShift);
+            StatusShift: shift.StatusShift,
+            NamaKasir: namaKasir,
+            NamaLoket: namaLoket,
+            NamaShift: namaShift);
 
         return Task.FromResult(response);
     }

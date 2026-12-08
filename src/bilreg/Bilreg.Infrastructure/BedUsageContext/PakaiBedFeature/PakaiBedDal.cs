@@ -415,7 +415,10 @@ public class PakaiBedDal : IPakaiBedDal
         return conn.Read<PakaiBedDto>(sql, dp)?.FirstOrDefault();
     }
 
-    public async Task<List<string>> VoidBedAndRoomChargeAsync(string pakaiBedId, string userId, string alasanBatal, DateTime? voidTime = null)
+    public Task<List<string>> VoidBedAndRoomChargeAsync(string pakaiBedId, string userId, string alasanBatal, DateTime? voidTime = null)
+        => VoidBedAndRoomChargeAsync(pakaiBedId, userId, alasanBatal, voidTime, revertWaitingList: true);
+
+    public async Task<List<string>> VoidBedAndRoomChargeAsync(string pakaiBedId, string userId, string alasanBatal, DateTime? voidTime, bool revertWaitingList)
     {
         var now = voidTime ?? DateTime.Now;
         var nowDate = now.ToString("yyyy-MM-dd");
@@ -634,7 +637,7 @@ public class PakaiBedDal : IPakaiBedDal
               );
 
             -- 5. Dual Waiting List Reversal (TD-02)
-            IF OBJECT_ID('BILRG_BedWaitingList', 'U') IS NOT NULL
+            IF @revertWaitingList = 1 AND OBJECT_ID('BILRG_BedWaitingList', 'U') IS NOT NULL
             BEGIN
                 DECLARE @clearCols NVARCHAR(MAX) = N'';
                 IF COL_LENGTH('BILRG_BedWaitingList', 'PlacedBedId') IS NOT NULL
@@ -696,19 +699,27 @@ public class PakaiBedDal : IPakaiBedDal
             DROP TABLE #RoomingInPairs;
             """;
 
+        var dp = new DynamicParameters();
+        dp.AddParam("@pakaiBedId", SafeTruncate(pakaiBedId, 15), SqlDbType.VarChar);
+        dp.AddParam("@userId", SafeTruncate(userId, 10), SqlDbType.VarChar);
+        dp.AddParam("@alasanBatal", SafeTruncate(alasanBatal, 255), SqlDbType.VarChar);
+        dp.AddParam("@now", now, SqlDbType.DateTime);
+        dp.AddParam("@nowDate", nowDate, SqlDbType.VarChar);
+        dp.AddParam("@nowTime", nowTime, SqlDbType.VarChar);
+        dp.AddParam("@revertWaitingList", revertWaitingList ? 1 : 0, SqlDbType.Bit);
+
+        if (System.Transactions.Transaction.Current != null)
+        {
+            var scopedConn = GetConnection();
+            var queryResult = await scopedConn.QueryAsync<string>(sql, dp);
+            return queryResult?.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x.Trim()).Distinct().ToList() ?? new List<string>();
+        }
+
         using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
         await conn.OpenAsync();
         using var trans = conn.BeginTransaction();
         try
         {
-            var dp = new DynamicParameters();
-            dp.AddParam("@pakaiBedId", SafeTruncate(pakaiBedId, 15), SqlDbType.VarChar);
-            dp.AddParam("@userId", SafeTruncate(userId, 10), SqlDbType.VarChar);
-            dp.AddParam("@alasanBatal", SafeTruncate(alasanBatal, 255), SqlDbType.VarChar);
-            dp.AddParam("@now", now, SqlDbType.DateTime);
-            dp.AddParam("@nowDate", nowDate, SqlDbType.VarChar);
-            dp.AddParam("@nowTime", nowTime, SqlDbType.VarChar);
-
             var queryResult = await conn.QueryAsync<string>(sql, dp, transaction: trans);
             var result = queryResult?.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x.Trim()).Distinct().ToList() ?? new List<string>();
             trans.Commit();
@@ -830,15 +841,17 @@ public class PakaiBedDal : IPakaiBedDal
             CREATE TABLE #RoomingInPairs (
                 MotherRegId VARCHAR(50),
                 BabyRegId VARCHAR(50),
-                BabyMrNo VARCHAR(50)
+                BabyMrNo VARCHAR(50),
+                BabyPakaiBedId VARCHAR(50)
             );
 
             -- Find babies for this motherPakaiBedId (only active bed & active registration)
-            INSERT INTO #RoomingInPairs (MotherRegId, BabyRegId, BabyMrNo)
+            INSERT INTO #RoomingInPairs (MotherRegId, BabyRegId, BabyMrNo, BabyPakaiBedId)
             SELECT DISTINCT
                 mother.fs_kd_reg,
                 baby.fs_kd_reg,
-                ISNULL(reg_baby.fs_mr, '')
+                ISNULL(reg_baby.fs_mr, ''),
+                baby.fs_kd_trs
             FROM ta_trs_bed mother
             INNER JOIN ta_trs_bed baby ON mother.fs_kd_bed = baby.fs_kd_bed
             LEFT JOIN ta_registrasi reg_baby ON baby.fs_kd_reg = reg_baby.fs_kd_reg
@@ -853,11 +866,12 @@ public class PakaiBedDal : IPakaiBedDal
             -- Case: @pakaiBedId is baby itself
             IF NOT EXISTS (SELECT 1 FROM #RoomingInPairs)
             BEGIN
-                INSERT INTO #RoomingInPairs (MotherRegId, BabyRegId, BabyMrNo)
+                INSERT INTO #RoomingInPairs (MotherRegId, BabyRegId, BabyMrNo, BabyPakaiBedId)
                 SELECT DISTINCT
                     ISNULL(reg_baby.fs_reg_ibu, ''),
                     baby.fs_kd_reg,
-                    ISNULL(reg_baby.fs_mr, '')
+                    ISNULL(reg_baby.fs_mr, ''),
+                    baby.fs_kd_trs
                 FROM ta_trs_bed baby
                 LEFT JOIN ta_registrasi reg_baby ON baby.fs_kd_reg = reg_baby.fs_kd_reg
                 WHERE baby.fs_kd_trs = @pakaiBedId
@@ -910,12 +924,24 @@ public class PakaiBedDal : IPakaiBedDal
               AND baby.fn_tarif = 0
               AND (baby.fd_tgl_void = '' OR baby.fd_tgl_void = '3000-01-01' OR baby.fd_tgl_void IS NULL);
 
-            -- 2. Clean up baby room charge if any existed (tariff 0)
+            -- 2. Clean up baby room charge if any existed (tariff 0) scoped to BabyPakaiBedId
             IF OBJECT_ID('ta_trs_roomcharge', 'U') IS NOT NULL
             BEGIN
-                DELETE rc
-                FROM ta_trs_roomcharge rc
-                INNER JOIN #RoomingInPairs p ON rc.fs_kd_reg = p.BabyRegId;
+                DECLARE @whereBabyRc NVARCHAR(MAX) = CASE
+                    WHEN COL_LENGTH('ta_trs_roomcharge', 'fs_kd_pakai_bed') IS NOT NULL AND COL_LENGTH('ta_trs_roomcharge', 'fs_kd_trs_bed') IS NOT NULL
+                        THEN N'(rc.fs_kd_pakai_bed = p.BabyPakaiBedId OR rc.fs_kd_trs_bed = p.BabyPakaiBedId OR LEFT(rc.fs_kd_trs, 10) = p.BabyPakaiBedId)'
+                    WHEN COL_LENGTH('ta_trs_roomcharge', 'fs_kd_pakai_bed') IS NOT NULL
+                        THEN N'(rc.fs_kd_pakai_bed = p.BabyPakaiBedId OR LEFT(rc.fs_kd_trs, 10) = p.BabyPakaiBedId)'
+                    WHEN COL_LENGTH('ta_trs_roomcharge', 'fs_kd_trs_bed') IS NOT NULL
+                        THEN N'(rc.fs_kd_trs_bed = p.BabyPakaiBedId OR LEFT(rc.fs_kd_trs, 10) = p.BabyPakaiBedId)'
+                    ELSE N'(LEFT(rc.fs_kd_trs, 10) = p.BabyPakaiBedId)'
+                END;
+                DECLARE @sqlDeleteBabyRc NVARCHAR(MAX) = N'
+                    DELETE rc
+                    FROM ta_trs_roomcharge rc
+                    INNER JOIN #RoomingInPairs p ON rc.fs_kd_reg = p.BabyRegId
+                    WHERE ' + @whereBabyRc;
+                EXEC sp_executesql @sqlDeleteBabyRc;
             END
 
             -- 3. Revert waiting list for baby only

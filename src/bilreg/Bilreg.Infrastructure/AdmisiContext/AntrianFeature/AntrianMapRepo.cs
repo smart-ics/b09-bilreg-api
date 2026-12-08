@@ -76,12 +76,16 @@ public class AntrianMapRepo : IAntrianMapRepo
     public IEnumerable<AntrianMapDetilModel> ListDetil(JadwalPraktekType jadwal, DateOnly tgl)
     {
         var listDto = _antrianMapDetilDal.ListData(tgl.ToDateTime(TimeOnly.MinValue))?.ToList() ?? [];
+        var jamJadwal = jadwal.JamMulai.ToString("HH:mm", CultureInfo.InvariantCulture);
+        var dokterId = jadwal.Dokter.PpaId.Trim();
+        var layananId = jadwal.Layanan.LayananId.Trim();
         var result = listDto
             .Where(x =>
-                x.fs_kd_dokter == jadwal.Dokter.PpaId &&
-                x.fs_kd_layanan == jadwal.Layanan.LayananId &&
-                x.fs_jam_jadwal == jadwal.JamMulai.ToString("HH:mm", CultureInfo.InvariantCulture)
+                (x.fs_kd_dokter ?? string.Empty).Trim() == dokterId &&
+                (x.fs_kd_layanan ?? string.Empty).Trim() == layananId &&
+                (x.fs_jam_jadwal ?? string.Empty).Trim() == jamJadwal
             )
+            .OrderBy(x => x.fn_no_antrian)
             .Select(x => x.ToModel());
         return result;
     }

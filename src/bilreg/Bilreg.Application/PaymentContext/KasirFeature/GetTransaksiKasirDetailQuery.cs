@@ -27,19 +27,31 @@ public record TransaksiKasirDetailResponse(
     string PetugasVoid,
     string AlasanVoid,
     IEnumerable<PaymentItemResponse> Payments,
-    IEnumerable<TrsKasirItemDto> Items);
+    IEnumerable<TrsKasirItemDto> Items,
+    string KodeShift = "",
+    string NamaShift = "",
+    string Loket = "",
+    string NamaLoket = "",
+    string NamaKasir = "",
+    string PenjaminName = "");
 
 public class GetTransaksiKasirDetailHandler : IRequestHandler<GetTransaksiKasirDetailQuery, TransaksiKasirDetailResponse?>
 {
     private readonly ITrsKasirRepo _trsKasirRepo;
     private readonly ITrsKasirItemDal _trsKasirItemDal;
+    private readonly IKasirShiftRepo _kasirShiftRepo;
+    private readonly IKasirReceiptContextDal _receiptContextDal;
 
     public GetTransaksiKasirDetailHandler(
         ITrsKasirRepo trsKasirRepo,
-        ITrsKasirItemDal trsKasirItemDal)
+        ITrsKasirItemDal trsKasirItemDal,
+        IKasirShiftRepo kasirShiftRepo,
+        IKasirReceiptContextDal receiptContextDal)
     {
         _trsKasirRepo = trsKasirRepo;
         _trsKasirItemDal = trsKasirItemDal;
+        _kasirShiftRepo = kasirShiftRepo;
+        _receiptContextDal = receiptContextDal;
     }
 
     public Task<TransaksiKasirDetailResponse?> Handle(GetTransaksiKasirDetailQuery request, CancellationToken cancellationToken)
@@ -64,6 +76,16 @@ public class GetTransaksiKasirDetailHandler : IRequestHandler<GetTransaksiKasirD
 
         var items = _trsKasirItemDal.ListDataByTrsKasir(request.TrsKasirId) ?? Enumerable.Empty<TrsKasirItemDto>();
 
+        var shift = !string.IsNullOrWhiteSpace(model.ShiftId) ? _kasirShiftRepo.GetKey(model.ShiftId) : null;
+        var kodeShift = shift?.KodeShift ?? string.Empty;
+        var loket = shift?.Loket ?? string.Empty;
+        var namaShift = !string.IsNullOrWhiteSpace(kodeShift) ? _receiptContextDal.GetNamaShift(kodeShift) : string.Empty;
+        var namaLoket = !string.IsNullOrWhiteSpace(loket) ? _receiptContextDal.GetNamaLoket(loket) : string.Empty;
+        var namaKasir = !string.IsNullOrWhiteSpace(model.KasirName)
+            ? model.KasirName
+            : (!string.IsNullOrWhiteSpace(shift?.KasirName) ? shift.KasirName : model.KasirId);
+        var penjaminName = _receiptContextDal.GetPenjaminName(model.RegId);
+
         var response = new TransaksiKasirDetailResponse(
             TrsKasirId: model.TrsKasirId,
             TglTrs: model.TglTrs,
@@ -85,7 +107,13 @@ public class GetTransaksiKasirDetailHandler : IRequestHandler<GetTransaksiKasirD
             PetugasVoid: model.PetugasVoid,
             AlasanVoid: model.AlasanVoid,
             Payments: paymentResponses,
-            Items: items);
+            Items: items,
+            KodeShift: kodeShift,
+            NamaShift: namaShift,
+            Loket: loket,
+            NamaLoket: namaLoket,
+            NamaKasir: namaKasir,
+            PenjaminName: penjaminName);
 
         return Task.FromResult<TransaksiKasirDetailResponse?>(response);
     }

@@ -1,4 +1,6 @@
+using System.Globalization;
 using Bilreg.Application.AdmisiContext.BookingFeature;
+using Bilreg.Application.AdmisiContext.JadwalPraktekFeature;
 using Bilreg.Application.AdmisiContext.RegFeature;
 using Bilreg.Domain.AdmisiContext.EmrAntrianOutboundFeature;
 
@@ -7,10 +9,14 @@ namespace Bilreg.Application.AdmisiContext.EmrAntrianOutboundFeature;
 public class EmrAntrianOutboundEnqueueService
 {
     private readonly IEmrAntrianOutboundQueueRepo _queueRepo;
+    private readonly IJadwalPraktekRepo? _jadwalPraktekRepo;
 
-    public EmrAntrianOutboundEnqueueService(IEmrAntrianOutboundQueueRepo queueRepo)
+    public EmrAntrianOutboundEnqueueService(
+        IEmrAntrianOutboundQueueRepo queueRepo,
+        IJadwalPraktekRepo? jadwalPraktekRepo = null)
     {
         _queueRepo = queueRepo;
+        _jadwalPraktekRepo = jadwalPraktekRepo;
     }
 
     /// <summary>
@@ -21,7 +27,11 @@ public class EmrAntrianOutboundEnqueueService
         if (_queueRepo.FindActiveBySource(cmd.BookingId, EmrAntrianOutboundQueueModel.MessageTypeAddBooking).HasValue)
             return null;
 
-        var payloadJson = EmrAntrianOutboundPayloadBuilder.SerializeBooking(cmd);
+        var resolvedCmd = cmd with
+        {
+            jamJadwal = ResolveJamJadwalReal(cmd.DokterId, cmd.LayananId, cmd.TglBerobat, cmd.jamJadwal)
+        };
+        var payloadJson = EmrAntrianOutboundPayloadBuilder.SerializeBooking(resolvedCmd);
         var queue = EmrAntrianOutboundQueueModel.CreatePending(
             cmd.BookingId,
             EmrAntrianOutboundQueueModel.MessageTypeAddBooking,
@@ -39,7 +49,11 @@ public class EmrAntrianOutboundEnqueueService
         if (_queueRepo.FindActiveBySource(cmd.RegId, EmrAntrianOutboundQueueModel.MessageTypeAddReg).HasValue)
             return null;
 
-        var payloadJson = EmrAntrianOutboundPayloadBuilder.SerializeReg(cmd);
+        var resolvedCmd = cmd with
+        {
+            JamJadwal = ResolveJamJadwalReal(cmd.DokterId, cmd.LayananId, cmd.TglBerobat, cmd.JamJadwal)
+        };
+        var payloadJson = EmrAntrianOutboundPayloadBuilder.SerializeReg(resolvedCmd);
         var queue = EmrAntrianOutboundQueueModel.CreatePending(
             cmd.RegId,
             EmrAntrianOutboundQueueModel.MessageTypeAddReg,
@@ -56,7 +70,11 @@ public class EmrAntrianOutboundEnqueueService
     /// </summary>
     public string EnqueueOrUpdateAddReg(AddAntrianEmrByRegCommand cmd, DateTime createdAt)
     {
-        var payloadJson = EmrAntrianOutboundPayloadBuilder.SerializeReg(cmd);
+        var resolvedCmd = cmd with
+        {
+            JamJadwal = ResolveJamJadwalReal(cmd.DokterId, cmd.LayananId, cmd.TglBerobat, cmd.JamJadwal)
+        };
+        var payloadJson = EmrAntrianOutboundPayloadBuilder.SerializeReg(resolvedCmd);
 
         var active = _queueRepo.FindPendingOrProcessingBySource(cmd.RegId, EmrAntrianOutboundQueueModel.MessageTypeAddReg);
         if (active.HasValue)
@@ -87,5 +105,26 @@ public class EmrAntrianOutboundEnqueueService
             createdAt);
         _queueRepo.SaveChanges(queue);
         return queue.QueueId;
+    }
+
+    private string ResolveJamJadwalReal(string dokterId, string layananId, string tglBerobat, string jamJadwal)
+    {
+        if (_jadwalPraktekRepo is null ||
+            string.IsNullOrWhiteSpace(dokterId) ||
+            string.IsNullOrWhiteSpace(tglBerobat) ||
+            string.IsNullOrWhiteSpace(jamJadwal))
+        {
+            return jamJadwal;
+        }
+
+        if (!DateOnly.TryParseExact(tglBerobat, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var tgl) &&
+            !DateOnly.TryParse(tglBerobat, CultureInfo.InvariantCulture, DateTimeStyles.None, out tgl))
+        {
+            return jamJadwal;
+        }
+
+        var fnHari = (int)tgl.DayOfWeek + 1;
+        var jamReal = _jadwalPraktekRepo.GetJamMulaiReal(dokterId, fnHari, jamJadwal, layananId);
+        return string.IsNullOrWhiteSpace(jamReal) ? jamJadwal : jamReal.Trim();
     }
 }

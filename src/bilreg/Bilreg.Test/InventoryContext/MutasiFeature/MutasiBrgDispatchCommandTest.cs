@@ -1,10 +1,14 @@
-using System.Data.SqlClient;
 using Bilreg.Application.InventoryContext.MutasiFeature;
 using Bilreg.Application.InventoryContext.MutasiFeature.UseCases;
+using Bilreg.Application.InventoryContext.RequestStokFeature;
+using Bilreg.Application.InventoryContext.StockLedgerFeature.UseCases;
 using Bilreg.Domain.AdmisiContext.LayananFeature;
 using Bilreg.Domain.BrgContext.BrgFeature;
+using Bilreg.Domain.InventoryContext;
 using Bilreg.Domain.InventoryContext.MutasiFeature;
+using Bilreg.Domain.InventoryContext.StockLedgerFeature;
 using FluentAssertions;
+using MediatR;
 using Moq;
 using Nuna.Lib.PatternHelper;
 using Nuna.Lib.ValidationHelper;
@@ -15,26 +19,25 @@ namespace Bilreg.Test.InventoryContext.MutasiFeature;
 public class MutasiBrgDispatchCommandTest
 {
     private readonly Mock<IMutasiBrgRepo> _mutasiBrgRepoMock = new();
-    private readonly Mock<IMutasiBrgMovementService> _movementServiceMock = new();
-    private readonly Mock<ISqlDatabase> _sqlDatabaseMock = new();
+    private readonly Mock<IMediator> _mediatorMock = new();
     private readonly Mock<IOrderMutasiRepo> _orderMutasiRepoMock = new();
     private readonly Mock<ITglJamProvider> _tglJamProviderMock = new();
 
     public MutasiBrgDispatchCommandTest()
     {
-        _sqlDatabaseMock
-            .Setup(x => x.ExecuteTransaction(It.IsAny<Action<SqlConnection, SqlTransaction>>()))
-            .Callback<Action<SqlConnection, SqlTransaction>>(action => action(null!, null!));
+        _mediatorMock
+            .Setup(x => x.Send(It.IsAny<PostStockTransferConsequenceCommand>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new PostStockTransferConsequenceResult(
+                PostStockTransferOutcomeEnum.Success, [], 0m, string.Empty, string.Empty, string.Empty));
         _tglJamProviderMock.Setup(x => x.Now).Returns(new DateTime(2026, 11, 26, 10, 0, 0));
     }
 
     private MutasiBrgDispatchHandler CreateSut() =>
         new(
             _mutasiBrgRepoMock.Object,
-            _movementServiceMock.Object,
-            _sqlDatabaseMock.Object,
-            _tglJamProviderMock.Object,
-            _orderMutasiRepoMock.Object);
+            _mediatorMock.Object,
+            _orderMutasiRepoMock.Object,
+            _tglJamProviderMock.Object);
 
     private static MutasiBrgModel CreateDraftMutasi(
         string id = "MT2600001A",
@@ -80,8 +83,19 @@ public class MutasiBrgDispatchCommandTest
         mutasi.State.Should().Be(MutasiBrgStateEnum.Dispatched);
         mutasi.IssuerUserId.Should().Be("USER_DISPATCH");
         mutasi.MutasiBrgDate.Should().Be(new DateTime(2026, 11, 26, 10, 0, 0));
-        _sqlDatabaseMock.Verify(x => x.ExecuteTransaction(It.IsAny<Action<SqlConnection, SqlTransaction>>()), Times.Once);
-        _movementServiceMock.Verify(x => x.DeductStock(mutasi, It.IsAny<SqlConnection>(), It.IsAny<SqlTransaction>()), Times.Once);
+        _mediatorMock.Verify(x => x.Send(
+            It.Is<PostStockTransferConsequenceCommand>(c =>
+                c.BrgId == "B001" &&
+                c.Qty == 10m &&
+                c.SourceLayananId == "L01" &&
+                c.DestLayananId == InventoryLocationIds.LogisticsTransitLayananId &&
+                c.TrsReffId == "MT2600001A" &&
+                c.TglMutasi == new DateTime(2026, 11, 26, 10, 0, 0) &&
+                c.UserId == "USER_DISPATCH" &&
+                c.TglEd == new DateTime(2026, 12, 31) &&
+                c.NoBatch == "BATCH-01" &&
+                c.StrictBatchFilter),
+            It.IsAny<CancellationToken>()), Times.Once);
         _mutasiBrgRepoMock.Verify(x => x.SaveChanges(mutasi), Times.Once);
     }
 
@@ -120,16 +134,19 @@ public class MutasiBrgDispatchCommandTest
         // Assert
         mutasi.State.Should().Be(MutasiBrgStateEnum.Dispatched);
         orderMutasi.State.Should().Be(OrderMutasiStateEnum.Completed);
+        orderMutasi.ListItem.First().QtyTerpenuhi.Should().Be(10m);
+        orderMutasi.ListItem.First().SisaBackorder.Should().Be(0m);
         _orderMutasiRepoMock.Verify(x => x.SaveChanges(orderMutasi), Times.Once);
         _mutasiBrgRepoMock.Verify(x => x.SaveChanges(mutasi), Times.Once);
     }
 
     [Fact]
-    public async Task Handle_Success_WithOrderMutasi_WhenItemsPartiallyFulfilled_ShouldKeepOrderMutasiApproved()
+    public async Task Handle_Success_WithOrderMutasi_WhenItemsPartiallyFulfilled_ShouldTransitionToPartiallyFulfilled_AndCompleteOnSecondDispatch()
     {
         // Arrange
         const string omId = "OM01";
-        var mutasi = CreateDraftMutasi("MT2600001A", orderMutasiId: omId, qty: 5m); // only 5 sent
+        var mutasi1 = CreateDraftMutasi("MT2600001A", orderMutasiId: omId, qty: 4m); // stage 1: 4 of 10
+        var mutasi2 = CreateDraftMutasi("MT2600002A", orderMutasiId: omId, qty: 6m); // stage 2: 6 of 10
 
         var orderItem = new OrderMutasiItemModel(1, new BrgReff("B001", "Paracetamol 500mg"), 10m, new SatuanType("STR", "Strip")); // 10 requested
         var orderMutasi = OrderMutasiModel.Create(
@@ -144,23 +161,73 @@ public class MutasiBrgDispatchCommandTest
 
         _mutasiBrgRepoMock
             .Setup(x => x.LoadEntity(It.Is<IMutasiBrgKey>(k => k.MutasiBrgId == "MT2600001A")))
-            .Returns(MayBe.From(mutasi));
+            .Returns(MayBe.From(mutasi1));
+        _mutasiBrgRepoMock
+            .Setup(x => x.LoadEntity(It.Is<IMutasiBrgKey>(k => k.MutasiBrgId == "MT2600002A")))
+            .Returns(MayBe.From(mutasi2));
 
         _orderMutasiRepoMock
             .Setup(x => x.LoadEntity(It.Is<IOrderMutasiKey>(k => k.OrderMutasiId == omId)))
             .Returns(MayBe.From(orderMutasi));
 
         var sut = CreateSut();
-        var command = new MutasiBrgDispatchCommand("MT2600001A", "USER_DISPATCH");
+
+        // Act Stage 1
+        await sut.Handle(new MutasiBrgDispatchCommand("MT2600001A", "USER_DISPATCH"), CancellationToken.None);
+
+        // Assert Stage 1
+        mutasi1.State.Should().Be(MutasiBrgStateEnum.Dispatched);
+        orderMutasi.State.Should().Be(OrderMutasiStateEnum.PartiallyFulfilled);
+        orderMutasi.ListItem.First().QtyTerpenuhi.Should().Be(4m);
+        orderMutasi.ListItem.First().SisaBackorder.Should().Be(6m);
+
+        // Act Stage 2
+        await sut.Handle(new MutasiBrgDispatchCommand("MT2600002A", "USER_DISPATCH"), CancellationToken.None);
+
+        // Assert Stage 2
+        mutasi2.State.Should().Be(MutasiBrgStateEnum.Dispatched);
+        orderMutasi.State.Should().Be(OrderMutasiStateEnum.Completed);
+        orderMutasi.ListItem.First().QtyTerpenuhi.Should().Be(10m);
+        orderMutasi.ListItem.First().SisaBackorder.Should().Be(0m);
+        _orderMutasiRepoMock.Verify(x => x.SaveChanges(orderMutasi), Times.Exactly(2));
+        _mutasiBrgRepoMock.Verify(x => x.SaveChanges(mutasi1), Times.Once);
+        _mutasiBrgRepoMock.Verify(x => x.SaveChanges(mutasi2), Times.Once);
+    }
+
+    [Fact]
+    public async Task Handle_WithOrderMutasi_WhenOverFulfillment_ShouldThrowArgumentException()
+    {
+        // Arrange
+        const string omId = "OM02";
+        var mutasi = CreateDraftMutasi("MT2600003A", orderMutasiId: omId, qty: 12m); // 12 > 10
+
+        var orderItem = new OrderMutasiItemModel(1, new BrgReff("B001", "Paracetamol 500mg"), 10m, new SatuanType("STR", "Strip"));
+        var orderMutasi = OrderMutasiModel.Create(
+            LayananType.Default with { LayananId = "L02", LayananName = "Poli Tujuan" },
+            LayananType.Default with { LayananId = "L01", LayananName = "Apotek Asal" },
+            "Order note",
+            "USER_REQ",
+            [orderItem]);
+        orderMutasi.Submit(new LayananReff("L01", "Apotek Asal"), "USER_REQ");
+        orderMutasi.Approve("USER_APPROVER");
+
+        _mutasiBrgRepoMock
+            .Setup(x => x.LoadEntity(It.Is<IMutasiBrgKey>(k => k.MutasiBrgId == "MT2600003A")))
+            .Returns(MayBe.From(mutasi));
+        _orderMutasiRepoMock
+            .Setup(x => x.LoadEntity(It.Is<IOrderMutasiKey>(k => k.OrderMutasiId == omId)))
+            .Returns(MayBe.From(orderMutasi));
+
+        var sut = CreateSut();
 
         // Act
-        await sut.Handle(command, CancellationToken.None);
+        var act = () => sut.Handle(new MutasiBrgDispatchCommand("MT2600003A", "USER_DISPATCH"), CancellationToken.None);
 
         // Assert
-        mutasi.State.Should().Be(MutasiBrgStateEnum.Dispatched);
-        orderMutasi.State.Should().Be(OrderMutasiStateEnum.Approved);
-        _orderMutasiRepoMock.Verify(x => x.SaveChanges(orderMutasi), Times.Never);
-        _mutasiBrgRepoMock.Verify(x => x.SaveChanges(mutasi), Times.Once);
+        await act.Should().ThrowAsync<ArgumentException>()
+            .WithMessage("*melebihi sisa permintaan*");
+        _orderMutasiRepoMock.Verify(x => x.SaveChanges(It.IsAny<OrderMutasiModel>()), Times.Never);
+        _mutasiBrgRepoMock.Verify(x => x.SaveChanges(It.IsAny<MutasiBrgModel>()), Times.Never);
     }
 
     [Fact]
@@ -231,7 +298,7 @@ public class MutasiBrgDispatchCommandTest
     }
 
     [Fact]
-    public async Task Handle_WhenStockDeductionThrows_ShouldPropagateException_AndNotCommit()
+    public async Task Handle_WhenTransferConsequenceFails_ShouldThrowInvalidOperationException_AndNotCommit()
     {
         // Arrange
         var mutasi = CreateDraftMutasi("MT2600001A");
@@ -239,9 +306,10 @@ public class MutasiBrgDispatchCommandTest
             .Setup(x => x.LoadEntity(It.Is<IMutasiBrgKey>(k => k.MutasiBrgId == "MT2600001A")))
             .Returns(MayBe.From(mutasi));
 
-        _movementServiceMock
-            .Setup(x => x.DeductStock(It.IsAny<MutasiBrgModel>(), It.IsAny<SqlConnection>(), It.IsAny<SqlTransaction>()))
-            .Throws(new InvalidOperationException("Stok tidak mencukupi untuk barang 'B001'"));
+        _mediatorMock
+            .Setup(x => x.Send(It.IsAny<PostStockTransferConsequenceCommand>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new PostStockTransferConsequenceResult(
+                PostStockTransferOutcomeEnum.InsufficientStock, [], 10m, "Stok kurang", "B001", string.Empty));
 
         var sut = CreateSut();
         var command = new MutasiBrgDispatchCommand("MT2600001A", "USER01");
@@ -251,9 +319,41 @@ public class MutasiBrgDispatchCommandTest
 
         // Assert
         await act.Should().ThrowAsync<InvalidOperationException>()
-            .WithMessage("Stok tidak mencukupi*");
+            .WithMessage("*B001*BATCH-01*InsufficientStock*");
 
         _mutasiBrgRepoMock.Verify(x => x.SaveChanges(It.IsAny<MutasiBrgModel>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Handle_WhenItemHasNoExpiredDate_ShouldSendSentinelEmptyDate()
+    {
+        // Arrange
+        var mutasi = MutasiBrgModel.Create(
+            "MT2600009A",
+            DateTime.Now,
+            new LayananReff("L01", "Apotek Asal"),
+            new LayananReff("L02", "Poli Tujuan"),
+            userId: "USER01");
+        mutasi.AddItem(MutasiBrgItemModel.Create(
+            1, new BrgReff("B002", "Kasa Steril"), batchNo: "", expiredDate: "", qtyKirim: 5m, satuan: new SatuanType("PCS", "Pieces")));
+
+        _mutasiBrgRepoMock
+            .Setup(x => x.LoadEntity(It.Is<IMutasiBrgKey>(k => k.MutasiBrgId == "MT2600009A")))
+            .Returns(MayBe.From(mutasi));
+
+        var sut = CreateSut();
+
+        // Act
+        await sut.Handle(new MutasiBrgDispatchCommand("MT2600009A", "USER_DISPATCH"), CancellationToken.None);
+
+        // Assert
+        _mediatorMock.Verify(x => x.Send(
+            It.Is<PostStockTransferConsequenceCommand>(c =>
+                c.BrgId == "B002" &&
+                c.TglEd == StockLedgerSentinel.EmptyDate &&
+                c.NoBatch == "" &&
+                c.StrictBatchFilter),
+            It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Theory]
@@ -289,8 +389,7 @@ public class MutasiBrgDispatchCommandTest
 
         var sut = new MutasiBrgDispatchHandler(
             _mutasiBrgRepoMock.Object,
-            _movementServiceMock.Object,
-            _sqlDatabaseMock.Object,
+            _mediatorMock.Object,
             _orderMutasiRepoMock.Object,
             tglJamMock.Object);
 
@@ -300,5 +399,31 @@ public class MutasiBrgDispatchCommandTest
         // Assert
         mutasi.MutasiBrgDate.Should().Be(businessNow);
         mutasi.AuditTrail.Modified.Timestamp.Should().Be(businessNow);
+    }
+
+    [Fact]
+    public async Task Handle_Success_NotifiesRequestStokRefreshForLayananTujuan()
+    {
+        // Arrange
+        var mutasi = CreateDraftMutasi("MT2600001A");
+        _mutasiBrgRepoMock
+            .Setup(x => x.LoadEntity(It.Is<IMutasiBrgKey>(k => k.MutasiBrgId == "MT2600001A")))
+            .Returns(MayBe.From(mutasi));
+
+        var notifierMock = new Mock<IRequestStokRefreshNotifier>();
+        var sut = new MutasiBrgDispatchHandler(
+            _mutasiBrgRepoMock.Object,
+            _mediatorMock.Object,
+            _orderMutasiRepoMock.Object,
+            _tglJamProviderMock.Object,
+            notifierMock.Object);
+
+        // Act
+        await sut.Handle(new MutasiBrgDispatchCommand("MT2600001A", "USER_DISPATCH"), CancellationToken.None);
+
+        // Assert
+        notifierMock.Verify(
+            x => x.NotifyRefreshAsync("L02", "MutasiBrgDispatch", It.IsAny<CancellationToken>()),
+            Times.Once);
     }
 }

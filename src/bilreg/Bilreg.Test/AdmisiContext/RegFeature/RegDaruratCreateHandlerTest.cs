@@ -123,6 +123,7 @@ public class RegDaruratCreateHandlerTest
         _addAntrianEmrByRegService.Verify(x => x.Execute(It.IsAny<AddAntrianEmrByRegCommand>()), Times.Once);
         capturedPayload.Should().NotBeNull();
         capturedPayload!.RegId.Should().Be("RG00000001");
+        capturedPayload.BookingId.Should().BeEmpty();
         capturedPayload.NoAntrian.Should().Be(0);
         capturedPayload.PrefixAntrian.Should().BeEmpty();
     }

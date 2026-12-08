@@ -69,12 +69,6 @@ public class KasirOrderInboxDal : IKasirOrderInboxDal
                   SELECT 1 FROM BILRG_RegAktif ra WITH (NOLOCK)
                   WHERE ra.RegId = reg3.fs_kd_reg
               )
-              AND NOT EXISTS (
-                  SELECT 1 FROM BILRG_TrsKasir k WITH (NOLOCK)
-                  WHERE k.OrderRef = reg3.fs_kd_reg
-                    AND k.JenisTrs = 'TERIMA'
-                    AND k.StatusTrs = 'BERHASIL'
-              )
 
             UNION ALL
 
