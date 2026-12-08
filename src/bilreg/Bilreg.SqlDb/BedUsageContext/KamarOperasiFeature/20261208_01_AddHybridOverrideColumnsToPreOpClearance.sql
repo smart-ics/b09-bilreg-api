@@ -37,9 +37,11 @@ IF NOT EXISTS (
       AND object_id = OBJECT_ID('BILRG_PreOpClearance')
 )
 BEGIN
-    CREATE NONCLUSTERED INDEX IX_BILRG_PreOpClearance_PendingEmrSignOff
-        ON BILRG_PreOpClearance (StatusSignOffOverrideEmr, DokterOverrideId, CompletedAt DESC)
-        INCLUDE (ScheduleOpId, OrderOpId, RegId, AlasanOverride, OverrideRecordedByUserId)
-        WHERE StatusSignOffOverrideEmr = 1 AND VodDate = '3000-01-01'
+    EXEC sp_executesql N'
+        CREATE NONCLUSTERED INDEX IX_BILRG_PreOpClearance_PendingEmrSignOff
+            ON BILRG_PreOpClearance (StatusSignOffOverrideEmr, DokterOverrideId, CompletedAt DESC)
+            INCLUDE (ScheduleOpId, OrderOpId, RegId, AlasanOverride, OverrideRecordedByUserId)
+            WHERE StatusSignOffOverrideEmr = 1 AND VodDate = ''3000-01-01'';
+    '
 END
 GO
