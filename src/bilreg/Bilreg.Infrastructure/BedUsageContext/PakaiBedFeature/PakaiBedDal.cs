@@ -415,7 +415,10 @@ public class PakaiBedDal : IPakaiBedDal
         return conn.Read<PakaiBedDto>(sql, dp)?.FirstOrDefault();
     }
 
-    public async Task<List<string>> VoidBedAndRoomChargeAsync(string pakaiBedId, string userId, string alasanBatal, DateTime? voidTime = null)
+    public Task<List<string>> VoidBedAndRoomChargeAsync(string pakaiBedId, string userId, string alasanBatal, DateTime? voidTime = null)
+        => VoidBedAndRoomChargeAsync(pakaiBedId, userId, alasanBatal, voidTime, revertWaitingList: true);
+
+    public async Task<List<string>> VoidBedAndRoomChargeAsync(string pakaiBedId, string userId, string alasanBatal, DateTime? voidTime, bool revertWaitingList)
     {
         var now = voidTime ?? DateTime.Now;
         var nowDate = now.ToString("yyyy-MM-dd");
@@ -634,7 +637,7 @@ public class PakaiBedDal : IPakaiBedDal
               );
 
             -- 5. Dual Waiting List Reversal (TD-02)
-            IF OBJECT_ID('BILRG_BedWaitingList', 'U') IS NOT NULL
+            IF @revertWaitingList = 1 AND OBJECT_ID('BILRG_BedWaitingList', 'U') IS NOT NULL
             BEGIN
                 DECLARE @clearCols NVARCHAR(MAX) = N'';
                 IF COL_LENGTH('BILRG_BedWaitingList', 'PlacedBedId') IS NOT NULL
@@ -703,6 +706,7 @@ public class PakaiBedDal : IPakaiBedDal
         dp.AddParam("@now", now, SqlDbType.DateTime);
         dp.AddParam("@nowDate", nowDate, SqlDbType.VarChar);
         dp.AddParam("@nowTime", nowTime, SqlDbType.VarChar);
+        dp.AddParam("@revertWaitingList", revertWaitingList ? 1 : 0, SqlDbType.Bit);
 
         if (System.Transactions.Transaction.Current != null)
         {

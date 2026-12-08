@@ -1,6 +1,8 @@
 using Bilreg.Application.BedUsageContext.WardCockpitFeature;
 using Bilreg.Infrastructure.BedUsageContext.WardCockpitFeature;
+using Bilreg.Infrastructure.Shared.Helpers;
 using FluentAssertions;
+using Microsoft.Extensions.Options;
 using Xunit;
 
 namespace Bilreg.Test.BedUsageContext.WardCockpitFeature;
@@ -1263,5 +1265,41 @@ public class WardCockpitDalMappingTest
         second.TglJam.Should().Be(new DateTime(2026, 10, 17, 14, 0, 0));
         second.PakaiBedId.Should().BeEmpty();
         second.LayananId.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void LookupBabyQuery_StartsFromActiveWaitingListAndSplitsRegIdAndPasienIdWithoutOrInJoin()
+    {
+        var sql = WardCockpitDal.LOOKUP_BABY_QUERY;
+
+        sql.Should().Contain("FROM BILRG_BedWaitingList WITH (NOLOCK)");
+        sql.Should().Contain("WaitingListStatus IN (0, 1)");
+        sql.Should().Contain("ON r.fs_kd_reg = awl.RegId");
+        sql.Should().Contain("ON r.fs_mr = awl.PasienId");
+        sql.Should().Contain("UNION");
+        sql.Should().Contain("ta_registrasi r WITH (NOLOCK)");
+        sql.Should().Contain("tc_mr p WITH (NOLOCK)");
+        sql.Should().NotContain("INNER JOIN BILRG_BedWaitingList");
+        sql.Should().Contain("r.fs_kd_jenis_inap = '3'");
+        sql.Should().Contain("SELECT TOP 8");
+        sql.Should().Contain("ORDER BY r.fd_tgl_masuk DESC");
+        sql.Should().Contain("AS RegId");
+        sql.Should().Contain("AS MrNo");
+        sql.Should().Contain("AS NamaPasien");
+        sql.Should().Contain("AS Gender");
+        sql.Should().Contain("AS TglLahir");
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("ab")]
+    public async Task LookupBabyAsync_WhenKeywordTooShortOrWhitespace_ReturnsEmpty(string keyword)
+    {
+        var dal = new WardCockpitDal(Options.Create(new DatabaseOptions()));
+
+        var result = await dal.LookupBabyAsync(keyword, "BGS-01");
+
+        result.Should().BeEmpty();
     }
 }
