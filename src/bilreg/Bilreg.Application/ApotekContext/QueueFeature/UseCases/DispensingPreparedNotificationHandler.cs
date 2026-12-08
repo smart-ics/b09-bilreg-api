@@ -136,7 +136,7 @@ public class DispensingPreparedNotificationHandler : INotificationHandler<Dispen
 
         // 6. Siarkan notifikasi SignalR ke worklist Loket Serah Obat (Loket 2)
         var spOpt = _servicePointRepo.Get(entry.ServicePointId);
-        var depoId = spOpt.HasValue ? spOpt.Value.DepoFarmasiId : "";
+        var depoId = spOpt.HasValue ? spOpt.Value.LayananId : "";
         await _publisher.PublishWorklistRefresh(depoId, cancellationToken);
     }
 }

@@ -17,7 +17,7 @@ public class SignalRPharmacyQueuePublisherTest
         PharmacyQueueContracts.HubPath.Should().Be("/hubs/pharmacy-queue");
         PharmacyQueueContracts.NotifyWorklistRefreshEvent.Should().Be("NotifyWorklistRefresh");
         PharmacyQueueContracts.NotifyDisplayRefreshEvent.Should().Be("NotifyDisplayRefresh");
-        PharmacyQueueContracts.DepoGroup("DP01").Should().Be("depo:DP01");
+        PharmacyQueueContracts.LayananGroup("DP01").Should().Be("layanan:DP01");
         PharmacyQueueContracts.DisplayGroup("DSP01").Should().Be("display:DSP01");
         PharmacyQueueContracts.LoketGroup("LK01").Should().Be("loket:LK01");
     }
@@ -26,8 +26,7 @@ public class SignalRPharmacyQueuePublisherTest
     public void Hints_SupportPropertyAccessAndEquality()
     {
         var worklistHint = new PharmacyWorklistRefreshHint("DEPO-A");
-        worklistHint.DepoFarmasiId.Should().Be("DEPO-A");
-        worklistHint.DepoId.Should().Be("DEPO-A");
+        worklistHint.LayananId.Should().Be("DEPO-A");
 
         var displayHint = new PharmacyDisplayRefreshHint("APT-RCV-01", 7);
         displayHint.LoketKey.Should().Be("APT-RCV-01");
@@ -35,7 +34,7 @@ public class SignalRPharmacyQueuePublisherTest
     }
 
     [Fact]
-    public async Task PublishWorklistRefresh_WithDepoId_SendsHintToDepoGroup()
+    public async Task PublishWorklistRefresh_WithDepoId_SendsHintToLayananGroup()
     {
         var clientProxy = new Mock<IClientProxy>();
         clientProxy
@@ -47,7 +46,7 @@ public class SignalRPharmacyQueuePublisherTest
             .Verifiable();
 
         var clients = new Mock<IHubClients>();
-        clients.Setup(x => x.Group(PharmacyQueueContracts.DepoGroup("DEPO-A")))
+        clients.Setup(x => x.Group(PharmacyQueueContracts.LayananGroup("DEPO-A")))
             .Returns(clientProxy.Object)
             .Verifiable();
 
@@ -163,13 +162,13 @@ public class SignalRPharmacyQueuePublisherTest
     }
 
     [Fact]
-    public async Task PharmacyQueueHub_SubscribeAndUnsubscribeDepo_AddsAndRemovesGroup()
+    public async Task PharmacyQueueHub_SubscribeAndUnSubscribeLayanan_AddsAndRemovesGroup()
     {
         var groups = new Mock<IGroupManager>();
-        groups.Setup(x => x.AddToGroupAsync("conn-1", "depo:DEPO-01", default))
+        groups.Setup(x => x.AddToGroupAsync("conn-1", "layanan:DEPO-01", default))
             .Returns(Task.CompletedTask)
             .Verifiable();
-        groups.Setup(x => x.RemoveFromGroupAsync("conn-1", "depo:DEPO-01", default))
+        groups.Setup(x => x.RemoveFromGroupAsync("conn-1", "layanan:DEPO-01", default))
             .Returns(Task.CompletedTask)
             .Verifiable();
 
@@ -182,15 +181,15 @@ public class SignalRPharmacyQueuePublisherTest
             Context = context.Object
         };
 
-        await hub.SubscribeDepo("DEPO-01");
-        await hub.UnsubscribeDepo("DEPO-01");
+        await hub.SubscribeLayanan("DEPO-01");
+        await hub.UnsubscribeLayanan("DEPO-01");
 
         // Test alias methods as well
-        await hub.JoinDepoGroup("DEPO-01");
-        await hub.LeaveDepoGroup("DEPO-01");
+        await hub.JoinLayananGroup("DEPO-01");
+        await hub.LeaveLayananGroup("DEPO-01");
 
-        groups.Verify(x => x.AddToGroupAsync("conn-1", "depo:DEPO-01", default), Times.Exactly(2));
-        groups.Verify(x => x.RemoveFromGroupAsync("conn-1", "depo:DEPO-01", default), Times.Exactly(2));
+        groups.Verify(x => x.AddToGroupAsync("conn-1", "layanan:DEPO-01", default), Times.Exactly(2));
+        groups.Verify(x => x.RemoveFromGroupAsync("conn-1", "layanan:DEPO-01", default), Times.Exactly(2));
     }
 
     [Fact]
@@ -228,7 +227,7 @@ public class SignalRPharmacyQueuePublisherTest
     public async Task PharmacyQueueHub_OnConnectedAsync_WithQueryParameters_RegistersGroups()
     {
         var groups = new Mock<IGroupManager>();
-        groups.Setup(x => x.AddToGroupAsync("conn-3", "depo:DEPO-RJ", default))
+        groups.Setup(x => x.AddToGroupAsync("conn-3", "layanan:DEPO-RJ", default))
             .Returns(Task.CompletedTask)
             .Verifiable();
         groups.Setup(x => x.AddToGroupAsync("conn-3", "display:DISP-01", default))
@@ -253,7 +252,7 @@ public class SignalRPharmacyQueuePublisherTest
 
         await hub.OnConnectedAsync();
 
-        groups.Verify(x => x.AddToGroupAsync("conn-3", "depo:DEPO-RJ", default), Times.Once);
+        groups.Verify(x => x.AddToGroupAsync("conn-3", "layanan:DEPO-RJ", default), Times.Once);
         groups.Verify(x => x.AddToGroupAsync("conn-3", "display:DISP-01", default), Times.Once);
     }
 
@@ -270,7 +269,7 @@ public class SignalRPharmacyQueuePublisherTest
             .Verifiable();
 
         var clients = new Mock<IHubCallerClients>();
-        clients.Setup(x => x.Group("depo:DEPO-B")).Returns(clientProxy.Object).Verifiable();
+        clients.Setup(x => x.Group("layanan:DEPO-B")).Returns(clientProxy.Object).Verifiable();
 
         var hub = new PharmacyQueueHub
         {
@@ -312,7 +311,7 @@ public class SignalRPharmacyQueuePublisherTest
     private static bool MatchesWorklistHint(object[] args, string expectedDepoId)
     {
         if (args.Length != 1) return false;
-        return args[0] is PharmacyWorklistRefreshHint hint && hint.DepoFarmasiId == expectedDepoId;
+        return args[0] is PharmacyWorklistRefreshHint hint && hint.LayananId == expectedDepoId;
     }
 
     private static bool MatchesDisplayHint(object[] args, string expectedLoketKey, long expectedVersion)

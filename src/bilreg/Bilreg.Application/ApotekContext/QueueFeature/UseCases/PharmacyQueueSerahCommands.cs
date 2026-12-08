@@ -126,7 +126,7 @@ public class PharmacyQueueCallSerahHandler : IRequestHandler<PharmacyQueueCallSe
         }
         else
         {
-            var candidates = _queueEntryRepo.ListByPhase(loket.DepoFarmasiId, ApotekPhaseEnum.SIAP_SERAH);
+            var candidates = _queueEntryRepo.ListByPhase(loket.LayananId, ApotekPhaseEnum.SIAP_SERAH);
             if (candidates.Count == 0)
                 throw new InvalidOperationException("Tidak ada antrean berstatus SIAP_SERAH yang dapat dipanggil.");
 
@@ -155,7 +155,7 @@ public class PharmacyQueueCallSerahHandler : IRequestHandler<PharmacyQueueCallSe
             .GetValueOrThrow($"Queue entry '{antrianId}:{noUrut}' reload failed.");
 
         await _publisher.PublishDisplayRefresh(updatedLoket.LoketKey, updatedLoket.AnnouncementVersion, cancellationToken);
-        await _publisher.PublishWorklistRefresh(updatedLoket.DepoFarmasiId, cancellationToken);
+        await _publisher.PublishWorklistRefresh(updatedLoket.LayananId, cancellationToken);
 
         return new PharmacyQueueLoketCallResponse(
             LoketKey: updatedLoket.LoketKey,
@@ -302,7 +302,7 @@ public class PharmacyQueueSkipSerahHandler : IRequestHandler<PharmacyQueueSkipSe
         var entry = _queueEntryRepo.Get(skippedAntrianId, skippedNoUrut);
         var label = entry.HasValue ? entry.Value.QueueLabel : "";
 
-        await _publisher.PublishWorklistRefresh(loket.DepoFarmasiId, cancellationToken);
+        await _publisher.PublishWorklistRefresh(loket.LayananId, cancellationToken);
 
         return new PharmacyQueueLoketCallResponse(
             LoketKey: updatedLoket.LoketKey,
@@ -373,7 +373,7 @@ public class PharmacyQueueStartSerahHandler : IRequestHandler<PharmacyQueueStart
         var entry = _queueEntryRepo.Get(updatedLoket.AntrianId, updatedLoket.NoUrut)
             .GetValueOrThrow($"Queue entry '{updatedLoket.AntrianId}:{updatedLoket.NoUrut}' not found.");
 
-        await _publisher.PublishWorklistRefresh(updatedLoket.DepoFarmasiId, cancellationToken);
+        await _publisher.PublishWorklistRefresh(updatedLoket.LayananId, cancellationToken);
 
         return new PharmacyQueueLoketCallResponse(
             LoketKey: updatedLoket.LoketKey,

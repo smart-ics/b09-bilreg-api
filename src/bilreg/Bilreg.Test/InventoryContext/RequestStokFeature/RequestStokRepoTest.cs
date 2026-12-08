@@ -16,7 +16,10 @@ public class RequestStokRepoTest
 
     private RequestStokRepo CreateSut() => new(_dalMock.Object);
 
-    private static RequestStokModel CreateSampleModel(string id = "RS001", bool isClosed = false)
+    private static RequestStokModel CreateSampleModel(
+        string id = "RS001",
+        bool isClosed = false,
+        RequestStokPriorityEnum priority = RequestStokPriorityEnum.Cito)
     {
         var now = new DateTime(2026, 12, 3, 10, 0, 0);
         var audit = new AuditTrailType(
@@ -34,10 +37,14 @@ public class RequestStokRepoTest
             new SatuanReff("TAB", "Tablet"),
             GroupRekDkType.Obat,
             now,
-            audit);
+            audit,
+            priority);
     }
 
-    private static RequestStokDto CreateSampleDto(string id = "RS001", bool isClosed = false)
+    private static RequestStokDto CreateSampleDto(
+        string id = "RS001",
+        bool isClosed = false,
+        int priority = (int)RequestStokPriorityEnum.Cito)
     {
         var now = new DateTime(2026, 12, 3, 10, 0, 0);
         return new RequestStokDto(
@@ -59,7 +66,8 @@ public class RequestStokRepoTest
             "USR01",
             now,
             string.Empty,
-            new DateTime(3000, 1, 1));
+            new DateTime(3000, 1, 1),
+            priority);
     }
 
     [Fact]
@@ -169,13 +177,33 @@ public class RequestStokRepoTest
     public void ListOpen_ShouldMapAllDtosToModels()
     {
         _dalMock.Setup(x => x.ListOpen())
-            .Returns([CreateSampleDto("RS001"), CreateSampleDto("RS002")]);
+            .Returns([
+                CreateSampleDto("RS001", priority: (int)RequestStokPriorityEnum.Cito),
+                CreateSampleDto("RS002", priority: (int)RequestStokPriorityEnum.Rutin)
+            ]);
 
         var sut = CreateSut();
         var result = sut.ListOpen().ToList();
 
         result.Should().HaveCount(2);
         result[0].RequestStokId.Should().Be("RS001");
+        result[0].Priority.Should().Be(RequestStokPriorityEnum.Cito);
         result[1].RequestStokId.Should().Be("RS002");
+        result[1].Priority.Should().Be(RequestStokPriorityEnum.Rutin);
+    }
+
+    [Fact]
+    public void SaveChanges_WhenRutin_ShouldPersistPriorityZero()
+    {
+        var model = CreateSampleModel(priority: RequestStokPriorityEnum.Rutin);
+        _dalMock.Setup(x => x.GetData(It.Is<IRequestStokKey>(k => k.RequestStokId == "RS001")))
+            .Returns((RequestStokDto?)null!);
+
+        var sut = CreateSut();
+        sut.SaveChanges(model);
+
+        _dalMock.Verify(x => x.Insert(It.Is<RequestStokDto>(d =>
+            d.RequestStokId == "RS001" &&
+            d.Priority == (int)RequestStokPriorityEnum.Rutin)), Times.Once);
     }
 }

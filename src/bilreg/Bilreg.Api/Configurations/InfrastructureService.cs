@@ -32,6 +32,7 @@ using Bilreg.Application.ApotekContext.StockPlanningFeature;
 using Bilreg.Application.ApotekContext.TelaahResepFeature;
 using Bilreg.Application.ApotekContext.WorklistFeature;
 using Bilreg.Api.Hubs;
+using Bilreg.Infrastructure.ApotekContext.ConfigFeature;
 using Bilreg.Infrastructure.ApotekContext.QueueFeature;
 using Bilreg.Infrastructure.ApotekContext.TelaahResepFeature;
 using Bilreg.Infrastructure.ApotekContext.WorklistFeature;
@@ -416,6 +417,7 @@ public static class InfrastructureService
         services.AddScoped<IDeliveryValidationDal, DeliveryValidationDal>();
         services.AddScoped<IDeliveryOrderRepo, DeliveryOrderRepo>();
         services.AddPricingBarangFeature();
+        services.AddApotekConfigFeature();
         services.AddApotekPenjualanFeature();
         services.AddApotekQueueFeature();
 

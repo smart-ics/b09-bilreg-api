@@ -115,7 +115,7 @@ public class PharmacyQueueFlagPasienHadirHandler
         // 3. Menyiarkan sinyal prioritas ke worklist Telaah Resep via SignalR (TD-05)
         var entry = entryOpt.Value;
         var spOpt = _servicePointRepo.Get(entry.ServicePointId);
-        var depoId = spOpt.HasValue ? spOpt.Value.DepoFarmasiId : string.Empty;
+        var depoId = spOpt.HasValue ? spOpt.Value.LayananId : string.Empty;
         await _publisher.PublishWorklistRefresh(depoId, cancellationToken);
 
         return new PharmacyQueueFlagPasienHadirResponse(

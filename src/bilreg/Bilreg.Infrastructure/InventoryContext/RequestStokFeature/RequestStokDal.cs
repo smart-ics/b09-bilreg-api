@@ -33,7 +33,8 @@ public class RequestStokDal : IRequestStokDal
         RequestStokId, BrgId, BrgName, LayananId, LayananName,
         RequestQty, ReceivedQty, IsClosed,
         SatuanId, SatuanName, GroupRekDkId, GroupRekDkName,
-        LastRequestDate, CrtUser, CrtDate, UpdUser, UpdDate, VodUser, VodDate
+        LastRequestDate, CrtUser, CrtDate, UpdUser, UpdDate, VodUser, VodDate,
+        Priority
         """;
 
     public RequestStokDal(IOptions<DatabaseOptions> opt)
@@ -54,12 +55,14 @@ public class RequestStokDal : IRequestStokDal
                 RequestStokId, BrgId, BrgName, LayananId, LayananName,
                 RequestQty, ReceivedQty, IsClosed,
                 SatuanId, SatuanName, GroupRekDkId, GroupRekDkName,
-                LastRequestDate, CrtUser, CrtDate, UpdUser, UpdDate, VodUser, VodDate)
+                LastRequestDate, CrtUser, CrtDate, UpdUser, UpdDate, VodUser, VodDate,
+                Priority)
             VALUES (
                 @RequestStokId, @BrgId, @BrgName, @LayananId, @LayananName,
                 @RequestQty, @ReceivedQty, @IsClosed,
                 @SatuanId, @SatuanName, @GroupRekDkId, @GroupRekDkName,
-                @LastRequestDate, @CrtUser, @CrtDate, @UpdUser, @UpdDate, @VodUser, @VodDate)
+                @LastRequestDate, @CrtUser, @CrtDate, @UpdUser, @UpdDate, @VodUser, @VodDate,
+                @Priority)
             """;
         var dp = CreateParameters(dto);
         conn.Execute(sql, dp, trans);
@@ -92,7 +95,8 @@ public class RequestStokDal : IRequestStokDal
                 UpdUser = @UpdUser,
                 UpdDate = @UpdDate,
                 VodUser = @VodUser,
-                VodDate = @VodDate
+                VodDate = @VodDate,
+                Priority = @Priority
             WHERE
                 RequestStokId = @RequestStokId
             """;
@@ -182,7 +186,7 @@ public class RequestStokDal : IRequestStokDal
             """;
         if (openOnly)
             sql += " AND IsClosed = 0";
-        sql += " ORDER BY LastRequestDate DESC, BrgName";
+        sql += " ORDER BY Priority DESC, LastRequestDate DESC, BrgName";
 
         var dp = new DynamicParameters();
         dp.AddParam("@LayananId", layananId, SqlDbType.VarChar);
@@ -197,7 +201,7 @@ public class RequestStokDal : IRequestStokDal
             SELECT {SelectColumns}
             FROM BILRG_RequestStok
             WHERE IsClosed = 0
-            ORDER BY LastRequestDate DESC, LayananName, BrgName
+            ORDER BY Priority DESC, LastRequestDate DESC, LayananName, BrgName
             """;
 
         using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
@@ -226,6 +230,7 @@ public class RequestStokDal : IRequestStokDal
         dp.AddParam("@UpdDate", dto.UpdDate, SqlDbType.DateTime);
         dp.AddParam("@VodUser", dto.VodUser, SqlDbType.VarChar);
         dp.AddParam("@VodDate", dto.VodDate, SqlDbType.DateTime);
+        dp.AddParam("@Priority", dto.Priority, SqlDbType.Int);
         return dp;
     }
 }

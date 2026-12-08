@@ -146,13 +146,16 @@ public class LayananDal : ILayananDal
                ISNULL(hh.fs_nm_peg, '') AS fs_nm_medis
            FROM 
                ta_layanan aa
-               LEFT JOIN ta_instalasi bb ON aa.fs_kd_instalasi = bb.fs_kd_instalasi
+               INNER JOIN ta_instalasi bb ON aa.fs_kd_instalasi = bb.fs_kd_instalasi
                LEFT JOIN ta_layanan_dk cc ON aa.fs_kd_layanan_dk = cc.fs_kd_layanan_dk
                LEFT JOIN ta_layanan_tipe_dk dd ON aa.fs_kd_layanan_tipe_dk = dd.fs_kd_layanan_tipe_dk
-               LEFT JOIN ta_instalasi_dk ee ON bb.fs_kd_instalasi_dk = ee.fs_kd_instalasi_dk
+               INNER JOIN ta_instalasi_dk ee ON bb.fs_kd_instalasi_dk = ee.fs_kd_instalasi_dk
                LEFT JOIN t_unit ff ON aa.fs_kd_pcc = ff.fs_kd_unit
                LEFT JOIN ta_layanan_bpjs gg ON aa.fs_kd_layanan_bpjs = gg.fs_kd_layanan_bpjs
                LEFT JOIN td_peg hh ON aa.fs_kd_medis = hh.fs_kd_peg
+           WHERE
+               LTRIM(RTRIM(ISNULL(bb.fs_kd_instalasi_dk, ''))) <> ''
+               AND LTRIM(RTRIM(ISNULL(ee.fs_nm_instalasi_dk, ''))) <> ''
            """;
         
         using var conn = new SqlConnection(ConnStringHelper.Get(_opt));

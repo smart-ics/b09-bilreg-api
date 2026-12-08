@@ -17,4 +17,5 @@ public interface IPenjualanDal
     IEnumerable<PenjualanDto> ListByReg(string regId);
     IEnumerable<PenjualanDto> ListWorklist(string tglTrs);
     IEnumerable<PenjualanDto> ListByResep(string resepId);
+    IReadOnlySet<string> ListBilledResepIds(IEnumerable<string> resepIds);
 }

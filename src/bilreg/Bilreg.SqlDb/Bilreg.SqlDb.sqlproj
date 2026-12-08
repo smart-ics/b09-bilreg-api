@@ -150,7 +150,7 @@
     <None Include="BedUsageContext\KamarOperasiFeature\BILRG_OpCaseStateHist.sql" />
     <None Include="BedUsageContext\KamarOperasiFeature\BILRG_OrderOp.sql" />
     <None Include="BedUsageContext\KamarOperasiFeature\ta_jenis_operasi.sql" />
-	<None Include="BedUsageContext\WardFeature\BILRG_RoomCat.sql" />
+    <None Include="BedUsageContext\WardFeature\BILRG_RoomCat.sql" />
     <None Include="BedUsageContext\WardFeature\BILRG_RoomCatDataSeed.sql" />
     <None Include="AdmisiRanapContext\InpatientOrderFeature\BILRG_AdmInpatientOrder.sql" />
     <None Include="AdmisiRanapContext\InpatientOrderFeature\BILRG_AdmInpatientOrder_Migration.sql" />
