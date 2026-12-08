@@ -2,6 +2,8 @@ using Ardalis.GuardClauses;
 using Bilreg.Application.AdmisiContext.LayananFeature;
 using Bilreg.Application.BrgContext.BrgFeature;
 using Bilreg.Application.InventoryContext.MutasiFeature;
+using Bilreg.Application.InventoryContext.RequestStokFeature;
+using Bilreg.Application.InventoryContext.StockLedgerFeature.Ports;
 using Bilreg.Domain.AdmisiContext.LayananFeature;
 using Bilreg.Domain.BrgContext.BrgFeature;
 using Bilreg.Domain.InventoryContext.MutasiFeature;
@@ -16,7 +18,8 @@ public record LogistikMedisOrderMutasiSubmitBatchCommand(
     string UserId,
     string Priority = "Rutin",
     string OrderNote = "-",
-    IReadOnlyList<LogistikMedisOrderMutasiSubmitItemRequest>? ListItem = null
+    IReadOnlyList<LogistikMedisOrderMutasiSubmitItemRequest>? ListItem = null,
+    bool AutoApprove = false
 ) : IRequest<LogistikMedisOrderMutasiSubmitBatchResponse>;
 
 public record LogistikMedisOrderMutasiSubmitItemRequest(
@@ -36,6 +39,8 @@ public class LogistikMedisOrderMutasiSubmitBatchHandler
     private readonly ISatuanRepo _satuanRepo;
     private readonly ILogistikMedisBffDal _bffDal;
     private readonly ITglJamProvider? _tglJamProvider;
+    private readonly ILegacyStockReadPort? _legacyStockReadPort;
+    private readonly IRequestStokRefreshNotifier _refreshNotifier;
 
     public LogistikMedisOrderMutasiSubmitBatchHandler(
         IOrderMutasiRepo orderMutasiRepo,
@@ -43,7 +48,9 @@ public class LogistikMedisOrderMutasiSubmitBatchHandler
         IBrgRepo brgRepo,
         ISatuanRepo satuanRepo,
         ILogistikMedisBffDal bffDal,
-        ITglJamProvider? tglJamProvider = null)
+        ITglJamProvider? tglJamProvider = null,
+        ILegacyStockReadPort? legacyStockReadPort = null,
+        IRequestStokRefreshNotifier? refreshNotifier = null)
     {
         _orderMutasiRepo = orderMutasiRepo;
         _layananRepo = layananRepo;
@@ -51,9 +58,11 @@ public class LogistikMedisOrderMutasiSubmitBatchHandler
         _satuanRepo = satuanRepo;
         _bffDal = bffDal;
         _tglJamProvider = tglJamProvider;
+        _legacyStockReadPort = legacyStockReadPort;
+        _refreshNotifier = refreshNotifier ?? new NullRequestStokRefreshNotifier();
     }
 
-    public Task<LogistikMedisOrderMutasiSubmitBatchResponse> Handle(
+    public async Task<LogistikMedisOrderMutasiSubmitBatchResponse> Handle(
         LogistikMedisOrderMutasiSubmitBatchCommand request,
         CancellationToken cancellationToken)
     {
@@ -88,9 +97,13 @@ public class LogistikMedisOrderMutasiSubmitBatchHandler
         var layananOrder = GetLayanan(layananOrderId, nameof(request.LayananOrderId));
         var layananTujuan = GetLayanan(layananTujuanId, nameof(request.LayananTujuanId));
 
-        var stokByBrg = (_bffDal.ListStokBatch(layananOrderId) ?? [])
-            .GroupBy(x => x.BrgId, StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(g => g.Key, g => g.Sum(x => x.QtySisa), StringComparer.OrdinalIgnoreCase);
+        var stokByBrg = _legacyStockReadPort is not null
+            ? (_legacyStockReadPort.ListLocationStockItems(layananOrderId) ?? [])
+                .GroupBy(x => x.BrgId, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.Sum(x => x.QtySisa), StringComparer.OrdinalIgnoreCase)
+            : (_bffDal.ListStokBatch(layananOrderId) ?? [])
+                .GroupBy(x => x.BrgId, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.Sum(x => x.QtySisa), StringComparer.OrdinalIgnoreCase);
 
         var now = _tglJamProvider?.Now ?? DateTime.Now;
         var orderNote = string.IsNullOrWhiteSpace(request.OrderNote) ? "-" : request.OrderNote.Trim();
@@ -122,11 +135,21 @@ public class LogistikMedisOrderMutasiSubmitBatchHandler
             userId: request.UserId.Trim(),
             priority: priority,
             orderNote: orderNote,
+            autoApprove: request.AutoApprove,
             trxDate: now);
 
         _orderMutasiRepo.SaveChanges(order);
 
-        return Task.FromResult(new LogistikMedisOrderMutasiSubmitBatchResponse(order.OrderMutasiId));
+        try
+        {
+            await _refreshNotifier.NotifyRefreshAsync(order.LayananOrder.LayananId, "OrderMutasiSubmitBatch", cancellationToken);
+        }
+        catch
+        {
+            // Best-effort notification after commit
+        }
+
+        return new LogistikMedisOrderMutasiSubmitBatchResponse(order.OrderMutasiId);
     }
 
     private LayananType GetLayanan(string layananId, string paramName)

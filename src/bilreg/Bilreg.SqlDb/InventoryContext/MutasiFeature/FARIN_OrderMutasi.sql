@@ -42,3 +42,8 @@ CREATE INDEX IX_FARIN_OrderMutasi_LayananTujuan
     ON FARIN_OrderMutasi (LayananTujuanId, State, OrderMutasiDate)
     WITH (FILLFACTOR = 95)
 GO
+
+CREATE INDEX IX_FARIN_OrderMutasi_State_LayananOrder
+    ON FARIN_OrderMutasi (State, LayananOrderId)
+    WITH (FILLFACTOR = 95)
+GO

@@ -1,5 +1,6 @@
 using Bilreg.Application.InventoryContext.MutasiFeature;
 using Bilreg.Application.InventoryContext.MutasiFeature.UseCases;
+using Bilreg.Application.InventoryContext.RequestStokFeature;
 using Bilreg.Application.InventoryContext.StockLedgerFeature.UseCases;
 using Bilreg.Application.Shared.AuditLogFeature;
 using Bilreg.Domain.AdmisiContext.LayananFeature;
@@ -372,5 +373,32 @@ public class MutasiBrgCancelCommandTest
         mutasi.AuditTrail.Voided.Timestamp.Should().Be(businessNow);
         savedAudit.Should().NotBeNull();
         savedAudit!.EventTime.Should().Be(businessNow);
+    }
+
+    [Fact]
+    public async Task Handle_Success_NotifiesRequestStokRefreshForLayananTujuan()
+    {
+        // Arrange
+        var mutasi = CreateDispatchedMutasi("MT2600001A");
+        _mutasiBrgRepoMock
+            .Setup(x => x.LoadEntity(It.Is<IMutasiBrgKey>(k => k.MutasiBrgId == "MT2600001A")))
+            .Returns(MayBe.From(mutasi));
+
+        var notifierMock = new Mock<IRequestStokRefreshNotifier>();
+        var sut = new MutasiBrgCancelHandler(
+            _mutasiBrgRepoMock.Object,
+            _mediatorMock.Object,
+            _auditRepoMock.Object,
+            _orderMutasiRepoMock.Object,
+            _tglJamProviderMock.Object,
+            notifierMock.Object);
+
+        // Act
+        await sut.Handle(new MutasiBrgCancelCommand("MT2600001A", "USER_CANCEL", "Salah kirim barang"), CancellationToken.None);
+
+        // Assert
+        notifierMock.Verify(
+            x => x.NotifyRefreshAsync("L02", "MutasiBrgCancel", It.IsAny<CancellationToken>()),
+            Times.Once);
     }
 }

@@ -86,4 +86,54 @@ public class RequestStokRepo : IRequestStokRepo
         var list = _dal.ListOpen() ?? [];
         return list.Select(x => x.ToModel());
     }
+
+    public IReadOnlyDictionary<(string LayananId, string BrgId), RequestStokInFlightSummary> ListInFlightSummary(
+        IEnumerable<(string LayananId, string BrgId)> keys)
+    {
+        var keyList = (keys ?? [])
+            .Where(k => !string.IsNullOrWhiteSpace(k.LayananId) && !string.IsNullOrWhiteSpace(k.BrgId))
+            .Distinct()
+            .ToList();
+
+        if (keyList.Count == 0)
+            return new Dictionary<(string LayananId, string BrgId), RequestStokInFlightSummary>();
+
+        var layananIds = keyList.Select(k => k.LayananId).Distinct().ToList();
+        var brgIds = keyList.Select(k => k.BrgId).Distinct().ToList();
+
+        var inTransitMap = (_dal.ListInTransitQty(layananIds, brgIds) ?? [])
+            .ToDictionary(x => (x.LayananId, x.BrgId), x => x.Qty);
+        var activeOrderMap = (_dal.ListActiveOrderQty(layananIds, brgIds) ?? [])
+            .ToDictionary(x => (x.LayananId, x.BrgId), x => x.Qty);
+
+        var result = new Dictionary<(string LayananId, string BrgId), RequestStokInFlightSummary>();
+        foreach (var key in keyList)
+        {
+            inTransitMap.TryGetValue(key, out var inTransitQty);
+            activeOrderMap.TryGetValue(key, out var activeOrderQty);
+            result[key] = new RequestStokInFlightSummary(
+                key.LayananId,
+                key.BrgId,
+                inTransitQty,
+                activeOrderQty);
+        }
+
+        return result;
+    }
+
+    public RequestStokInFlightBlocker ListInFlightBlockers(
+        string layananId,
+        string brgId,
+        IDbConnection conn,
+        IDbTransaction trans)
+    {
+        var mutasiBrgIds = (_dal.ListInTransitMutasiBrgIds(layananId, brgId, conn, trans) ?? [])
+            .Distinct()
+            .ToList();
+        var orderMutasiIds = (_dal.ListActiveOrderMutasiIds(layananId, brgId, conn, trans) ?? [])
+            .Distinct()
+            .ToList();
+
+        return new RequestStokInFlightBlocker(mutasiBrgIds, orderMutasiIds);
+    }
 }

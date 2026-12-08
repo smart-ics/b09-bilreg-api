@@ -315,6 +315,7 @@ public class MutasiBrgControllerTest
 
         var services = new ServiceCollection();
         services.AddLogging();
+        services.AddSignalR();
         services.AddApplication(config);
         services.AddInfrastructure(config);
         services.AddTransient<MutasiBrgController>();
