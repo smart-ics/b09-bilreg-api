@@ -206,4 +206,67 @@ public class RequestStokRepoTest
             d.RequestStokId == "RS001" &&
             d.Priority == (int)RequestStokPriorityEnum.Rutin)), Times.Once);
     }
+
+    [Fact]
+    public void ListInFlightSummary_WhenKeysEmpty_ShouldReturnEmptyWithoutCallingDal()
+    {
+        var sut = CreateSut();
+        var result = sut.ListInFlightSummary([]);
+
+        result.Should().BeEmpty();
+        _dalMock.Verify(
+            x => x.ListInTransitQty(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<IReadOnlyCollection<string>>()),
+            Times.Never);
+        _dalMock.Verify(
+            x => x.ListActiveOrderQty(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<IReadOnlyCollection<string>>()),
+            Times.Never);
+    }
+
+    [Fact]
+    public void ListInFlightSummary_ShouldMergeInTransitAndActiveOrderQuantities()
+    {
+        _dalMock
+            .Setup(x => x.ListInTransitQty(
+                It.Is<IReadOnlyCollection<string>>(l => l.Contains("LYN001")),
+                It.Is<IReadOnlyCollection<string>>(b => b.Contains("BRG001") && b.Contains("BRG002"))))
+            .Returns([new RequestStokInFlightQtyDto("LYN001", "BRG001", 3m)]);
+
+        _dalMock
+            .Setup(x => x.ListActiveOrderQty(
+                It.Is<IReadOnlyCollection<string>>(l => l.Contains("LYN001")),
+                It.Is<IReadOnlyCollection<string>>(b => b.Contains("BRG001") && b.Contains("BRG002"))))
+            .Returns([
+                new RequestStokInFlightQtyDto("LYN001", "BRG001", 2m),
+                new RequestStokInFlightQtyDto("LYN001", "BRG002", 5m)
+            ]);
+
+        var sut = CreateSut();
+        var result = sut.ListInFlightSummary([("LYN001", "BRG001"), ("LYN001", "BRG002")]);
+
+        result[("LYN001", "BRG001")].InTransitQty.Should().Be(3m);
+        result[("LYN001", "BRG001")].ActiveOrderQty.Should().Be(2m);
+        result[("LYN001", "BRG002")].InTransitQty.Should().Be(0m);
+        result[("LYN001", "BRG002")].ActiveOrderQty.Should().Be(5m);
+    }
+
+    [Fact]
+    public void ListInFlightBlockers_ShouldReturnMutasiBrgAndOrderMutasiIds()
+    {
+        var connMock = new Mock<IDbConnection>();
+        var transMock = new Mock<IDbTransaction>();
+
+        _dalMock
+            .Setup(x => x.ListInTransitMutasiBrgIds("LYN001", "BRG001", connMock.Object, transMock.Object))
+            .Returns(["MB001", "MB001", "MB002"]);
+        _dalMock
+            .Setup(x => x.ListActiveOrderMutasiIds("LYN001", "BRG001", connMock.Object, transMock.Object))
+            .Returns(["OM001"]);
+
+        var sut = CreateSut();
+        var blocker = sut.ListInFlightBlockers("LYN001", "BRG001", connMock.Object, transMock.Object);
+
+        blocker.HasAny.Should().BeTrue();
+        blocker.InTransitMutasiBrgIds.Should().Equal("MB001", "MB002");
+        blocker.ActiveOrderMutasiIds.Should().Equal("OM001");
+    }
 }

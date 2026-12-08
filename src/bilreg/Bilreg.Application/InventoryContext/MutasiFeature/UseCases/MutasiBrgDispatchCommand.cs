@@ -1,5 +1,6 @@
 using System.Globalization;
 using Ardalis.GuardClauses;
+using Bilreg.Application.InventoryContext.RequestStokFeature;
 using Bilreg.Application.InventoryContext.StockLedgerFeature.UseCases;
 using Bilreg.Domain.BrgContext.BrgFeature;
 using Bilreg.Domain.InventoryContext;
@@ -19,17 +20,20 @@ public class MutasiBrgDispatchHandler : IRequestHandler<MutasiBrgDispatchCommand
     private readonly IMediator _mediator;
     private readonly IOrderMutasiRepo? _orderMutasiRepo;
     private readonly ITglJamProvider? _tglJamProvider;
+    private readonly IRequestStokRefreshNotifier _refreshNotifier;
 
     public MutasiBrgDispatchHandler(
         IMutasiBrgRepo mutasiBrgRepo,
         IMediator mediator,
         IOrderMutasiRepo? orderMutasiRepo = null,
-        ITglJamProvider? tglJamProvider = null)
+        ITglJamProvider? tglJamProvider = null,
+        IRequestStokRefreshNotifier? refreshNotifier = null)
     {
         _mutasiBrgRepo = mutasiBrgRepo;
         _mediator = mediator;
         _orderMutasiRepo = orderMutasiRepo;
         _tglJamProvider = tglJamProvider;
+        _refreshNotifier = refreshNotifier ?? new NullRequestStokRefreshNotifier();
     }
 
     public async Task Handle(MutasiBrgDispatchCommand request, CancellationToken cancellationToken)
@@ -74,6 +78,15 @@ public class MutasiBrgDispatchHandler : IRequestHandler<MutasiBrgDispatchCommand
 
         _mutasiBrgRepo.SaveChanges(mutasi);
         trans.Complete();
+
+        try
+        {
+            await _refreshNotifier.NotifyRefreshAsync(mutasi.LayananTujuan.LayananId, "MutasiBrgDispatch", cancellationToken);
+        }
+        catch
+        {
+            // Best-effort notification after commit
+        }
     }
 }
 

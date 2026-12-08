@@ -3,6 +3,7 @@ using Bilreg.Application.AdmisiContext.LayananFeature;
 using Bilreg.Application.BrgContext.BrgFeature;
 using Bilreg.Application.InventoryContext.MutasiFeature;
 using Bilreg.Application.InventoryContext.MutasiFeature.UseCases;
+using Bilreg.Application.InventoryContext.RequestStokFeature;
 using Bilreg.Domain.AdmisiContext.LayananFeature;
 using Bilreg.Domain.BrgContext.BrgFeature;
 using Bilreg.Domain.InventoryContext.MutasiFeature;
@@ -42,6 +43,7 @@ public class LogistikMedisMutasiKeluarDispatchBatchHandler
     private readonly ILogistikMedisBffDal _bffDal;
     private readonly IOrderMutasiRepo _orderMutasiRepo;
     private readonly ITglJamProvider? _tglJamProvider;
+    private readonly IRequestStokRefreshNotifier _refreshNotifier;
 
     public LogistikMedisMutasiKeluarDispatchBatchHandler(
         IMutasiBrgRepo mutasiBrgRepo,
@@ -51,7 +53,8 @@ public class LogistikMedisMutasiKeluarDispatchBatchHandler
         ISatuanRepo satuanRepo,
         ILogistikMedisBffDal bffDal,
         IOrderMutasiRepo orderMutasiRepo,
-        ITglJamProvider? tglJamProvider = null)
+        ITglJamProvider? tglJamProvider = null,
+        IRequestStokRefreshNotifier? refreshNotifier = null)
     {
         _mutasiBrgRepo = mutasiBrgRepo;
         _mediator = mediator;
@@ -61,6 +64,7 @@ public class LogistikMedisMutasiKeluarDispatchBatchHandler
         _bffDal = bffDal;
         _orderMutasiRepo = orderMutasiRepo ?? throw new ArgumentNullException(nameof(orderMutasiRepo));
         _tglJamProvider = tglJamProvider;
+        _refreshNotifier = refreshNotifier ?? new NullRequestStokRefreshNotifier();
     }
 
     public async Task<LogistikMedisMutasiKeluarDispatchBatchResponse> Handle(
@@ -230,6 +234,15 @@ public class LogistikMedisMutasiKeluarDispatchBatchHandler
 
         _mutasiBrgRepo.SaveChanges(mutasi);
         trans.Complete();
+
+        try
+        {
+            await _refreshNotifier.NotifyRefreshAsync(mutasi.LayananTujuan.LayananId, "MutasiBrgDispatch", cancellationToken);
+        }
+        catch
+        {
+            // Best-effort notification after commit
+        }
 
         return new LogistikMedisMutasiKeluarDispatchBatchResponse(mutasi.MutasiBrgId);
     }

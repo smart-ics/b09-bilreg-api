@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using Ardalis.GuardClauses;
+using Bilreg.Application.InventoryContext.RequestStokFeature;
 using Bilreg.Application.InventoryContext.StockLedgerFeature.UseCases;
 using Bilreg.Application.Shared.AuditLogFeature;
 using Bilreg.Domain.BrgContext.BrgFeature;
@@ -29,19 +30,22 @@ public class MutasiBrgCancelHandler : IRequestHandler<MutasiBrgCancelCommand>
     private readonly IAuditRepo _auditRepo;
     private readonly IOrderMutasiRepo? _orderMutasiRepo;
     private readonly ITglJamProvider? _tglJamProvider;
+    private readonly IRequestStokRefreshNotifier _refreshNotifier;
 
     public MutasiBrgCancelHandler(
         IMutasiBrgRepo mutasiBrgRepo,
         IMediator mediator,
         IAuditRepo auditRepo,
         IOrderMutasiRepo? orderMutasiRepo = null,
-        ITglJamProvider? tglJamProvider = null)
+        ITglJamProvider? tglJamProvider = null,
+        IRequestStokRefreshNotifier? refreshNotifier = null)
     {
         _mutasiBrgRepo = mutasiBrgRepo;
         _mediator = mediator;
         _auditRepo = auditRepo;
         _orderMutasiRepo = orderMutasiRepo;
         _tglJamProvider = tglJamProvider;
+        _refreshNotifier = refreshNotifier ?? new NullRequestStokRefreshNotifier();
     }
 
     [Obsolete("Use constructor with IAuditRepo and ITglJamProvider")]
@@ -148,5 +152,14 @@ public class MutasiBrgCancelHandler : IRequestHandler<MutasiBrgCancelCommand>
         _auditRepo?.SaveChanges(auditLog);
 
         trans.Complete();
+
+        try
+        {
+            await _refreshNotifier.NotifyRefreshAsync(mutasi.LayananTujuan.LayananId, "MutasiBrgCancel", cancellationToken);
+        }
+        catch
+        {
+            // Best-effort notification after commit
+        }
     }
 }

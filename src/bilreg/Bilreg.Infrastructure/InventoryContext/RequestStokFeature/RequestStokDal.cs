@@ -23,7 +23,13 @@ public interface IRequestStokDal :
     RequestStokDto? GetByLayananBrgForUpdate(string layananId, string brgId, IDbConnection conn, IDbTransaction trans);
     IEnumerable<RequestStokDto> ListByLayanan(string layananId, bool openOnly = true);
     IEnumerable<RequestStokDto> ListOpen();
+    IEnumerable<RequestStokInFlightQtyDto> ListInTransitQty(IReadOnlyCollection<string> layananIds, IReadOnlyCollection<string> brgIds);
+    IEnumerable<RequestStokInFlightQtyDto> ListActiveOrderQty(IReadOnlyCollection<string> layananIds, IReadOnlyCollection<string> brgIds);
+    IEnumerable<string> ListInTransitMutasiBrgIds(string layananId, string brgId, IDbConnection conn, IDbTransaction trans);
+    IEnumerable<string> ListActiveOrderMutasiIds(string layananId, string brgId, IDbConnection conn, IDbTransaction trans);
 }
+
+public record RequestStokInFlightQtyDto(string LayananId, string BrgId, decimal Qty);
 
 public class RequestStokDal : IRequestStokDal
 {
@@ -206,6 +212,100 @@ public class RequestStokDal : IRequestStokDal
 
         using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
         return conn.Read<RequestStokDto>(sql) ?? [];
+    }
+
+    public IEnumerable<RequestStokInFlightQtyDto> ListInTransitQty(
+        IReadOnlyCollection<string> layananIds,
+        IReadOnlyCollection<string> brgIds)
+    {
+        if (layananIds.Count == 0 || brgIds.Count == 0)
+            return [];
+
+        const string sql = """
+            SELECT
+                m.LayananTujuanId AS LayananId,
+                i.BrgId,
+                SUM(i.QtyKirim) AS Qty
+            FROM BILRG_MutasiBrg m
+            INNER JOIN BILRG_MutasiBrgItem i ON m.MutasiBrgId = i.MutasiBrgId
+            WHERE m.State = 1
+              AND m.LayananTujuanId IN @LayananIds
+              AND i.BrgId IN @BrgIds
+            GROUP BY m.LayananTujuanId, i.BrgId
+            """;
+
+        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
+        return conn.Query<RequestStokInFlightQtyDto>(sql, new { LayananIds = layananIds, BrgIds = brgIds }) ?? [];
+    }
+
+    public IEnumerable<RequestStokInFlightQtyDto> ListActiveOrderQty(
+        IReadOnlyCollection<string> layananIds,
+        IReadOnlyCollection<string> brgIds)
+    {
+        if (layananIds.Count == 0 || brgIds.Count == 0)
+            return [];
+
+        const string sql = """
+            SELECT
+                o.LayananOrderId AS LayananId,
+                i.BrgId,
+                SUM(CASE WHEN i.Qty > i.QtyTerpenuhi THEN i.Qty - i.QtyTerpenuhi ELSE 0 END) AS Qty
+            FROM FARIN_OrderMutasi o
+            INNER JOIN FARIN_OrderMutasiItem i ON o.OrderMutasiId = i.OrderMutasiId
+            WHERE o.State IN (2, 5)
+              AND o.LayananOrderId IN @LayananIds
+              AND i.BrgId IN @BrgIds
+              AND i.Qty > i.QtyTerpenuhi
+            GROUP BY o.LayananOrderId, i.BrgId
+            """;
+
+        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
+        return conn.Query<RequestStokInFlightQtyDto>(sql, new { LayananIds = layananIds, BrgIds = brgIds }) ?? [];
+    }
+
+    public IEnumerable<string> ListInTransitMutasiBrgIds(
+        string layananId,
+        string brgId,
+        IDbConnection conn,
+        IDbTransaction trans)
+    {
+        const string sql = """
+            SELECT DISTINCT m.MutasiBrgId
+            FROM BILRG_MutasiBrg m WITH (HOLDLOCK)
+            INNER JOIN BILRG_MutasiBrgItem i WITH (HOLDLOCK) ON m.MutasiBrgId = i.MutasiBrgId
+            WHERE m.State = 1
+              AND m.LayananTujuanId = @LayananId
+              AND i.BrgId = @BrgId
+            ORDER BY m.MutasiBrgId
+            """;
+
+        var dp = new DynamicParameters();
+        dp.AddParam("@LayananId", layananId, SqlDbType.VarChar);
+        dp.AddParam("@BrgId", brgId, SqlDbType.VarChar);
+        return conn.Query<string>(sql, dp, trans) ?? [];
+    }
+
+    public IEnumerable<string> ListActiveOrderMutasiIds(
+        string layananId,
+        string brgId,
+        IDbConnection conn,
+        IDbTransaction trans)
+    {
+        const string sql = """
+            SELECT DISTINCT o.OrderMutasiId
+            FROM FARIN_OrderMutasi o WITH (HOLDLOCK)
+            INNER JOIN FARIN_OrderMutasiItem i WITH (HOLDLOCK) ON o.OrderMutasiId = i.OrderMutasiId
+            WHERE o.State IN (2, 5)
+              AND o.LayananOrderId = @LayananId
+              AND i.BrgId = @BrgId
+              AND i.Qty > i.QtyTerpenuhi
+            ORDER BY o.OrderMutasiId
+            """;
+
+        var dp = new DynamicParameters();
+        dp.AddParam("@LayananId", layananId, SqlDbType.VarChar);
+        dp.AddParam("@BrgId", brgId, SqlDbType.VarChar);
+        return conn.Query<string>(sql, dp, trans) ?? [];
     }
 
     private static DynamicParameters CreateParameters(RequestStokDto dto)

@@ -1,5 +1,6 @@
 using Bilreg.Application.InventoryContext.MutasiFeature;
 using Bilreg.Application.InventoryContext.MutasiFeature.UseCases;
+using Bilreg.Application.InventoryContext.RequestStokFeature;
 using Bilreg.Application.InventoryContext.StockLedgerFeature.UseCases;
 using Bilreg.Domain.AdmisiContext.LayananFeature;
 using Bilreg.Domain.BrgContext.BrgFeature;
@@ -398,5 +399,31 @@ public class MutasiBrgDispatchCommandTest
         // Assert
         mutasi.MutasiBrgDate.Should().Be(businessNow);
         mutasi.AuditTrail.Modified.Timestamp.Should().Be(businessNow);
+    }
+
+    [Fact]
+    public async Task Handle_Success_NotifiesRequestStokRefreshForLayananTujuan()
+    {
+        // Arrange
+        var mutasi = CreateDraftMutasi("MT2600001A");
+        _mutasiBrgRepoMock
+            .Setup(x => x.LoadEntity(It.Is<IMutasiBrgKey>(k => k.MutasiBrgId == "MT2600001A")))
+            .Returns(MayBe.From(mutasi));
+
+        var notifierMock = new Mock<IRequestStokRefreshNotifier>();
+        var sut = new MutasiBrgDispatchHandler(
+            _mutasiBrgRepoMock.Object,
+            _mediatorMock.Object,
+            _orderMutasiRepoMock.Object,
+            _tglJamProviderMock.Object,
+            notifierMock.Object);
+
+        // Act
+        await sut.Handle(new MutasiBrgDispatchCommand("MT2600001A", "USER_DISPATCH"), CancellationToken.None);
+
+        // Assert
+        notifierMock.Verify(
+            x => x.NotifyRefreshAsync("L02", "MutasiBrgDispatch", It.IsAny<CancellationToken>()),
+            Times.Once);
     }
 }

@@ -3,6 +3,8 @@ using Bilreg.Application.BrgContext.BrgFeature;
 using Bilreg.Application.InventoryContext.LogistikMedisFeature;
 using Bilreg.Application.InventoryContext.LogistikMedisFeature.UseCases;
 using Bilreg.Application.InventoryContext.MutasiFeature;
+using Bilreg.Application.InventoryContext.RequestStokFeature;
+using Bilreg.Application.InventoryContext.StockLedgerFeature.Ports;
 using Bilreg.Application.InventoryContext.StockLedgerFeature.UseCases;
 using Bilreg.Domain.AdmisiContext.LayananFeature;
 using Bilreg.Domain.BrgContext.BrgFeature;
@@ -732,6 +734,119 @@ public class LogistikMedisBatchCommandsTest
         _orderMutasiRepoMock.Verify(
             x => x.SaveChanges(It.IsAny<OrderMutasiModel>()),
             Times.Never);
+    }
+
+    [Fact]
+    public async Task SubmitBatch_WithAutoApproveTrue_ApprovesOrderImmediately_AndReadsStokViaPort_AndNotifiesRefresh()
+    {
+        SetupBrg("BRG01", "Paracetamol", true, "OBT");
+        var legacyReadPortMock = new Mock<ILegacyStockReadPort>();
+        legacyReadPortMock
+            .Setup(x => x.ListLocationStockItems("LY01"))
+            .Returns(
+            [
+                new LegacyLocationStockItemReadModel("BRG01", "Paracetamol", "TAB", "Tablet", "OBT", "B1", new DateTime(2026, 12, 31), 15m, 100m),
+                new LegacyLocationStockItemReadModel("BRG01", "Paracetamol", "TAB", "Tablet", "OBT", "B2", new DateTime(2027, 6, 30), 10m, 100m),
+            ]);
+
+        var notifierMock = new Mock<IRequestStokRefreshNotifier>();
+        OrderMutasiModel? savedOrder = null;
+        _orderMutasiRepoMock
+            .Setup(x => x.SaveChanges(It.IsAny<OrderMutasiModel>()))
+            .Callback<OrderMutasiModel>(o => savedOrder = o);
+
+        var sut = new LogistikMedisOrderMutasiSubmitBatchHandler(
+            _orderMutasiRepoMock.Object,
+            _layananRepoMock.Object,
+            _brgRepoMock.Object,
+            _satuanRepoMock.Object,
+            _bffDalMock.Object,
+            legacyStockReadPort: legacyReadPortMock.Object,
+            refreshNotifier: notifierMock.Object);
+
+        var cmd = new LogistikMedisOrderMutasiSubmitBatchCommand(
+            LayananOrderId: "LY01",
+            LayananTujuanId: "GD01",
+            UserId: "USER01",
+            Priority: "Rutin",
+            OrderNote: "Auto approve",
+            ListItem: [new LogistikMedisOrderMutasiSubmitItemRequest("BRG01", 30m, "TAB")],
+            AutoApprove: true);
+
+        var response = await sut.Handle(cmd, CancellationToken.None);
+
+        response.OrderMutasiId.Should().NotBeNullOrWhiteSpace();
+        savedOrder.Should().NotBeNull();
+        savedOrder!.State.Should().Be(OrderMutasiStateEnum.Approved);
+        savedOrder.Approval.UserId.Should().Be("USER01");
+        savedOrder.ListItem.Single().StokCurrent.Should().Be(25m);
+
+        legacyReadPortMock.Verify(x => x.ListLocationStockItems("LY01"), Times.Once);
+        _bffDalMock.Verify(x => x.ListStokBatch(It.IsAny<string>()), Times.Never);
+        notifierMock.Verify(
+            x => x.NotifyRefreshAsync("LY01", "OrderMutasiSubmitBatch", It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task SubmitBatch_WhenRefreshNotifierThrows_DoesNotFailCommand()
+    {
+        SetupBrg("BRG01", "Paracetamol", true, "OBT");
+        _bffDalMock.Setup(x => x.ListStokBatch("LY01")).Returns([]);
+
+        var notifierMock = new Mock<IRequestStokRefreshNotifier>();
+        notifierMock
+            .Setup(x => x.NotifyRefreshAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("SignalR down"));
+
+        var sut = new LogistikMedisOrderMutasiSubmitBatchHandler(
+            _orderMutasiRepoMock.Object,
+            _layananRepoMock.Object,
+            _brgRepoMock.Object,
+            _satuanRepoMock.Object,
+            _bffDalMock.Object,
+            refreshNotifier: notifierMock.Object);
+
+        var cmd = new LogistikMedisOrderMutasiSubmitBatchCommand(
+            "LY01", "GD01", "USER01", "Rutin", "-",
+            [new LogistikMedisOrderMutasiSubmitItemRequest("BRG01", 5m, "TAB")]);
+
+        var response = await sut.Handle(cmd, CancellationToken.None);
+
+        response.OrderMutasiId.Should().NotBeNullOrWhiteSpace();
+        _orderMutasiRepoMock.Verify(x => x.SaveChanges(It.IsAny<OrderMutasiModel>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task DispatchBatch_Success_NotifiesRequestStokRefreshForLayananTujuan()
+    {
+        SetupBrg("BRG01", "Paracetamol", true, "OBT");
+        var orderMutasi = SetupApprovedOrderMutasi(
+            "LY01",
+            "GD01",
+            ("BRG01", "Paracetamol", 5m, "TAB", "Tablet"));
+        var notifierMock = new Mock<IRequestStokRefreshNotifier>();
+
+        var sut = new LogistikMedisMutasiKeluarDispatchBatchHandler(
+            _mutasiBrgRepoMock.Object,
+            _mediatorMock.Object,
+            _layananRepoMock.Object,
+            _brgRepoMock.Object,
+            _satuanRepoMock.Object,
+            _bffDalMock.Object,
+            _orderMutasiRepoMock.Object,
+            refreshNotifier: notifierMock.Object);
+
+        var cmd = new LogistikMedisMutasiKeluarDispatchBatchCommand(
+            "GD01", "LY01", "USER01", "Kirim langsung", orderMutasi.OrderMutasiId,
+            [new LogistikMedisMutasiKeluarDispatchItemRequest("BRG01", "B1", "2026-12-31", 5m, "TAB")]);
+
+        var response = await sut.Handle(cmd, CancellationToken.None);
+
+        response.MutasiBrgId.Should().NotBeNullOrWhiteSpace();
+        notifierMock.Verify(
+            x => x.NotifyRefreshAsync("LY01", "MutasiBrgDispatch", It.IsAny<CancellationToken>()),
+            Times.Once);
     }
 
     #endregion
