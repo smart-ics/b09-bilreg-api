@@ -1183,47 +1183,66 @@ public class WardCockpitDal : IWardCockpitDal
         return string.IsNullOrWhiteSpace(bangsalResult) ? null : bangsalResult.Trim();
     }
 
+    public const string LOOKUP_BABY_QUERY = """
+        ;WITH ActiveWaitingList AS (
+            SELECT RegId, PasienId
+            FROM BILRG_BedWaitingList WITH (NOLOCK)
+            WHERE WaitingListStatus IN (0, 1)
+              AND (@BangsalId IS NULL OR @BangsalId = '' OR BangsalId = @BangsalId)
+        ),
+        CandidateReg AS (
+            SELECT r.fs_kd_reg
+            FROM ActiveWaitingList awl
+            INNER JOIN ta_registrasi r WITH (NOLOCK) ON r.fs_kd_reg = awl.RegId
+            WHERE awl.RegId IS NOT NULL
+              AND awl.RegId <> ''
+              AND r.fs_kd_jenis_inap = '3'
+              AND (r.fd_tgl_keluar = '3000-01-01' OR r.fd_tgl_keluar = '' OR r.fd_tgl_keluar IS NULL)
+              AND (r.fd_tgl_void = '3000-01-01' OR r.fd_tgl_void = '' OR r.fd_tgl_void IS NULL)
+
+            UNION
+
+            SELECT r.fs_kd_reg
+            FROM ActiveWaitingList awl
+            INNER JOIN ta_registrasi r WITH (NOLOCK) ON r.fs_mr = awl.PasienId
+            WHERE awl.PasienId IS NOT NULL
+              AND awl.PasienId <> ''
+              AND r.fs_kd_jenis_inap = '3'
+              AND (r.fd_tgl_keluar = '3000-01-01' OR r.fd_tgl_keluar = '' OR r.fd_tgl_keluar IS NULL)
+              AND (r.fd_tgl_void = '3000-01-01' OR r.fd_tgl_void = '' OR r.fd_tgl_void IS NULL)
+        )
+        SELECT TOP 8
+            r.fs_kd_reg AS RegId,
+            r.fs_mr AS MrNo,
+            ISNULL(p.fs_nm_pasien, '') AS NamaPasien,
+            CASE 
+                WHEN p.fs_jns_kelamin IN ('L', 'MALE', 'LAKI-LAKI') THEN 'Laki-laki'
+                WHEN p.fs_jns_kelamin IN ('P', 'FEMALE', 'PEREMPUAN') THEN 'Perempuan'
+                ELSE ISNULL(p.fs_jns_kelamin, 'Laki-laki')
+            END AS Gender,
+            p.fd_tgl_lahir AS TglLahir
+        FROM CandidateReg c
+        INNER JOIN ta_registrasi r WITH (NOLOCK) ON r.fs_kd_reg = c.fs_kd_reg
+        LEFT JOIN tc_mr p WITH (NOLOCK) ON r.fs_mr = p.fs_mr
+        WHERE (
+            r.fs_kd_reg LIKE '%' + @Keyword + '%'
+            OR r.fs_mr LIKE '%' + @Keyword + '%'
+            OR p.fs_nm_pasien LIKE '%' + @Keyword + '%'
+        )
+        ORDER BY r.fd_tgl_masuk DESC;
+        """;
+
     public async Task<IEnumerable<WardCockpitBabyLookupDto>> LookupBabyAsync(string keyword, string? bangsalId = null, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(keyword) || keyword.Trim().Length < 3)
             return Enumerable.Empty<WardCockpitBabyLookupDto>();
-
-        const string sql = """
-            SELECT TOP 8
-                r.fs_kd_reg AS RegId,
-                r.fs_mr AS MrNo,
-                ISNULL(p.fs_nm_pasien, '') AS NamaPasien,
-                CASE 
-                    WHEN p.fs_jns_kelamin IN ('L', 'MALE', 'LAKI-LAKI') THEN 'Laki-laki'
-                    WHEN p.fs_jns_kelamin IN ('P', 'FEMALE', 'PEREMPUAN') THEN 'Perempuan'
-                    ELSE ISNULL(p.fs_jns_kelamin, 'Laki-laki')
-                END AS Gender,
-                p.fd_tgl_lahir AS TglLahir
-            FROM ta_registrasi r
-            LEFT JOIN tc_mr p ON r.fs_mr = p.fs_mr
-            INNER JOIN BILRG_BedWaitingList wl ON (
-                (ISNULL(wl.RegId, '') <> '' AND wl.RegId = r.fs_kd_reg)
-                OR (ISNULL(wl.PasienId, '') <> '' AND wl.PasienId = r.fs_mr)
-            )
-            WHERE r.fs_kd_jenis_inap = '3'
-              AND wl.WaitingListStatus IN (0, 1)
-              AND (@BangsalId IS NULL OR @BangsalId = '' OR wl.BangsalId = @BangsalId)
-              AND (r.fd_tgl_keluar = '3000-01-01' OR r.fd_tgl_keluar = '' OR r.fd_tgl_keluar IS NULL)
-              AND (r.fd_tgl_void = '3000-01-01' OR r.fd_tgl_void = '' OR r.fd_tgl_void IS NULL)
-              AND (
-                  r.fs_kd_reg LIKE '%' + @Keyword + '%' 
-                  OR r.fs_mr LIKE '%' + @Keyword + '%' 
-                  OR p.fs_nm_pasien LIKE '%' + @Keyword + '%'
-              )
-            ORDER BY r.fd_tgl_masuk DESC;
-            """;
 
         var dp = new DynamicParameters();
         dp.AddParam("@Keyword", keyword.Trim(), SqlDbType.VarChar);
         dp.AddParam("@BangsalId", string.IsNullOrWhiteSpace(bangsalId) ? string.Empty : bangsalId.Trim(), SqlDbType.VarChar);
 
         await using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
-        var command = new CommandDefinition(sql, dp, cancellationToken: cancellationToken);
+        var command = new CommandDefinition(LOOKUP_BABY_QUERY, dp, cancellationToken: cancellationToken);
         return await conn.QueryAsync<WardCockpitBabyLookupDto>(command);
     }
 

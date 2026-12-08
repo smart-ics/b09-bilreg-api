@@ -75,6 +75,18 @@ public class PakaiBedModel : IPakaiBed
         AuditTrail.Modif(userId, keluarDateTime);
     }
 
+    public void RestoreActive(string userId, DateTime restoredDateTime)
+    {
+        Guard.Against.NullOrWhiteSpace(userId, nameof(userId));
+        if (restoredDateTime == default)
+            throw new ArgumentException("Restore time must be valid.", nameof(restoredDateTime));
+
+        Periode = new PeriodePakaiBedType(
+            Periode.Masuk,
+            AuditInfoType.Default);
+        AuditTrail.Modif(userId, restoredDateTime);
+    }
+
     public string PakaiBedId { get; init; }
     public PeriodePakaiBedType Periode { get; private set; }
     public RegReff Reg { get; init; }

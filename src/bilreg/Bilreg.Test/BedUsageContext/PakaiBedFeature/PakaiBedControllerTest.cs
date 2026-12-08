@@ -475,4 +475,95 @@ public class PakaiBedControllerTest
         doc.RootElement.GetProperty("status").GetString().Should().Be("BILLING_LOCKED");
         doc.RootElement.GetProperty("code").GetString().Should().Be("409");
     }
+
+    [Fact]
+    public async Task BatalPreview_GivenPakaiBedId_SendsQueryAndReturnsOk()
+    {
+        // Arrange
+        var expected = new PakaiBedBatalPreviewDto(
+            HasPreviousBed: true,
+            PreviousBed: new PreviousBedPreviewDto(
+                PakaiBedId: "PKB001",
+                BedId: "BED01",
+                BedCode: "Bed 01",
+                BangsalId: "BGS01",
+                BangsalName: "Melati",
+                Status: "Available"),
+            CanCancel: true,
+            BlockReason: null);
+
+        _mediatorMock
+            .Setup(x => x.Send(It.Is<PakaiBedBatalPreviewQuery>(q => q.PakaiBedId == "PKB002"), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(expected);
+
+        // Act
+        var actionResult = await _sut.BatalPreview("PKB002");
+
+        // Assert
+        var okResult = actionResult.Should().BeOfType<OkObjectResult>().Subject;
+        var jsend = okResult.Value.Should().BeOfType<JSendOk>().Subject;
+        jsend.data.Should().Be(expected);
+    }
+
+    [Fact]
+    public async Task Batal_GivenReturnToPreviousBedTrue_ForwardsFlagToCommand()
+    {
+        // Arrange
+        var req = new PakaiBedController.PakaiBedVoidRequest(
+            PakaiBedId: "PKB002",
+            UserId: "nurse_1",
+            VoidReason: "Kembali ke bed lama",
+            ReturnToPreviousBed: true);
+
+        _mediatorMock
+            .Setup(x => x.Send(It.Is<PakaiBedVoidCommand>(c =>
+                c.PakaiBedId == "PKB002" &&
+                c.ReturnToPreviousBed), It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
+
+        _sut.ControllerContext = new ControllerContext
+        {
+            HttpContext = new DefaultHttpContext()
+        };
+
+        // Act
+        var result = await _sut.Batal(req);
+
+        // Assert
+        result.Should().BeOfType<OkObjectResult>();
+        _mediatorMock.Verify(x => x.Send(It.Is<PakaiBedVoidCommand>(c =>
+            c.PakaiBedId == "PKB002" &&
+            c.ReturnToPreviousBed), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task Batal_WhenPreviousBedUnavailableExceptionThrown_Returns409Conflict()
+    {
+        // Arrange
+        var req = new PakaiBedController.PakaiBedVoidRequest(
+            PakaiBedId: "PKB002",
+            UserId: "nurse_1",
+            VoidReason: "Kembali ke bed lama",
+            ReturnToPreviousBed: true);
+
+        _mediatorMock
+            .Setup(x => x.Send(It.IsAny<PakaiBedVoidCommand>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new PreviousBedUnavailableException(
+                "PREVIOUS_BED_OCCUPIED",
+                "BED01",
+                "Occupied",
+                "Bed 01 sedang terisi oleh pasien lain."));
+
+        _sut.ControllerContext = new ControllerContext
+        {
+            HttpContext = new DefaultHttpContext()
+        };
+
+        // Act
+        var result = await _sut.Batal(req);
+
+        // Assert
+        var conflictResult = result.Should().BeOfType<ConflictObjectResult>().Subject;
+        conflictResult.StatusCode.Should().Be((int)HttpStatusCode.Conflict);
+    }
 }
