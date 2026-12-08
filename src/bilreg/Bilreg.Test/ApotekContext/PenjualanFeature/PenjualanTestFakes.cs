@@ -242,6 +242,8 @@ public class InMemoryPakaiBrgRepo : Bilreg.Application.InventoryContext.PakaiBrg
 
     public void SaveChanges(Bilreg.Domain.InventoryContext.PakaiBrgFeature.PakaiBrgModel model) { }
 
+    public void SaveChanges(Bilreg.Domain.InventoryContext.PakaiBrgFeature.PakaiBrgModel model, string regId) { }
+
     public MayBe<Bilreg.Domain.InventoryContext.PakaiBrgFeature.PakaiBrgModel> LoadEntity(Bilreg.Domain.InventoryContext.PakaiBrgFeature.IPakaiBrgKey key)
         => MayBe<Bilreg.Domain.InventoryContext.PakaiBrgFeature.PakaiBrgModel>.None;
 

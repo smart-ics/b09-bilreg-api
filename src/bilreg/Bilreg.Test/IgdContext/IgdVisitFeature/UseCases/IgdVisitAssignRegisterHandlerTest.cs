@@ -61,6 +61,10 @@ public class IgdVisitAssignRegisterHandlerTest
         _billingOrchestrator
             .Setup(o => o.SyncAllPendingForVisitAsync(It.IsAny<IgdVisitModel>(), It.IsAny<RegModel>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(true);
+
+        _visitRepo
+            .Setup(r => r.GetByRegId(It.IsAny<string>()))
+            .Returns(MayBe<IgdVisitView>.None);
     }
 
     private IgdVisitAssignRegisterHandler CreateSut(IgdVisitOptions? options = null)
@@ -446,5 +450,98 @@ public class IgdVisitAssignRegisterHandlerTest
         visit.HasPendingBilling.Should().BeTrue();
         visit.Reg.RegId.Should().Be(RegId);
         _visitRepo.Verify(r => r.SaveChanges(It.Is<IgdVisitModel>(v => v.HasPendingBilling)), Times.Exactly(2));
+    }
+
+    [Fact]
+    public async Task Handle_WhenRegNotDarurat_ThrowsInvalidOperationException()
+    {
+        // Arrange
+        var visit = CreateTestVisit();
+        var nonDaruratReg = CreateTestReg(jenisReg: JenisRegEnum.RegJalan);
+        var cmd = new IgdVisitAssignRegisterCmd(IgdVisitId, RegId, UserId);
+
+        _visitRepo
+            .Setup(r => r.LoadEntity(It.Is<IIgdVisitKey>(k => k.IgdVisitId == IgdVisitId)))
+            .Returns(MayBe.From(visit));
+
+        _regRepo
+            .Setup(r => r.LoadEntity(It.Is<IRegKey>(k => k.RegId == RegId)))
+            .Returns(MayBe.From(nonDaruratReg));
+
+        var sut = CreateSut();
+
+        // Act & Assert
+        var act = async () => await sut.Handle(cmd, CancellationToken.None);
+        await act.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage($"*Register {RegId} bukan Register IGD*");
+        _visitRepo.Verify(r => r.SaveChanges(It.IsAny<IgdVisitModel>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Handle_WhenRegAlreadyLinkedToAnotherVisit_ThrowsInvalidOperationException()
+    {
+        // Arrange
+        var visit = CreateTestVisit();
+        var reg = CreateTestReg();
+        var cmd = new IgdVisitAssignRegisterCmd(IgdVisitId, RegId, UserId);
+
+        _visitRepo
+            .Setup(r => r.LoadEntity(It.Is<IIgdVisitKey>(k => k.IgdVisitId == IgdVisitId)))
+            .Returns(MayBe.From(visit));
+
+        _regRepo
+            .Setup(r => r.LoadEntity(It.Is<IRegKey>(k => k.RegId == RegId)))
+            .Returns(MayBe.From(reg));
+
+        var otherVisitView = new IgdVisitView(
+            "IGV-OTHER", DateTime.Now, "Other", "L", "D1", "Dokter", false,
+            "-", "-", DateTime.MinValue, DateTime.MinValue, "REGISTERED", RegId, "-", "-");
+
+        _visitRepo
+            .Setup(r => r.GetByRegId(RegId))
+            .Returns(MayBe.From(otherVisitView));
+
+        var sut = CreateSut();
+
+        // Act & Assert
+        var act = async () => await sut.Handle(cmd, CancellationToken.None);
+        await act.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage($"*Register {RegId} sudah di link-kan dengan IgdVisit IGV-OTHER*");
+        _visitRepo.Verify(r => r.SaveChanges(It.IsAny<IgdVisitModel>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Handle_WhenGetByRegIdReturnsSameVisit_DoesNotThrowDuplicateLinkError()
+    {
+        // Arrange
+        var visit = CreateTestVisit();
+        var reg = CreateTestReg();
+        var cmd = new IgdVisitAssignRegisterCmd(IgdVisitId, RegId, UserId);
+
+        _visitRepo
+            .Setup(r => r.LoadEntity(It.Is<IIgdVisitKey>(k => k.IgdVisitId == IgdVisitId)))
+            .Returns(MayBe.From(visit));
+
+        _regRepo
+            .Setup(r => r.LoadEntity(It.Is<IRegKey>(k => k.RegId == RegId)))
+            .Returns(MayBe.From(reg));
+
+        var sameVisitView = new IgdVisitView(
+            IgdVisitId, DateTime.Now, "Pasien Tes", "L", "D1", "Dokter", false,
+            "-", "-", DateTime.MinValue, DateTime.MinValue, "DAFTAR", RegId, "-", "-");
+
+        _visitRepo
+            .Setup(r => r.GetByRegId(RegId))
+            .Returns(MayBe.From(sameVisitView));
+
+        var sut = CreateSut();
+
+        // Act
+        await sut.Handle(cmd, CancellationToken.None);
+
+        // Assert
+        visit.AdministrativeState.Should().Be(AdministrativeStateEnum.Registered);
+        visit.Reg.RegId.Should().Be(RegId);
+        _visitRepo.Verify(r => r.SaveChanges(It.IsAny<IgdVisitModel>()), Times.Exactly(2));
     }
 }

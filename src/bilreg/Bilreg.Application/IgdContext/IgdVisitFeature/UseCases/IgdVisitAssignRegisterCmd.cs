@@ -68,6 +68,13 @@ public class IgdVisitAssignRegisterHandler : IRequestHandler<IgdVisitAssignRegis
         var visit = _igdVisitRepo.LoadEntity(request).GetValueOrThrow($"IgdVisit '{request.IgdVisitId}' not found");
         var reg = _regRepo.LoadEntity(request).GetValueOrThrow($"Reg '{request.RegId}' not found");
 
+        if (reg.JenisReg != JenisRegEnum.Darurat)
+            throw new InvalidOperationException($"Register {request.RegId} bukan Register IGD");
+
+        var existingVisit = _igdVisitRepo.GetByRegId(request.RegId);
+        if (existingVisit is { HasValue: true } && existingVisit.Value.IgdVisitId != visit.IgdVisitId)
+            throw new InvalidOperationException($"Register {request.RegId} sudah di link-kan dengan IgdVisit {existingVisit.Value.IgdVisitId}");
+
         var audit = new AuditInfoType(request.UserId, _tglJamProvider.Now);
         visit.AssignRegister(reg, audit);
 
