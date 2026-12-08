@@ -32,10 +32,10 @@ public class RedirectRajalDal : IRedirectRajalDal
         const string sql = """
             INSERT INTO BILRG_RedirectRajal (
                 RedirectRajalId, IgdVisitId, VisitorName,
-                RedirectDateTime, Reason, RedirectUserId)
+                RedirectDateTime, Reason, RedirectUserId, BookingId)
             VALUES (
                 @RedirectRajalId, @IgdVisitId, @VisitorName,
-                @RedirectDateTime, @Reason, @RedirectUserId)
+                @RedirectDateTime, @Reason, @RedirectUserId, @BookingId)
             """;
         var dp = BuildParams(dto);
         using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
@@ -50,7 +50,8 @@ public class RedirectRajalDal : IRedirectRajalDal
                 VisitorName = @VisitorName,
                 RedirectDateTime = @RedirectDateTime,
                 Reason = @Reason,
-                RedirectUserId = @RedirectUserId
+                RedirectUserId = @RedirectUserId,
+                BookingId = @BookingId
             WHERE RedirectRajalId = @RedirectRajalId
             """;
         var dp = BuildParams(dto);
@@ -71,7 +72,7 @@ public class RedirectRajalDal : IRedirectRajalDal
     {
         const string sql = """
             SELECT RedirectRajalId, IgdVisitId, VisitorName,
-                RedirectDateTime, Reason, RedirectUserId
+                RedirectDateTime, Reason, RedirectUserId, BookingId
             FROM BILRG_RedirectRajal
             WHERE RedirectRajalId = @RedirectRajalId
             """;
@@ -85,7 +86,7 @@ public class RedirectRajalDal : IRedirectRajalDal
     {
         const string sql = """
             SELECT RedirectRajalId, IgdVisitId, VisitorName,
-                RedirectDateTime, Reason, RedirectUserId
+                RedirectDateTime, Reason, RedirectUserId, BookingId
             FROM BILRG_RedirectRajal
             WHERE IgdVisitId = @IgdVisitId
             ORDER BY RedirectDateTime
@@ -105,6 +106,7 @@ public class RedirectRajalDal : IRedirectRajalDal
         dp.AddParam("@RedirectDateTime", dto.RedirectDateTime, SqlDbType.DateTime);
         dp.AddParam("@Reason", dto.Reason, SqlDbType.VarChar);
         dp.AddParam("@RedirectUserId", dto.RedirectUserId, SqlDbType.VarChar);
+        dp.AddParam("@BookingId", dto.BookingId, SqlDbType.VarChar);
         return dp;
     }
 }
