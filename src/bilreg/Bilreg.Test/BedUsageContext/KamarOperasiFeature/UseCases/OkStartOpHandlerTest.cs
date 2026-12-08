@@ -38,7 +38,9 @@ public class OkStartOpHandlerTest
             _tglJamProviderMock.Object);
     }
 
-    private static OrderOpModel CreateSampleOrderOp(string orderOpId = "ORD-001")
+    private static OrderOpModel CreateSampleOrderOp(
+        string orderOpId = "ORD-001",
+        UrgencyLevelEnum urgencyLevel = UrgencyLevelEnum.Elective)
     {
         return new OrderOpModel(
             orderOpId,
@@ -49,7 +51,7 @@ public class OkStartOpHandlerTest
             new Icd10Type("K40", "Hernia"),
             new JenisOperasiType("JOP-1", "Bedah Umum"),
             "Herniotomi",
-            UrgencyLevelEnum.Elective,
+            urgencyLevel,
             TarifReff.Default,
             new PpaReff("DOC-01", "dr. Bedah"),
             60,
@@ -68,15 +70,17 @@ public class OkStartOpHandlerTest
     private static ScheduleOpModel CreateSampleScheduleOp(
         string scheduleOpId = "SCH-001",
         string orderOpId = "ORD-001",
-        bool isDraft = false)
+        bool isDraft = false,
+        UrgencyLevelEnum urgencyLevel = UrgencyLevelEnum.Elective,
+        AuditTrailType? auditTrail = null)
     {
         return new ScheduleOpModel(
             scheduleOpId,
             new DateTime(2026, 10, 20),
-            AuditTrailType.Create("u1", new DateTime(2026, 10, 20)),
+            auditTrail ?? AuditTrailType.Create("u1", new DateTime(2026, 10, 20)),
             new OrderOpReff(orderOpId, new DateTime(2026, 10, 20), "Herniotomi"),
             new PasienReff("PAS-001", "Pasien Test", new DateOnly(1990, 1, 1), "L"),
-            UrgencyLevelEnum.Elective,
+            urgencyLevel,
             60,
             new DateTime(2026, 10, 20),
             new KamarReff("KAMAR-1", "OK 1"),
@@ -373,6 +377,109 @@ public class OkStartOpHandlerTest
             x => x.SaveChanges(It.Is<StartOpModel>(s =>
                 s.ClearanceId == "CLR-002" &&
                 s.KamarOp.KamarId == KamarType.Default.KamarId)),
+            Times.Once);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Handle_WhenScheduleIsVoided_ThrowsInvalidOperationExceptionBeforeDraftAndNotKeyNotFound(
+        bool useBatal)
+    {
+        // ARRANGE
+        var orderOp = CreateSampleOrderOp();
+        AuditTrailType auditTrail;
+        if (useBatal)
+        {
+            auditTrail = AuditTrailType.Create("u1", new DateTime(2026, 10, 20));
+            auditTrail.Batal("u-void", new DateTime(2026, 10, 20, 7, 50, 0));
+        }
+        else
+        {
+            // Hydrated SQL edge case: Voided.UserId terisi (!Voided.IsEmpty) meski Timestamp == DateTime.MinValue
+            auditTrail = new AuditTrailType(
+                new AuditInfoType("u1", new DateTime(2026, 10, 20)),
+                AuditInfoType.Default,
+                new AuditInfoType("u-void", DateTime.MinValue));
+        }
+
+        var voidedSchedule = CreateSampleScheduleOp(isDraft: true, auditTrail: auditTrail);
+        var opCase = OpCaseModel.Create(orderOp);
+        opCase.Schedule(voidedSchedule, new DateTime(2026, 10, 20, 7, 0, 0));
+        opCase.PreOpClear("u1", new DateTime(2026, 10, 20, 7, 30, 0));
+
+        SetupBaseMocks(orderOp, opCase, voidedSchedule);
+        // Simulasikan ListData memfilter jadwal void sehingga kosong; resolusi prioritas via opCase.ScheduleOp.ScheduleOpId harus tetap menangkapnya
+        _scheduleOpRepoMock.Setup(x => x.ListData(It.Is<IPasienKey>(k => k.PasienId == orderOp.Pasien.PasienId)))
+            .Returns(new List<ScheduleOpView>());
+
+        var cmd = new OkStartOpCommand("ORD-001", "08:15", "user-01");
+        var sut = CreateSut();
+
+        // ACT
+        var act = async () => await sut.Handle(cmd, CancellationToken.None);
+
+        // ASSERT
+        await act.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("*dibatalkan*");
+        _scheduleOpRepoMock.Verify(x => x.ListData(It.IsAny<IPasienKey>()), Times.Never);
+        _opCaseRepoMock.Verify(x => x.SaveChanges(It.IsAny<OpCaseModel>()), Times.Never);
+        _startOpRepoMock.Verify(x => x.SaveChanges(It.IsAny<StartOpModel>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Handle_WhenCitoEmergencyOverriddenWithPendingEmrSignOff_StartsOperationAndLinksClearanceId()
+    {
+        // ARRANGE (TD-11, GAP-KMO-OPR-15: PendingEmrSignOff bersifat non-blocking terhadap StartOp)
+        var orderOp = CreateSampleOrderOp(urgencyLevel: UrgencyLevelEnum.Cito);
+        var schedule = CreateSampleScheduleOp(isDraft: false, urgencyLevel: UrgencyLevelEnum.Cito);
+        var opCase = OpCaseModel.Create(orderOp);
+        opCase.Schedule(schedule, new DateTime(2026, 10, 20, 7, 0, 0));
+        opCase.PreOpClear("u1", new DateTime(2026, 10, 20, 7, 30, 0));
+
+        var activeClearance = new PreOpClearanceModel(
+            "CLR-CITO-01",
+            "SCH-001",
+            "ORD-001",
+            "REG-001",
+            1,
+            PreOpClearanceStatusEnum.EmergencyOverridden,
+            [new PreOpChecklistItemType(PreOpChecklistItemType.PatientIdentity, ChecklistItemStatusEnum.Verified, "OK")],
+            "PPA-01",
+            "DOC-01",
+            new DateTime(2026, 10, 20, 7, 45, 0),
+            "DOC-01",
+            "perawat-ok",
+            "Instruksi lisan DPJP: perdarahan aktif Cito",
+            PreOpOverrideEmrSignOffStatusEnum.PendingEmrSignOff,
+            "",
+            new DateTime(3000, 1, 1),
+            "",
+            AuditTrailType.Create("perawat-ok", new DateTime(2026, 10, 20, 7, 30, 0)));
+
+        SetupBaseMocks(orderOp, opCase, schedule);
+        _preOpClearanceRepoMock.Setup(x => x.GetLatestByScheduleOpId("SCH-001"))
+            .Returns(MayBe.From(activeClearance));
+
+        var cmd = new OkStartOpCommand("ORD-001", "08:15", "user-01");
+        var sut = CreateSut();
+
+        // ACT
+        var result = await sut.Handle(cmd, CancellationToken.None);
+
+        // ASSERT
+        result.Should().NotBeNull();
+        result.OrderOpId.Should().Be("ORD-001");
+        result.ScheduleOpId.Should().Be("SCH-001");
+        opCase.OrderOpState.Should().Be(OpCaseStateEnum.OpStarted);
+        _opCaseRepoMock.Verify(
+            x => x.SaveChanges(It.Is<OpCaseModel>(m => m.OrderOpState == OpCaseStateEnum.OpStarted)),
+            Times.Once);
+        _startOpRepoMock.Verify(
+            x => x.SaveChanges(It.Is<StartOpModel>(s =>
+                s.ClearanceId == "CLR-CITO-01" &&
+                s.ScheduleOp.ScheduleOpId == "SCH-001" &&
+                s.OrderOp.OrderOpId == "ORD-001")),
             Times.Once);
     }
 }

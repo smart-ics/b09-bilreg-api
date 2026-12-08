@@ -21,7 +21,11 @@ public record OkPreOpClearanceGetResponse(
     string DokterOverrideId,
     string AlasanOverride,
     string AlasanNotCleared,
-    IEnumerable<PreOpChecklistItemDto> ChecklistItems);
+    IEnumerable<PreOpChecklistItemDto> ChecklistItems,
+    string OverrideRecordedByUserId = "",
+    string StatusSignOffOverrideEmr = "NOT_APPLICABLE",
+    string EmrClinicalReason = "",
+    DateTime EmrSignOffAt = default);
 
 public class OkPreOpClearanceGetHandler
     : IRequestHandler<OkPreOpClearanceGetQuery, OkPreOpClearanceGetResponse>
@@ -50,18 +54,40 @@ public class OkPreOpClearanceGetHandler
             throw new ArgumentException("OrderOpId atau ScheduleOpId wajib diisi.");
         }
 
-        var scheduleOpId = ResolveScheduleOpId(request);
+        PreOpClearanceModel clearance;
+        if (!string.IsNullOrWhiteSpace(request.ScheduleOpId))
+        {
+            var scheduleOpId = request.ScheduleOpId.Trim();
+            clearance = _preOpClearanceRepo.GetLatestByScheduleOpId(scheduleOpId)
+                .GetValueOrThrow($"Catatan Pre-Operative Clearance untuk ScheduleOp ID {scheduleOpId} tidak ditemukan.");
+        }
+        else
+        {
+            var orderOpId = request.OrderOpId!.Trim();
+            var directClearance = _preOpClearanceRepo.GetLatestByOrderOpId(orderOpId);
+            if (directClearance.HasValue)
+            {
+                clearance = directClearance.Value;
+            }
+            else
+            {
+                var scheduleOpId = ResolveScheduleOpIdFromOrderOp(orderOpId);
+                clearance = _preOpClearanceRepo.GetLatestByScheduleOpId(scheduleOpId)
+                    .GetValueOrThrow($"Catatan Pre-Operative Clearance untuk ScheduleOp ID {scheduleOpId} tidak ditemukan.");
+            }
+        }
 
-        var clearance = _preOpClearanceRepo.GetLatestByScheduleOpId(scheduleOpId)
-            .GetValueOrThrow($"Catatan Pre-Operative Clearance untuk ScheduleOp ID {scheduleOpId} tidak ditemukan.");
+        return Task.FromResult(MapToResponse(clearance));
+    }
 
-        var response = new OkPreOpClearanceGetResponse(
+    internal static OkPreOpClearanceGetResponse MapToResponse(PreOpClearanceModel clearance) =>
+        new(
             ClearanceId: clearance.ClearanceId,
             ScheduleOpId: clearance.ScheduleOpId,
             OrderOpId: clearance.OrderOpId,
             RegId: clearance.RegId,
             NoUrut: clearance.NoUrut,
-            ClearanceStatus: OkPreOpClearanceSaveHandler.FormatClearanceStatus(clearance.ClearanceStatus),
+            ClearanceStatus: clearance.ClearanceStatus.ToStatusCode(),
             VerifikatorPpaId: clearance.VerifikatorPpaId,
             DokterPjId: clearance.DokterPjId,
             CompletedAt: clearance.CompletedAt,
@@ -70,17 +96,14 @@ public class OkPreOpClearanceGetHandler
             AlasanNotCleared: clearance.AlasanNotCleared,
             ChecklistItems: clearance.ChecklistItems
                 .Select(x => new PreOpChecklistItemDto(x.ChecklistKey, x.Status, x.Notes))
-                .ToList());
+                .ToList(),
+            OverrideRecordedByUserId: clearance.OverrideRecordedByUserId,
+            StatusSignOffOverrideEmr: clearance.StatusSignOffOverrideEmr.ToStatusCode(),
+            EmrClinicalReason: clearance.EmrClinicalReason,
+            EmrSignOffAt: clearance.EmrSignOffAt);
 
-        return Task.FromResult(response);
-    }
-
-    private string ResolveScheduleOpId(OkPreOpClearanceGetQuery request)
+    private string ResolveScheduleOpIdFromOrderOp(string orderOpId)
     {
-        if (!string.IsNullOrWhiteSpace(request.ScheduleOpId))
-            return request.ScheduleOpId.Trim();
-
-        var orderOpId = request.OrderOpId!.Trim();
         var opCase = _opCaseRepo.LoadEntity(OrderOpModel.Key(orderOpId)).GetValueOrDefault();
 
         if (opCase?.ScheduleOp is not null &&

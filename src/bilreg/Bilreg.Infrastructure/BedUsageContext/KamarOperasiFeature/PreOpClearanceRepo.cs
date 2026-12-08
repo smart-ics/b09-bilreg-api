@@ -7,6 +7,8 @@ namespace Bilreg.Infrastructure.BedUsageContext.KamarOperasiFeature;
 
 public class PreOpClearanceRepo : IPreOpClearanceRepo
 {
+    private static readonly DateTime SentinelDate = new(3000, 1, 1);
+
     private readonly IPreOpClearanceDal _clearanceDal;
     private readonly IPreOpClearanceChecklistDal _checklistDal;
 
@@ -18,16 +20,51 @@ public class PreOpClearanceRepo : IPreOpClearanceRepo
         _checklistDal = checklistDal;
     }
 
+    public MayBe<PreOpClearanceModel> LoadEntity(string clearanceId)
+    {
+        var dto = _clearanceDal.GetData(clearanceId);
+        if (dto is null || dto.VodDate != SentinelDate)
+            return MayBe<PreOpClearanceModel>.None;
+
+        return MayBe.From(HydrateModel(dto));
+    }
+
     public MayBe<PreOpClearanceModel> GetLatestByScheduleOpId(string scheduleOpId)
     {
         var dto = _clearanceDal.GetLatestByScheduleOpId(scheduleOpId);
         if (dto is null)
             return MayBe<PreOpClearanceModel>.None;
 
+        return MayBe.From(HydrateModel(dto));
+    }
+
+    public MayBe<PreOpClearanceModel> GetLatestByOrderOpId(string orderOpId)
+    {
+        var dto = _clearanceDal.GetLatestByOrderOpId(orderOpId);
+        if (dto is null)
+            return MayBe<PreOpClearanceModel>.None;
+
+        return MayBe.From(HydrateModel(dto));
+    }
+
+    public IEnumerable<PreOpClearanceModel> ListByScheduleOpId(string scheduleOpId)
+    {
+        var dtos = _clearanceDal.ListByScheduleOpId(scheduleOpId);
+        return dtos.Select(HydrateModel).ToList();
+    }
+
+    public IEnumerable<PreOpClearanceModel> ListPendingEmrSignOff(string? dokterOverrideId = null)
+    {
+        var dtos = _clearanceDal.ListPendingEmrSignOff(dokterOverrideId);
+        return dtos.Select(HydrateModel).ToList();
+    }
+
+    private PreOpClearanceModel HydrateModel(PreOpClearanceDto dto)
+    {
         var listItemDto = _checklistDal.ListData(dto.ClearanceId)?.ToList() ?? [];
         var items = listItemDto.Select(x => x.ToModel()).ToList();
 
-        return MayBe.From(dto.ToModel(items));
+        return dto.ToModel(items);
     }
 
     public int CountByScheduleOpId(string scheduleOpId)

@@ -375,4 +375,96 @@ public class OpCaseModelTest
         // Assert
         sut.OrderOpState.Should().Be(OpCaseStateEnum.PreOpCleared);
     }
+
+    [Fact]
+    public void CancelSchedule_FromScheduled_ShouldRevertToRequestedAndResetSchedule()
+    {
+        // Arrange
+        var orderOp = CreateSampleOrderOp();
+        var sut = OpCaseModel.Create(orderOp);
+        var schedule = CreateSampleSchedule(orderOp);
+        sut.Schedule(schedule, new DateTime(2026, 10, 16, 9, 0, 0));
+
+        // Act
+        sut.CancelSchedule();
+
+        // Assert
+        sut.OrderOpState.Should().Be(OpCaseStateEnum.Requested);
+        sut.ScheduleOp.Should().Be(ScheduleOpReff.Default);
+        sut.DuranteOp.Should().Be(DuranteOpReff.Default);
+    }
+
+    [Fact]
+    public void CancelSchedule_FromPreOpCleared_ShouldRevertToRequestedAndResetSchedule()
+    {
+        // Arrange
+        var orderOp = CreateSampleOrderOp();
+        var sut = OpCaseModel.Create(orderOp);
+        var schedule = CreateSampleSchedule(orderOp);
+        sut.Schedule(schedule, new DateTime(2026, 10, 16, 9, 0, 0));
+        sut.PreOpClear("user-clearance", new DateTime(2026, 10, 16, 9, 30, 0));
+
+        // Act
+        sut.CancelSchedule();
+
+        // Assert
+        sut.OrderOpState.Should().Be(OpCaseStateEnum.Requested);
+        sut.ScheduleOp.Should().Be(ScheduleOpReff.Default);
+        sut.DuranteOp.Should().Be(DuranteOpReff.Default);
+    }
+
+    [Fact]
+    public void CancelSchedule_WhenOpStarted_ShouldThrowInvalidOperationException()
+    {
+        // Arrange
+        var orderOp = CreateSampleOrderOp();
+        var sut = OpCaseModel.Create(orderOp);
+        var schedule = CreateSampleSchedule(orderOp);
+        sut.Schedule(schedule, new DateTime(2026, 10, 16, 9, 0, 0));
+        sut.Start(new DateTime(2026, 10, 16, 10, 0, 0));
+
+        // Act & Assert
+        FluentActions.Invoking(() => sut.CancelSchedule())
+            .Should().Throw<InvalidOperationException>();
+    }
+
+    [Fact]
+    public void CancelSchedule_WhenRecoveryStarted_ShouldThrowInvalidOperationException()
+    {
+        // Arrange
+        var orderOp = CreateSampleOrderOp();
+        var sut = OpCaseModel.Create(orderOp);
+        var schedule = CreateSampleSchedule(orderOp);
+        sut.Schedule(schedule, new DateTime(2026, 10, 16, 9, 0, 0));
+        sut.Start(new DateTime(2026, 10, 16, 10, 0, 0));
+        sut.Finish(new DateTime(2026, 10, 16, 11, 0, 0));
+
+        // Act & Assert
+        FluentActions.Invoking(() => sut.CancelSchedule())
+            .Should().Throw<InvalidOperationException>();
+    }
+
+    [Fact]
+    public void CancelSchedule_WhenDischarged_ShouldThrowInvalidOperationException()
+    {
+        // Arrange
+        var orderOp = CreateSampleOrderOp();
+        var sut = OpCaseModel.Create(orderOp);
+        var schedule = CreateSampleSchedule(orderOp);
+        sut.Schedule(schedule, new DateTime(2026, 10, 16, 9, 0, 0));
+        sut.Start(new DateTime(2026, 10, 16, 10, 0, 0));
+        sut.Finish(new DateTime(2026, 10, 16, 11, 0, 0));
+        var discharge = DischargeOpModel.Create(
+            orderOp,
+            new DateTime(2026, 10, 16, 12, 0, 0),
+            KamarType.Default,
+            PatientConditionEnum.Stable,
+            "Kondisi baik, pindah bangsal",
+            "user-doc");
+        sut.Discharge(discharge, new DateTime(2026, 10, 16, 12, 0, 0));
+
+        // Act & Assert
+        FluentActions.Invoking(() => sut.CancelSchedule())
+            .Should().Throw<InvalidOperationException>();
+    }
 }

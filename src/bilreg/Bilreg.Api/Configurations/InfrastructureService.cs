@@ -361,6 +361,7 @@ public static class InfrastructureService
         services.AddScoped<IPreOpClearanceDal, PreOpClearanceDal>();
         services.AddScoped<IPreOpClearanceChecklistDal, PreOpClearanceChecklistDal>();
         services.AddScoped<Bilreg.Application.BedUsageContext.KamarOperasiFeature.IPreOpClearanceRepo, PreOpClearanceRepo>();
+        services.AddScoped<Bilreg.Application.BedUsageContext.KamarOperasiFeature.IEmrPreOpSignOffTaskService, EmrPreOpSignOffTaskService>();
         services.AddScoped<ILabExternalDal, LabExternalDal>();
         services.AddScoped<ILabExternalRepo, LabExternalRepo>();
         services.AddScoped<ILabDisciplineDal, LabDisciplineDal>();

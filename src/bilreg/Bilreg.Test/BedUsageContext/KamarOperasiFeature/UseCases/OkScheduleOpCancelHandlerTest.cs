@@ -211,4 +211,84 @@ public class OkScheduleOpCancelHandlerTest
         // OrderOp should not be re-saved or reverted upon cancel
         _orderOpRepoMock.Verify(x => x.SaveChanges(It.IsAny<OrderOpModel>()), Times.Never);
     }
+
+    [Fact]
+    public async Task Handle_CancelSchedule_WhenOpStarted_ThrowsInvalidOperationException()
+    {
+        // Arrange
+        _tglJamProviderMock.Setup(x => x.Now).Returns(new DateTime(2026, 10, 20, 9, 0, 0));
+        var orderOp = CreateSampleOrderOp("ORD-001");
+        var opCase = OpCaseModel.Create(orderOp, new DateTime(2026, 10, 20));
+        var scheduleOp = CreateSampleScheduleOp("SCH-001", "ORD-001");
+        opCase.Schedule(scheduleOp, new DateTime(2026, 10, 20, 7, 0, 0));
+        opCase.Start(new DateTime(2026, 10, 20, 8, 30, 0));
+
+        _orderOpRepoMock.Setup(x => x.LoadEntity(It.Is<IOrderOpKey>(k => k.OrderOpId == "ORD-001")))
+            .Returns(MayBe.From(orderOp));
+        _opCaseRepoMock.Setup(x => x.LoadEntity(It.IsAny<IOrderOpKey>()))
+            .Returns(MayBe.From(opCase));
+        _scheduleOpRepoMock.Setup(x => x.LoadEntity(It.Is<IScheduleOpKey>(k => k.ScheduleOpId == "SCH-001")))
+            .Returns(MayBe.From(scheduleOp));
+
+        var cmd = new OkScheduleOpCancelCommand("ORD-001", "user1", "Alasan pembatalan valid");
+        var sut = CreateSut();
+
+        // Act
+        var act = async () => await sut.Handle(cmd, CancellationToken.None);
+
+        // Assert
+        await act.Should().ThrowAsync<InvalidOperationException>();
+        _scheduleOpRepoMock.Verify(x => x.SaveChanges(It.IsAny<ScheduleOpModel>()), Times.Never);
+        _opCaseRepoMock.Verify(x => x.SaveChanges(It.IsAny<OpCaseModel>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Handle_CancelSchedule_WhenScheduleVoidedViaSqlHydration_ThrowsKeyNotFoundException()
+    {
+        // Arrange
+        var orderOp = CreateSampleOrderOp("ORD-001");
+        var opCase = OpCaseModel.Create(orderOp, new DateTime(2026, 10, 20));
+        var opTime = new DateTime(2026, 10, 20, 8, 0, 0);
+        var voidedAudit = new AuditTrailType(
+            new AuditInfoType("u1", new DateTime(2026, 10, 20)),
+            AuditInfoType.Default,
+            new AuditInfoType("u2", new DateTime(2026, 10, 20, 8, 30, 0)));
+        var voidedScheduleOp = new ScheduleOpModel(
+            "SCH-001",
+            new DateTime(2026, 10, 20),
+            voidedAudit,
+            new OrderOpReff("ORD-001", new DateTime(2026, 10, 20), "Herniotomi"),
+            new PasienReff("PAS-001", "Pasien A", new DateOnly(1990, 1, 1), "L"),
+            UrgencyLevelEnum.Elective,
+            60,
+            opTime,
+            new KamarReff("KAMAR-1", "OK 1"),
+            new RegReff("REG-001", "PAS-001", "Pasien A"),
+            new PpaReff("DOC-01", "dr. Bedah Sp.B"),
+            opTime,
+            opTime.AddMinutes(60),
+            OpCaseStateEnum.Scheduled,
+            [new ScheduleOpPpaType(1, new PpaReff("DOC-01", "dr. Bedah Sp.B"), ProfesiType.Dokter, GroupSpesialisType.Default)],
+            "Dibatalkan sebelumnya",
+            30,
+            []);
+        opCase.Schedule(voidedScheduleOp, new DateTime(2026, 10, 20, 7, 0, 0));
+
+        _orderOpRepoMock.Setup(x => x.LoadEntity(It.Is<IOrderOpKey>(k => k.OrderOpId == "ORD-001")))
+            .Returns(MayBe.From(orderOp));
+        _opCaseRepoMock.Setup(x => x.LoadEntity(It.IsAny<IOrderOpKey>()))
+            .Returns(MayBe.From(opCase));
+        _scheduleOpRepoMock.Setup(x => x.LoadEntity(It.Is<IScheduleOpKey>(k => k.ScheduleOpId == "SCH-001")))
+            .Returns(MayBe.From(voidedScheduleOp));
+
+        var cmd = new OkScheduleOpCancelCommand("ORD-001", "user1", "Alasan pembatalan valid");
+        var sut = CreateSut();
+
+        // Act
+        var act = async () => await sut.Handle(cmd, CancellationToken.None);
+
+        // Assert
+        await act.Should().ThrowAsync<KeyNotFoundException>()
+            .WithMessage("Schedule Operasi tidak ditemukan.");
+    }
 }

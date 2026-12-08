@@ -11,6 +11,15 @@ public record PreOpChecklistItemType(
     public const string PhysicalPrep = "PHYSICAL_PREP";
     public const string BloodLogistics = "BLOOD_LOGISTICS";
 
+    public static readonly IReadOnlyList<string> MandatoryKeys =
+    [
+        PatientIdentity,
+        InformedConsent,
+        AnesthesiaClearance,
+        PhysicalPrep,
+        BloodLogistics
+    ];
+
     public string ChecklistKey { get; init; } = ChecklistKey?.Trim() ?? string.Empty;
     public string Notes { get; init; } = Notes?.Trim() ?? string.Empty;
 }

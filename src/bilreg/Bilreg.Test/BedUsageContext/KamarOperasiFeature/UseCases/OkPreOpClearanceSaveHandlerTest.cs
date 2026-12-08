@@ -1,9 +1,12 @@
 using Bilreg.Application.AdmisiContext.PpaFeature;
+using Bilreg.Application.AdmisiContext.RegFeature;
 using Bilreg.Application.BedUsageContext.KamarOperasiFeature;
 using Bilreg.Application.BedUsageContext.KamarOperasiFeature.UseCases;
+using Bilreg.Domain.AdmisiContext.JaminanFeature;
 using Bilreg.Domain.AdmisiContext.LayananFeature;
 using Bilreg.Domain.AdmisiContext.PpaFeature;
 using Bilreg.Domain.AdmisiContext.RegFeature;
+using Bilreg.Domain.AdmisiContext.RujukanFeature;
 using Bilreg.Domain.BedUsageContext.KamarOperasiFeature;
 using Bilreg.Domain.BedUsageContext.WardFeature;
 using Bilreg.Domain.ChargeContext.TarifFeature;
@@ -26,6 +29,7 @@ public class OkPreOpClearanceSaveHandlerTest
     private readonly Mock<IOpCaseRepo> _opCaseRepoMock = new();
     private readonly Mock<IPreOpClearanceRepo> _clearanceRepoMock = new();
     private readonly Mock<IPpaRepo> _ppaRepoMock = new();
+    private readonly Mock<IRegRepo> _regRepoMock = new();
     private readonly Mock<IMediator> _mediatorMock = new();
     private readonly Mock<ITglJamProvider> _tglJamProviderMock = new();
 
@@ -38,6 +42,7 @@ public class OkPreOpClearanceSaveHandlerTest
             _opCaseRepoMock.Object,
             _clearanceRepoMock.Object,
             _ppaRepoMock.Object,
+            _regRepoMock.Object,
             _mediatorMock.Object,
             _tglJamProviderMock.Object);
     }
@@ -134,6 +139,30 @@ public class OkPreOpClearanceSaveHandlerTest
         new(PreOpChecklistItemType.BloodLogistics, ChecklistItemStatusEnum.Verified, "Siap")
     ];
 
+    private static RegModel CreateSampleReg(string regId = "REG-001", bool isAktif = true)
+    {
+        var regKeluar = isAktif ? AuditInfoType.Default : new AuditInfoType("u-out", Now.AddHours(-1));
+        return new RegModel(
+            regId,
+            new DateOnly(2026, 11, 25),
+            new AuditInfoType("u1", new DateTime(2026, 11, 25, 6, 0, 0)),
+            regKeluar,
+            AuditInfoType.Default,
+            AuditInfoType.Default,
+            JenisRegEnum.RegInap,
+            new PasienReff("PAS-001", "Pasien Test", new DateOnly(1990, 1, 1), "L"),
+            TipeJaminanType.Default.ToReff(),
+            PolisModel.Default.ToReff(),
+            KelasType.Default.ToReff(),
+            CaraMasukDkType.Default,
+            RujukanType.Default.ToReff(),
+            new PpaReff("DOC-01", "dr. Bedah"),
+            new LayananReff("LYN-01", "Klinik Bedah"),
+            KarcisType.Default.ToReff(),
+            new RegEligibilityType("-", "-", "-"),
+            []);
+    }
+
     private void SetupStandardGraph(OrderOpModel orderOp, OpCaseModel opCase, ScheduleOpModel scheduleOp)
     {
         _orderOpRepoMock.Setup(x => x.LoadEntity(It.Is<IOrderOpKey>(k => k.OrderOpId == orderOp.OrderOpId)))
@@ -142,6 +171,14 @@ public class OkPreOpClearanceSaveHandlerTest
             .Returns(MayBe.From(opCase));
         _scheduleOpRepoMock.Setup(x => x.LoadEntity(It.Is<IScheduleOpKey>(k => k.ScheduleOpId == scheduleOp.ScheduleOpId)))
             .Returns(MayBe.From(scheduleOp));
+        _regRepoMock.Setup(x => x.LoadEntity(It.Is<IRegKey>(k => k.RegId == orderOp.Reg.RegId)))
+            .Returns(MayBe.From(CreateSampleReg(orderOp.Reg.RegId, isAktif: true)));
+        _ppaRepoMock.Setup(x => x.LoadEntity(It.Is<IPpaKey>(k => k.PpaId == "PRW-01")))
+            .Returns(MayBe.From(CreatePpa("PRW-01", ProfesiType.Perawat)));
+        _ppaRepoMock.Setup(x => x.LoadEntity(It.Is<IPpaKey>(k => k.PpaId == "PRW-02")))
+            .Returns(MayBe.From(CreatePpa("PRW-02", ProfesiType.Perawat)));
+        _ppaRepoMock.Setup(x => x.LoadEntity(It.Is<IPpaKey>(k => k.PpaId == "DOC-01")))
+            .Returns(MayBe.From(CreatePpa("DOC-01", ProfesiType.Dokter)));
     }
 
     [Fact]
@@ -181,6 +218,7 @@ public class OkPreOpClearanceSaveHandlerTest
             m => m.NoUrut == 1 && m.ClearanceStatus == PreOpClearanceStatusEnum.PendingClearance)), Times.Once);
         _opCaseRepoMock.Verify(x => x.SaveChanges(It.IsAny<OpCaseModel>()), Times.Never);
         _mediatorMock.Verify(x => x.Publish(It.IsAny<OkPreOpClearedEvent>(), It.IsAny<CancellationToken>()), Times.Never);
+        _mediatorMock.Verify(x => x.Publish(It.IsAny<OkPreOpEmergencyOverriddenEvent>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -217,6 +255,39 @@ public class OkPreOpClearanceSaveHandlerTest
         _clearanceRepoMock.Verify(x => x.SaveChanges(existingPending), Times.Once);
         _opCaseRepoMock.Verify(x => x.SaveChanges(It.IsAny<OpCaseModel>()), Times.Never);
         _mediatorMock.Verify(x => x.Publish(It.IsAny<OkPreOpClearedEvent>(), It.IsAny<CancellationToken>()), Times.Never);
+        _mediatorMock.Verify(x => x.Publish(It.IsAny<OkPreOpEmergencyOverriddenEvent>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Handle_PendingClearance_WhenExistingPendingWithNewActors_CallsUpdateActors()
+    {
+        var orderOp = CreateSampleOrderOp();
+        var scheduleOp = CreateSampleScheduleOp();
+        var opCase = CreateScheduledOpCase(orderOp, scheduleOp);
+        SetupStandardGraph(orderOp, opCase, scheduleOp);
+        _ppaRepoMock.Setup(x => x.LoadEntity(It.Is<IPpaKey>(k => k.PpaId == "DOC-02")))
+            .Returns(MayBe.From(CreatePpa("DOC-02", ProfesiType.Dokter)));
+
+        var existingPending = PreOpClearanceModel.Create(
+            "SCH-001", "ORD-001", "REG-001", 1, "PRW-01", "DOC-01", "perawat-01", Now.AddMinutes(-20));
+
+        _clearanceRepoMock.Setup(x => x.GetLatestByScheduleOpId("SCH-001"))
+            .Returns(MayBe.From(existingPending));
+
+        var cmd = new OkPreOpClearanceSaveCommand(
+            "ORD-001",
+            "perawat-02",
+            [new(PreOpChecklistItemType.PatientIdentity, ChecklistItemStatusEnum.Verified, "Sudah dicek")],
+            "PRW-02",
+            "DOC-02",
+            "PENDING_CLEARANCE");
+
+        var result = await CreateSut().Handle(cmd, CancellationToken.None);
+
+        result.VerifikatorPpaId.Should().Be("PRW-02");
+        result.DokterPjId.Should().Be("DOC-02");
+        existingPending.VerifikatorPpaId.Should().Be("PRW-02");
+        existingPending.DokterPjId.Should().Be("DOC-02");
     }
 
     [Fact]
@@ -292,6 +363,7 @@ public class OkPreOpClearanceSaveHandlerTest
                 ev.Pasien == orderOp.Pasien &&
                 ev.TglOp == scheduleOp.TglOp),
             It.IsAny<CancellationToken>()), Times.Once);
+        _mediatorMock.Verify(x => x.Publish(It.IsAny<OkPreOpEmergencyOverriddenEvent>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -358,6 +430,7 @@ public class OkPreOpClearanceSaveHandlerTest
         _orderOpRepoMock.Verify(x => x.SaveChanges(It.IsAny<OrderOpModel>()), Times.Never);
         _scheduleOpRepoMock.Verify(x => x.SaveChanges(It.IsAny<ScheduleOpModel>()), Times.Never);
         _mediatorMock.Verify(x => x.Publish(It.IsAny<OkPreOpClearedEvent>(), It.IsAny<CancellationToken>()), Times.Never);
+        _mediatorMock.Verify(x => x.Publish(It.IsAny<OkPreOpEmergencyOverriddenEvent>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Theory]
@@ -395,12 +468,19 @@ public class OkPreOpClearanceSaveHandlerTest
 
         result.ClearanceStatus.Should().Be("EMERGENCY_OVERRIDDEN");
         result.DokterOverrideId.Should().Be(dokterOverrideId);
+        result.OverrideRecordedByUserId.Should().Be("perawat-01");
+        result.StatusSignOffOverrideEmr.Should().Be("PENDING_EMR_SIGNOFF");
         result.OpCaseState.Should().Be("PreOpCleared");
         opCase.OrderOpState.Should().Be(OpCaseStateEnum.PreOpCleared);
 
         _clearanceRepoMock.Verify(x => x.SaveChanges(It.IsAny<PreOpClearanceModel>()), Times.Once);
         _opCaseRepoMock.Verify(x => x.SaveChanges(opCase), Times.Once);
         _mediatorMock.Verify(x => x.Publish(It.IsAny<OkPreOpClearedEvent>(), It.IsAny<CancellationToken>()), Times.Once);
+        _mediatorMock.Verify(x => x.Publish(
+            It.Is<OkPreOpEmergencyOverriddenEvent>(ev =>
+                ev.Clearance.ClearanceId == result.ClearanceId &&
+                ev.OccurredAt == Now),
+            It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -434,7 +514,7 @@ public class OkPreOpClearanceSaveHandlerTest
         SetupStandardGraph(orderOp, opCase, scheduleOp);
         _clearanceRepoMock.Setup(x => x.GetLatestByScheduleOpId("SCH-001"))
             .Returns(MayBe<PreOpClearanceModel>.None);
-        _ppaRepoMock.Setup(x => x.LoadEntity(It.IsAny<IPpaKey>()))
+        _ppaRepoMock.Setup(x => x.LoadEntity(It.Is<IPpaKey>(k => k.PpaId == "UNKNOWN-PPA")))
             .Returns(MayBe<PpaType>.None);
 
         var cmd = new OkPreOpClearanceSaveCommand(
@@ -475,7 +555,7 @@ public class OkPreOpClearanceSaveHandlerTest
     }
 
     [Fact]
-    public async Task Handle_EmergencyOverridden_WhenDoctorNotInScheduleTeam_ThrowsUnauthorizedAccessException()
+    public async Task Handle_EmergencyOverridden_WhenDoctorNotInScheduleTeam_SucceedsForValidOrgPpaDoctorAndPublishesEmrEvent()
     {
         var orderOp = CreateSampleOrderOp(urgency: UrgencyLevelEnum.Cito);
         var scheduleOp = CreateSampleScheduleOp();
@@ -483,6 +563,8 @@ public class OkPreOpClearanceSaveHandlerTest
         SetupStandardGraph(orderOp, opCase, scheduleOp);
         _clearanceRepoMock.Setup(x => x.GetLatestByScheduleOpId("SCH-001"))
             .Returns(MayBe<PreOpClearanceModel>.None);
+        _clearanceRepoMock.Setup(x => x.CountByScheduleOpId("SCH-001"))
+            .Returns(0);
         _ppaRepoMock.Setup(x => x.LoadEntity(It.Is<IPpaKey>(k => k.PpaId == "DOC-OUTSIDER")))
             .Returns(MayBe.From(CreatePpa("DOC-OUTSIDER", ProfesiType.Dokter)));
 
@@ -490,11 +572,27 @@ public class OkPreOpClearanceSaveHandlerTest
             "ORD-001", "perawat-01", CompleteChecklist(), "PRW-01", "DOC-01",
             FinalStatus: "EMERGENCY_OVERRIDDEN",
             DokterOverrideId: "DOC-OUTSIDER",
-            AlasanOverride: "Kondisi gawat darurat akut");
+            AlasanOverride: "Instruksi lisan dokter jaga untuk kondisi gawat darurat akut");
 
-        var act = async () => await CreateSut().Handle(cmd, CancellationToken.None);
+        var result = await CreateSut().Handle(cmd, CancellationToken.None);
 
-        await act.Should().ThrowAsync<UnauthorizedAccessException>();
+        result.ClearanceStatus.Should().Be("EMERGENCY_OVERRIDDEN");
+        result.DokterOverrideId.Should().Be("DOC-OUTSIDER");
+        result.OverrideRecordedByUserId.Should().Be("perawat-01");
+        result.StatusSignOffOverrideEmr.Should().Be("PENDING_EMR_SIGNOFF");
+        result.OpCaseState.Should().Be("PreOpCleared");
+
+        _clearanceRepoMock.Verify(x => x.SaveChanges(It.Is<PreOpClearanceModel>(
+            m => m.ClearanceStatus == PreOpClearanceStatusEnum.EmergencyOverridden &&
+                 m.OverrideRecordedByUserId == "perawat-01" &&
+                 m.StatusSignOffOverrideEmr == PreOpOverrideEmrSignOffStatusEnum.PendingEmrSignOff)), Times.Once);
+        _opCaseRepoMock.Verify(x => x.SaveChanges(opCase), Times.Once);
+        _mediatorMock.Verify(x => x.Publish(It.IsAny<OkPreOpClearedEvent>(), It.IsAny<CancellationToken>()), Times.Once);
+        _mediatorMock.Verify(x => x.Publish(
+            It.Is<OkPreOpEmergencyOverriddenEvent>(ev =>
+                ev.Clearance.ClearanceId == result.ClearanceId &&
+                ev.OccurredAt == Now),
+            It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -615,6 +713,80 @@ public class OkPreOpClearanceSaveHandlerTest
 
         var cmd = new OkPreOpClearanceSaveCommand(
             "ORD-001", "perawat-01", CompleteChecklist(), "PRW-01", "DOC-01", "UNKNOWN_STATUS");
+
+        var act = async () => await CreateSut().Handle(cmd, CancellationToken.None);
+
+        await act.Should().ThrowAsync<ArgumentException>();
+        _clearanceRepoMock.Verify(x => x.SaveChanges(It.IsAny<PreOpClearanceModel>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Handle_WhenRegNotFound_ThrowsKeyNotFoundException()
+    {
+        var orderOp = CreateSampleOrderOp();
+        var scheduleOp = CreateSampleScheduleOp();
+        var opCase = CreateScheduledOpCase(orderOp, scheduleOp);
+        SetupStandardGraph(orderOp, opCase, scheduleOp);
+        _regRepoMock.Setup(x => x.LoadEntity(It.Is<IRegKey>(k => k.RegId == "REG-001")))
+            .Returns(MayBe<RegModel>.None);
+
+        var cmd = new OkPreOpClearanceSaveCommand(
+            "ORD-001", "perawat-01", CompleteChecklist(), "PRW-01", "DOC-01", "CLEARED");
+
+        var act = async () => await CreateSut().Handle(cmd, CancellationToken.None);
+
+        await act.Should().ThrowAsync<KeyNotFoundException>();
+        _clearanceRepoMock.Verify(x => x.SaveChanges(It.IsAny<PreOpClearanceModel>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Handle_WhenRegNotAktif_ThrowsInvalidOperationException()
+    {
+        var orderOp = CreateSampleOrderOp();
+        var scheduleOp = CreateSampleScheduleOp();
+        var opCase = CreateScheduledOpCase(orderOp, scheduleOp);
+        SetupStandardGraph(orderOp, opCase, scheduleOp);
+        _regRepoMock.Setup(x => x.LoadEntity(It.Is<IRegKey>(k => k.RegId == "REG-001")))
+            .Returns(MayBe.From(CreateSampleReg("REG-001", isAktif: false)));
+
+        var cmd = new OkPreOpClearanceSaveCommand(
+            "ORD-001", "perawat-01", CompleteChecklist(), "PRW-01", "DOC-01", "CLEARED");
+
+        var act = async () => await CreateSut().Handle(cmd, CancellationToken.None);
+
+        await act.Should().ThrowAsync<InvalidOperationException>();
+        _clearanceRepoMock.Verify(x => x.SaveChanges(It.IsAny<PreOpClearanceModel>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Handle_WhenVerifikatorPpaIdNotFoundInOrgPpa_ThrowsArgumentException()
+    {
+        var orderOp = CreateSampleOrderOp();
+        var scheduleOp = CreateSampleScheduleOp();
+        var opCase = CreateScheduledOpCase(orderOp, scheduleOp);
+        SetupStandardGraph(orderOp, opCase, scheduleOp);
+        _ppaRepoMock.Setup(x => x.LoadEntity(It.Is<IPpaKey>(k => k.PpaId == "UNKNOWN-PRW")))
+            .Returns(MayBe<PpaType>.None);
+
+        var cmd = new OkPreOpClearanceSaveCommand(
+            "ORD-001", "perawat-01", CompleteChecklist(), "UNKNOWN-PRW", "DOC-01", "CLEARED");
+
+        var act = async () => await CreateSut().Handle(cmd, CancellationToken.None);
+
+        await act.Should().ThrowAsync<ArgumentException>();
+        _clearanceRepoMock.Verify(x => x.SaveChanges(It.IsAny<PreOpClearanceModel>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Handle_WhenDokterPjIdIsNotDokterInOrgPpa_ThrowsArgumentException()
+    {
+        var orderOp = CreateSampleOrderOp();
+        var scheduleOp = CreateSampleScheduleOp();
+        var opCase = CreateScheduledOpCase(orderOp, scheduleOp);
+        SetupStandardGraph(orderOp, opCase, scheduleOp);
+
+        var cmd = new OkPreOpClearanceSaveCommand(
+            "ORD-001", "perawat-01", CompleteChecklist(), "PRW-01", "PRW-01", "CLEARED");
 
         var act = async () => await CreateSut().Handle(cmd, CancellationToken.None);
 

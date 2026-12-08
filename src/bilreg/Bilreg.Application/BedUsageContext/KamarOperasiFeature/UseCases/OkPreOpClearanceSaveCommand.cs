@@ -1,6 +1,8 @@
 using Ardalis.GuardClauses;
 using Bilreg.Application.AdmisiContext.PpaFeature;
+using Bilreg.Application.AdmisiContext.RegFeature;
 using Bilreg.Domain.AdmisiContext.PpaFeature;
+using Bilreg.Domain.AdmisiContext.RegFeature;
 using Bilreg.Domain.BedUsageContext.KamarOperasiFeature;
 using Bilreg.Domain.PasienContext.PasienFeature;
 using MediatR;
@@ -45,7 +47,11 @@ public record OkPreOpClearanceSaveResponse(
     string DokterOverrideId,
     string AlasanOverride,
     string AlasanNotCleared,
-    IEnumerable<PreOpChecklistItemDto> ChecklistItems);
+    IEnumerable<PreOpChecklistItemDto> ChecklistItems,
+    string OverrideRecordedByUserId = "",
+    string StatusSignOffOverrideEmr = "NOT_APPLICABLE",
+    string EmrClinicalReason = "",
+    DateTime EmrSignOffAt = default);
 
 public class OkPreOpClearanceSaveHandler
     : IRequestHandler<OkPreOpClearanceSaveCommand, OkPreOpClearanceSaveResponse>
@@ -55,6 +61,7 @@ public class OkPreOpClearanceSaveHandler
     private readonly IOpCaseRepo _opCaseRepo;
     private readonly IPreOpClearanceRepo _preOpClearanceRepo;
     private readonly IPpaRepo _ppaRepo;
+    private readonly IRegRepo _regRepo;
     private readonly IMediator _mediator;
     private readonly ITglJamProvider _tglJamProvider;
 
@@ -64,6 +71,7 @@ public class OkPreOpClearanceSaveHandler
         IOpCaseRepo opCaseRepo,
         IPreOpClearanceRepo preOpClearanceRepo,
         IPpaRepo ppaRepo,
+        IRegRepo regRepo,
         IMediator mediator,
         ITglJamProvider tglJamProvider)
     {
@@ -72,6 +80,7 @@ public class OkPreOpClearanceSaveHandler
         _opCaseRepo = opCaseRepo;
         _preOpClearanceRepo = preOpClearanceRepo;
         _ppaRepo = ppaRepo;
+        _regRepo = regRepo;
         _mediator = mediator;
         _tglJamProvider = tglJamProvider;
     }
@@ -95,6 +104,8 @@ public class OkPreOpClearanceSaveHandler
         var scheduleOp = LoadScheduleOp(orderOp, opCase);
 
         ValidateScheduleAndLifecycle(scheduleOp, opCase, request.OrderOpId);
+        ValidateActiveRegistration(orderOp.Reg.RegId);
+        ValidateActorCredentials(request.VerifikatorPpaId, request.DokterPjId);
 
         var clearance = ResolveOrCreateClearance(scheduleOp, orderOp, request, now);
         var checklistItems = (request.ChecklistItems ?? [])
@@ -102,7 +113,7 @@ public class OkPreOpClearanceSaveHandler
             .ToList();
         clearance.UpdateChecklist(checklistItems, request.UserId, now);
 
-        var opCaseChanged = ApplyFinalStatus(clearance, opCase, scheduleOp, orderOp, request, now);
+        var opCaseChanged = ApplyFinalStatus(clearance, opCase, orderOp, request, now);
 
         using (var trans = TransHelper.NewScope())
         {
@@ -117,6 +128,13 @@ public class OkPreOpClearanceSaveHandler
         {
             await _mediator.Publish(
                 new OkPreOpClearedEvent(clearance, now, orderOp.Pasien, scheduleOp.TglOp),
+                cancellationToken);
+        }
+
+        if (clearance.ClearanceStatus == PreOpClearanceStatusEnum.EmergencyOverridden)
+        {
+            await _mediator.Publish(
+                new OkPreOpEmergencyOverriddenEvent(clearance, now),
                 cancellationToken);
         }
 
@@ -182,15 +200,51 @@ public class OkPreOpClearanceSaveHandler
                 $"Pre-Operative Clearance hanya dapat dilakukan pada kasus berstatus Scheduled. Status saat ini: {opCase.OrderOpState}.");
     }
 
+    private void ValidateActiveRegistration(string regId)
+    {
+        var reg = _regRepo.LoadEntity(RegModel.Key(regId))
+            .GetValueOrThrow($"Registrasi ID {regId} tidak ditemukan.");
+        if (!reg.IsAktif)
+            throw new InvalidOperationException(
+                $"Pre-Operative Clearance tidak dapat diproses karena registrasi {regId} sudah tidak aktif.");
+    }
+
+    private void ValidateActorCredentials(string verifikatorPpaId, string dokterPjId)
+    {
+        if (string.IsNullOrWhiteSpace(verifikatorPpaId))
+            throw new ArgumentException("VerifikatorPpaId wajib diisi.", nameof(verifikatorPpaId));
+
+        var verifikatorOpt = _ppaRepo.LoadEntity(PpaType.Key(verifikatorPpaId.Trim()));
+        if (!verifikatorOpt.HasValue)
+            throw new ArgumentException(
+                $"VerifikatorPpaId '{verifikatorPpaId}' tidak terdaftar di ORG-PPA.",
+                nameof(verifikatorPpaId));
+
+        if (string.IsNullOrWhiteSpace(dokterPjId))
+            throw new ArgumentException("DokterPjId wajib diisi.", nameof(dokterPjId));
+
+        var dokterPjOpt = _ppaRepo.LoadEntity(PpaType.Key(dokterPjId.Trim()));
+        if (!dokterPjOpt.HasValue || !dokterPjOpt.Value.IsDokter())
+            throw new ArgumentException(
+                $"DokterPjId '{dokterPjId}' tidak terdaftar atau bukan PPA Dokter di ORG-PPA.",
+                nameof(dokterPjId));
+    }
+
     private PreOpClearanceModel ResolveOrCreateClearance(
         ScheduleOpModel scheduleOp,
         OrderOpModel orderOp,
         OkPreOpClearanceSaveCommand request,
         DateTime now)
     {
+        var verifikatorPpaId = request.VerifikatorPpaId.Trim();
+        var dokterPjId = request.DokterPjId.Trim();
+
         var latestOpt = _preOpClearanceRepo.GetLatestByScheduleOpId(scheduleOp.ScheduleOpId);
         if (latestOpt.HasValue && latestOpt.Value.ClearanceStatus == PreOpClearanceStatusEnum.PendingClearance)
+        {
+            latestOpt.Value.UpdateActors(verifikatorPpaId, dokterPjId, request.UserId, now);
             return latestOpt.Value;
+        }
 
         if (!latestOpt.HasValue || latestOpt.Value.ClearanceStatus == PreOpClearanceStatusEnum.NotCleared)
         {
@@ -200,8 +254,8 @@ public class OkPreOpClearanceSaveHandler
                 orderOp.OrderOpId,
                 orderOp.Reg.RegId,
                 nextNoUrut,
-                request.VerifikatorPpaId,
-                request.DokterPjId,
+                verifikatorPpaId,
+                dokterPjId,
                 request.UserId,
                 now);
         }
@@ -213,7 +267,6 @@ public class OkPreOpClearanceSaveHandler
     private bool ApplyFinalStatus(
         PreOpClearanceModel clearance,
         OpCaseModel opCase,
-        ScheduleOpModel scheduleOp,
         OrderOpModel orderOp,
         OkPreOpClearanceSaveCommand request,
         DateTime now)
@@ -237,7 +290,7 @@ public class OkPreOpClearanceSaveHandler
                 return false;
 
             case "EMERGENCY_OVERRIDDEN":
-                ExecuteEmergencyOverride(clearance, scheduleOp, orderOp, request, now);
+                ExecuteEmergencyOverride(clearance, orderOp, request, now);
                 opCase.PreOpClear(request.UserId, now);
                 return true;
 
@@ -250,7 +303,6 @@ public class OkPreOpClearanceSaveHandler
 
     private void ExecuteEmergencyOverride(
         PreOpClearanceModel clearance,
-        ScheduleOpModel scheduleOp,
         OrderOpModel orderOp,
         OkPreOpClearanceSaveCommand request,
         DateTime now)
@@ -260,41 +312,18 @@ public class OkPreOpClearanceSaveHandler
 
         var dokterOverrideId = request.DokterOverrideId.Trim();
         var ppaOpt = _ppaRepo.LoadEntity(PpaType.Key(dokterOverrideId));
-        if (!ppaOpt.HasValue || !ppaOpt.Value.IsDokter())
+        bool isAuthorizedDokterPpa = ppaOpt.HasValue && ppaOpt.Value.IsDokter();
+        if (!isAuthorizedDokterPpa)
             throw new UnauthorizedAccessException(
                 "Hanya PPA Dokter yang terdaftar dan valid yang berwenang melakukan emergency override.");
 
-        var authorizedDokterPpaIds = BuildAuthorizedDokterPpaIds(scheduleOp);
         clearance.EmergencyOverride(
             dokterOverrideId,
             request.AlasanOverride ?? string.Empty,
             request.UserId,
             now,
             orderOp.UrgencyLevel,
-            authorizedDokterPpaIds);
-    }
-
-    private static HashSet<string> BuildAuthorizedDokterPpaIds(ScheduleOpModel scheduleOp)
-    {
-        var result = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-        if (!string.IsNullOrWhiteSpace(scheduleOp.TeamLead?.PpaId) && scheduleOp.TeamLead.PpaId != "-")
-            result.Add(scheduleOp.TeamLead.PpaId.Trim());
-
-        if (scheduleOp.ListPpa is not null)
-        {
-            foreach (var member in scheduleOp.ListPpa)
-            {
-                if (member.Profesi?.ProfesiId == ProfesiType.Dokter.ProfesiId &&
-                    !string.IsNullOrWhiteSpace(member.Ppa?.PpaId) &&
-                    member.Ppa.PpaId != "-")
-                {
-                    result.Add(member.Ppa.PpaId.Trim());
-                }
-            }
-        }
-
-        return result;
+            isAuthorizedDokterPpa);
     }
 
     private static OkPreOpClearanceSaveResponse BuildResponse(
@@ -317,7 +346,11 @@ public class OkPreOpClearanceSaveHandler
             AlasanNotCleared: clearance.AlasanNotCleared,
             ChecklistItems: clearance.ChecklistItems
                 .Select(x => new PreOpChecklistItemDto(x.ChecklistKey, x.Status, x.Notes))
-                .ToList());
+                .ToList(),
+            OverrideRecordedByUserId: clearance.OverrideRecordedByUserId,
+            StatusSignOffOverrideEmr: clearance.StatusSignOffOverrideEmr.ToStatusCode(),
+            EmrClinicalReason: clearance.EmrClinicalReason,
+            EmrSignOffAt: clearance.EmrSignOffAt);
     }
 
     internal static string FormatClearanceStatus(PreOpClearanceStatusEnum status) => status switch

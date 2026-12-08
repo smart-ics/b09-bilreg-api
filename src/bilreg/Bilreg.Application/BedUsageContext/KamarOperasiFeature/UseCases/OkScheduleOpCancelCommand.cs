@@ -59,7 +59,7 @@ public class OkScheduleOpCancelHandler : IRequestHandler<OkScheduleOpCancelComma
             }
         }
 
-        if (scheduleOp == null || scheduleOp.AuditTrail.IsVoided)
+        if (scheduleOp == null || scheduleOp.AuditTrail.IsVoided || !scheduleOp.AuditTrail.Voided.IsEmpty)
             throw new KeyNotFoundException("Schedule Operasi tidak ditemukan.");
 
         var occurredAt = _tglJamProvider.Now;

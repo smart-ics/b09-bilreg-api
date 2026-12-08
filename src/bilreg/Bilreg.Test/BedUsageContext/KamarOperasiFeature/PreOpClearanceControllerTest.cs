@@ -50,15 +50,33 @@ public class PreOpClearanceControllerTest
     {
         var saveMethod = typeof(PreOpClearanceController).GetMethod(nameof(PreOpClearanceController.Save));
         saveMethod.Should().NotBeNull();
-        var httpPostAttr = saveMethod!.GetCustomAttribute<HttpPostAttribute>();
-        httpPostAttr.Should().NotBeNull();
-        httpPostAttr!.Template.Should().Be("Save");
+        var httpPostSaveAttr = saveMethod!.GetCustomAttribute<HttpPostAttribute>();
+        httpPostSaveAttr.Should().NotBeNull();
+        httpPostSaveAttr!.Template.Should().Be("Save");
+
+        var emrSignOffMethod = typeof(PreOpClearanceController).GetMethod(nameof(PreOpClearanceController.EmrSignOff));
+        emrSignOffMethod.Should().NotBeNull();
+        var httpPostEmrAttr = emrSignOffMethod!.GetCustomAttribute<HttpPostAttribute>();
+        httpPostEmrAttr.Should().NotBeNull();
+        httpPostEmrAttr!.Template.Should().Be("EmrSignOff");
 
         var getMethod = typeof(PreOpClearanceController).GetMethod(nameof(PreOpClearanceController.Get));
         getMethod.Should().NotBeNull();
         var httpGetAttr = getMethod!.GetCustomAttribute<HttpGetAttribute>();
         httpGetAttr.Should().NotBeNull();
         httpGetAttr!.Template.Should().Be("Get");
+
+        var pendingEmrMethod = typeof(PreOpClearanceController).GetMethod(nameof(PreOpClearanceController.PendingEmrSignOff));
+        pendingEmrMethod.Should().NotBeNull();
+        var httpGetPendingAttr = pendingEmrMethod!.GetCustomAttribute<HttpGetAttribute>();
+        httpGetPendingAttr.Should().NotBeNull();
+        httpGetPendingAttr!.Template.Should().Be("PendingEmrSignOff");
+
+        var historyMethod = typeof(PreOpClearanceController).GetMethod(nameof(PreOpClearanceController.History));
+        historyMethod.Should().NotBeNull();
+        var httpGetHistoryAttr = historyMethod!.GetCustomAttribute<HttpGetAttribute>();
+        httpGetHistoryAttr.Should().NotBeNull();
+        httpGetHistoryAttr!.Template.Should().Be("History");
     }
 
     [Fact]
@@ -239,13 +257,183 @@ public class PreOpClearanceControllerTest
     }
 
     [Fact]
-    public async Task ErrorHandlerMiddleware_WhenUnauthorizedAccessExceptionWithAuthenticatedUser_Returns403Forbidden()
+    public async Task EmrSignOff_GivenValidCommand_WhenSuccess_Returns200OkWithJSendOk()
+    {
+        // ARRANGE
+        var cmd = new OkPreOpClearanceEmrSignOffCommand(
+            ClearanceId: "CLR-001",
+            OrderOpId: "ORD-001",
+            DokterId: "DOK-01",
+            EmrClinicalReason: "Pasien telah dievaluasi klinis dan layak operasi CITO.");
+
+        var expectedResponse = new OkPreOpClearanceEmrSignOffResponse(
+            ClearanceId: "CLR-001",
+            ScheduleOpId: "SCH-001",
+            OrderOpId: "ORD-001",
+            RegId: "REG-001",
+            NoUrut: 1,
+            ClearanceStatus: "EMERGENCY_OVERRIDDEN",
+            DokterOverrideId: "DOK-01",
+            OverrideRecordedByUserId: "perawat-01",
+            AlasanOverride: "CITO trauma abdomen",
+            StatusSignOffOverrideEmr: "VERIFIED_BY_DOCTOR",
+            EmrClinicalReason: cmd.EmrClinicalReason,
+            EmrSignOffAt: new DateTime(2026, 12, 8, 10, 30, 0));
+
+        _mediatorMock
+            .Setup(x => x.Send(cmd, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(expectedResponse);
+
+        // ACT
+        var result = await _sut.EmrSignOff(cmd, CancellationToken.None);
+
+        // ASSERT
+        var okResult = result.Should().BeOfType<OkObjectResult>().Subject;
+        okResult.StatusCode.Should().Be(StatusCodes.Status200OK);
+        var jsend = okResult.Value.Should().BeOfType<JSendOk>().Subject;
+        jsend.data.Should().Be(expectedResponse);
+        _mediatorMock.Verify(x => x.Send(cmd, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("DOK-01")]
+    public async Task PendingEmrSignOff_GivenOptionalDokterOverrideId_Returns200OkWithJSendOk(string? dokterOverrideId)
+    {
+        // ARRANGE
+        IEnumerable<OkPreOpClearancePendingEmrItemResponse> expectedResponse =
+        [
+            new OkPreOpClearancePendingEmrItemResponse(
+                ClearanceId: "CLR-001",
+                ScheduleOpId: "SCH-001",
+                OrderOpId: "ORD-001",
+                RegId: "REG-001",
+                NoUrut: 1,
+                ClearanceStatus: "EMERGENCY_OVERRIDDEN",
+                DokterOverrideId: dokterOverrideId ?? "DOK-01",
+                OverrideRecordedByUserId: "perawat-01",
+                AlasanOverride: "CITO trauma abdomen",
+                StatusSignOffOverrideEmr: "PENDING_EMR_SIGNOFF",
+                CompletedAt: new DateTime(2026, 12, 8, 9, 0, 0))
+        ];
+
+        _mediatorMock
+            .Setup(x => x.Send(
+                It.Is<OkPreOpClearanceListPendingEmrQuery>(q => q.DokterOverrideId == dokterOverrideId),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(expectedResponse);
+
+        // ACT
+        var result = await _sut.PendingEmrSignOff(dokterOverrideId, CancellationToken.None);
+
+        // ASSERT
+        var okResult = result.Should().BeOfType<OkObjectResult>().Subject;
+        okResult.StatusCode.Should().Be(StatusCodes.Status200OK);
+        var jsend = okResult.Value.Should().BeOfType<JSendOk>().Subject;
+        jsend.data.Should().Be(expectedResponse);
+        _mediatorMock.Verify(x => x.Send(
+            It.Is<OkPreOpClearanceListPendingEmrQuery>(q => q.DokterOverrideId == dokterOverrideId),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task History_GivenScheduleOpId_Returns200OkWithJSendOk()
+    {
+        // ARRANGE
+        const string scheduleOpId = "SCH-001";
+        IEnumerable<OkPreOpClearanceGetResponse> expectedResponse =
+        [
+            new OkPreOpClearanceGetResponse(
+                ClearanceId: "CLR-001",
+                ScheduleOpId: scheduleOpId,
+                OrderOpId: "ORD-001",
+                RegId: "REG-001",
+                NoUrut: 1,
+                ClearanceStatus: "NOT_CLEARED",
+                VerifikatorPpaId: "PPA-01",
+                DokterPjId: "DOK-01",
+                CompletedAt: new DateTime(2026, 12, 8, 8, 0, 0),
+                DokterOverrideId: string.Empty,
+                AlasanOverride: string.Empty,
+                AlasanNotCleared: "Puasa belum terpenuhi",
+                ChecklistItems: [new PreOpChecklistItemDto(PreOpChecklistItemType.PatientIdentity, ChecklistItemStatusEnum.Failed, "Belum sesuai")]),
+            new OkPreOpClearanceGetResponse(
+                ClearanceId: "CLR-002",
+                ScheduleOpId: scheduleOpId,
+                OrderOpId: "ORD-001",
+                RegId: "REG-001",
+                NoUrut: 2,
+                ClearanceStatus: "CLEARED",
+                VerifikatorPpaId: "PPA-01",
+                DokterPjId: "DOK-01",
+                CompletedAt: new DateTime(2026, 12, 8, 12, 0, 0),
+                DokterOverrideId: string.Empty,
+                AlasanOverride: string.Empty,
+                AlasanNotCleared: string.Empty,
+                ChecklistItems: [new PreOpChecklistItemDto(PreOpChecklistItemType.PatientIdentity, ChecklistItemStatusEnum.Verified, "Sudah sesuai")])
+        ];
+
+        _mediatorMock
+            .Setup(x => x.Send(
+                It.Is<OkPreOpClearanceListHistoryQuery>(q => q.ScheduleOpId == scheduleOpId),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(expectedResponse);
+
+        // ACT
+        var result = await _sut.History(scheduleOpId, CancellationToken.None);
+
+        // ASSERT
+        var okResult = result.Should().BeOfType<OkObjectResult>().Subject;
+        okResult.StatusCode.Should().Be(StatusCodes.Status200OK);
+        var jsend = okResult.Value.Should().BeOfType<JSendOk>().Subject;
+        jsend.data.Should().Be(expectedResponse);
+        _mediatorMock.Verify(x => x.Send(
+            It.Is<OkPreOpClearanceListHistoryQuery>(q => q.ScheduleOpId == scheduleOpId),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task EmrSignOff_WhenMediatorThrowsException_BubblesUpWithoutCatching()
+    {
+        var cmd = new OkPreOpClearanceEmrSignOffCommand(ClearanceId: "CLR-001", DokterId: "DOK-01", EmrClinicalReason: "Valid clinical reason");
+
+        _mediatorMock.Setup(x => x.Send(cmd, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new UnauthorizedAccessException("Dokter tidak berwenang."));
+        await FluentActions.Invoking(() => _sut.EmrSignOff(cmd, CancellationToken.None))
+            .Should().ThrowAsync<UnauthorizedAccessException>();
+
+        _mediatorMock.Setup(x => x.Send(cmd, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("Clearance sudah VerifiedByDoctor."));
+        await FluentActions.Invoking(() => _sut.EmrSignOff(cmd, CancellationToken.None))
+            .Should().ThrowAsync<InvalidOperationException>();
+
+        _mediatorMock.Setup(x => x.Send(cmd, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new KeyNotFoundException("Clearance tidak ditemukan."));
+        await FluentActions.Invoking(() => _sut.EmrSignOff(cmd, CancellationToken.None))
+            .Should().ThrowAsync<KeyNotFoundException>();
+    }
+
+    [Fact]
+    public async Task History_WhenArgumentExceptionThrown_BubblesUpWithoutCatching()
+    {
+        _mediatorMock
+            .Setup(x => x.Send(It.IsAny<OkPreOpClearanceListHistoryQuery>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new ArgumentException("ScheduleOpId wajib diisi."));
+
+        var act = () => _sut.History(string.Empty, CancellationToken.None);
+
+        await act.Should().ThrowAsync<ArgumentException>();
+    }
+
+    [Fact]
+    public async Task ErrorHandlerMiddleware_WhenUnauthorizedAccessExceptionWithAuthenticatedUser_Returns403Forbidden4FieldEnvelope()
     {
         // ARRANGE
         var context = new DefaultHttpContext
         {
             User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("UserId", "user-01")], "TestAuth"))
         };
+        context.Request.Path = "/api/PreOpClearance/EmrSignOff";
         context.Response.Body = new MemoryStream();
 
         const string errorMessage = "Dokter override tidak berwenang pada jadwal ini.";
@@ -256,19 +444,15 @@ public class PreOpClearanceControllerTest
         await middleware.Invoke(context);
 
         // ASSERT
-        context.Response.StatusCode.Should().Be((int)HttpStatusCode.Forbidden);
-        context.Response.Body.Seek(0, SeekOrigin.Begin);
-        using var reader = new StreamReader(context.Response.Body);
-        var body = await reader.ReadToEndAsync();
-        using var json = JsonDocument.Parse(body);
-        json.RootElement.GetProperty("status").GetString().Should().Be("AQ_FORBIDDEN");
+        AssertKmo4FieldErrorEnvelope(context, HttpStatusCode.Forbidden, "AQ_FORBIDDEN", errorMessage);
     }
 
     [Fact]
-    public async Task ErrorHandlerMiddleware_WhenInvalidOperationException_Returns400BadRequest()
+    public async Task ErrorHandlerMiddleware_WhenInvalidOperationException_Returns400BadRequest4FieldEnvelope()
     {
         // ARRANGE
         var context = new DefaultHttpContext();
+        context.Request.Path = "/api/PreOpClearance/EmrSignOff";
         context.Response.Body = new MemoryStream();
 
         const string errorMessage = "Jadwal operasi masih berstatus DRAFT.";
@@ -279,12 +463,83 @@ public class PreOpClearanceControllerTest
         await middleware.Invoke(context);
 
         // ASSERT
-        context.Response.StatusCode.Should().Be((int)HttpStatusCode.BadRequest);
+        AssertKmo4FieldErrorEnvelope(context, HttpStatusCode.BadRequest, "AQ_OPERATION_NOT_ALLOWED", errorMessage);
+    }
+
+    [Fact]
+    public async Task ErrorHandlerMiddleware_WhenPreOpChecklistIncompleteException_Returns422UnprocessableEntity4FieldEnvelope()
+    {
+        // ARRANGE
+        var context = new DefaultHttpContext();
+        context.Request.Path = "/api/PreOpClearance/Save";
+        context.Response.Body = new MemoryStream();
+
+        const string errorMessage = "Checklist Pre-Operative belum lengkap atau terdapat item FAILED.";
+        RequestDelegate next = _ => throw new PreOpChecklistIncompleteException(errorMessage);
+        var middleware = new ErrorHandlerMiddleware(next, NullLogger<ErrorHandlerMiddleware>.Instance);
+
+        // ACT
+        await middleware.Invoke(context);
+
+        // ASSERT
+        AssertKmo4FieldErrorEnvelope(context, HttpStatusCode.UnprocessableEntity, "KMO_PREOP_CHECKLIST_INCOMPLETE", errorMessage);
+    }
+
+    [Fact]
+    public async Task ErrorHandlerMiddleware_WhenArgumentException_Returns400BadRequest4FieldEnvelope()
+    {
+        // ARRANGE
+        var context = new DefaultHttpContext();
+        context.Request.Path = "/api/PreOpClearance/History";
+        context.Response.Body = new MemoryStream();
+
+        const string errorMessage = "ScheduleOpId wajib diisi.";
+        RequestDelegate next = _ => throw new ArgumentException(errorMessage);
+        var middleware = new ErrorHandlerMiddleware(next, NullLogger<ErrorHandlerMiddleware>.Instance);
+
+        // ACT
+        await middleware.Invoke(context);
+
+        // ASSERT
+        AssertKmo4FieldErrorEnvelope(context, HttpStatusCode.BadRequest, "AQ_INVALID_REQUEST", errorMessage);
+    }
+
+    [Fact]
+    public async Task ErrorHandlerMiddleware_WhenKeyNotFoundException_Returns404NotFound4FieldEnvelope()
+    {
+        // ARRANGE
+        var context = new DefaultHttpContext();
+        context.Request.Path = "/api/PreOpClearance/EmrSignOff";
+        context.Response.Body = new MemoryStream();
+
+        const string errorMessage = "Record Pre-Op Clearance tidak ditemukan.";
+        RequestDelegate next = _ => throw new KeyNotFoundException(errorMessage);
+        var middleware = new ErrorHandlerMiddleware(next, NullLogger<ErrorHandlerMiddleware>.Instance);
+
+        // ACT
+        await middleware.Invoke(context);
+
+        // ASSERT
+        AssertKmo4FieldErrorEnvelope(context, HttpStatusCode.NotFound, "AQ_RESOURCE_NOT_FOUND", errorMessage);
+    }
+
+    private static void AssertKmo4FieldErrorEnvelope(
+        HttpContext context,
+        HttpStatusCode expectedStatusCode,
+        string expectedCode,
+        string expectedMessage)
+    {
+        context.Response.StatusCode.Should().Be((int)expectedStatusCode);
         context.Response.Body.Seek(0, SeekOrigin.Begin);
         using var reader = new StreamReader(context.Response.Body);
-        var body = await reader.ReadToEndAsync();
+        var body = reader.ReadToEnd();
         using var json = JsonDocument.Parse(body);
-        json.RootElement.GetProperty("status").GetString().Should().Be("AQ_OPERATION_NOT_ALLOWED");
+        var root = json.RootElement;
+
+        root.GetProperty("status").GetString().Should().Be("fail");
+        root.GetProperty("code").GetString().Should().Be(expectedCode);
+        root.GetProperty("message").GetString().Should().Be(expectedMessage);
+        root.GetProperty("data").ValueKind.Should().Be(JsonValueKind.Null);
     }
 
     [Fact]
@@ -320,6 +575,11 @@ public class PreOpClearanceControllerTest
             d.Lifetime == ServiceLifetime.Scoped);
 
         services.Should().Contain(d =>
+            d.ServiceType == typeof(IEmrPreOpSignOffTaskService) &&
+            d.ImplementationType == typeof(EmrPreOpSignOffTaskService) &&
+            d.Lifetime == ServiceLifetime.Scoped);
+
+        services.Should().Contain(d =>
             d.ServiceType == typeof(IStartOpDal) &&
             d.Lifetime == ServiceLifetime.Scoped);
 
@@ -334,6 +594,7 @@ public class PreOpClearanceControllerTest
         sp.GetRequiredService<IPreOpClearanceDal>().Should().BeOfType<PreOpClearanceDal>();
         sp.GetRequiredService<IPreOpClearanceChecklistDal>().Should().BeOfType<PreOpClearanceChecklistDal>();
         sp.GetRequiredService<IPreOpClearanceRepo>().Should().BeOfType<PreOpClearanceRepo>();
+        sp.GetRequiredService<IEmrPreOpSignOffTaskService>().Should().BeOfType<EmrPreOpSignOffTaskService>();
         sp.GetRequiredService<IStartOpDal>().Should().BeOfType<StartOpDal>();
         sp.GetRequiredService<IStartOpRepo>().Should().BeOfType<StartOpRepo>();
     }
@@ -352,5 +613,9 @@ public class PreOpClearanceControllerTest
         services.Should().Contain(d =>
             d.ServiceType == typeof(INotificationHandler<OkPreOpClearedEvent>) &&
             d.ImplementationType == typeof(PublishTrackerOnPreOpClearedEvHandler));
+
+        services.Should().Contain(d =>
+            d.ServiceType == typeof(INotificationHandler<OkPreOpEmergencyOverriddenEvent>) &&
+            d.ImplementationType == typeof(NotifyEmrOnPreOpOverrideEvHandler));
     }
 }

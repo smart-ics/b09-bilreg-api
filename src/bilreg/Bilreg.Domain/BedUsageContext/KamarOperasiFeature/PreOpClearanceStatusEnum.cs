@@ -7,3 +7,15 @@ public enum PreOpClearanceStatusEnum
     NotCleared = 2,
     EmergencyOverridden = 3
 }
+
+public static class PreOpClearanceStatusEnumExtensions
+{
+    public static string ToStatusCode(this PreOpClearanceStatusEnum status) => status switch
+    {
+        PreOpClearanceStatusEnum.PendingClearance => "PENDING_CLEARANCE",
+        PreOpClearanceStatusEnum.Cleared => "CLEARED",
+        PreOpClearanceStatusEnum.NotCleared => "NOT_CLEARED",
+        PreOpClearanceStatusEnum.EmergencyOverridden => "EMERGENCY_OVERRIDDEN",
+        _ => throw new ArgumentOutOfRangeException(nameof(status), status, "Status clearance tidak dikenali.")
+    };
+}

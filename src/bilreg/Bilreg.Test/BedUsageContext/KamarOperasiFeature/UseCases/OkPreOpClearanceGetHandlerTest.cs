@@ -29,10 +29,8 @@ public class OkPreOpClearanceGetHandlerTest
             "SCH-001", "ORD-001", "REG-001", 1,
             "PRW-01", "DOC-01", "perawat-01", new DateTime(2026, 11, 25, 8, 0, 0));
         model.UpdateChecklist(
-            [
-                new(PreOpChecklistItemType.PatientIdentity, ChecklistItemStatusEnum.Verified, "OK"),
-                new(PreOpChecklistItemType.InformedConsent, ChecklistItemStatusEnum.Verified, "Tanda tangan lengkap")
-            ],
+            PreOpChecklistItemType.MandatoryKeys
+                .Select(k => new PreOpChecklistItemType(k, ChecklistItemStatusEnum.Verified, "OK")),
             "perawat-01",
             new DateTime(2026, 11, 25, 8, 15, 0));
         model.Approve("perawat-01", new DateTime(2026, 11, 25, 8, 30, 0));
@@ -98,8 +96,64 @@ public class OkPreOpClearanceGetHandlerTest
         result.ScheduleOpId.Should().Be("SCH-001");
         result.OrderOpId.Should().Be("ORD-001");
         result.ClearanceStatus.Should().Be("CLEARED");
-        result.ChecklistItems.Should().HaveCount(2);
+        result.OverrideRecordedByUserId.Should().BeEmpty();
+        result.StatusSignOffOverrideEmr.Should().Be("NOT_APPLICABLE");
+        result.EmrClinicalReason.Should().BeEmpty();
+        result.EmrSignOffAt.Should().Be(new DateTime(3000, 1, 1));
+        result.ChecklistItems.Should().HaveCount(5);
         _opCaseRepoMock.Verify(x => x.LoadEntity(It.IsAny<IOrderOpKey>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Handle_WithOrderOpId_WhenDirectLookupSucceeds_ReturnsClearanceWithoutOpCaseLookup()
+    {
+        var clearance = CreateSampleClearance();
+        _clearanceRepoMock.Setup(x => x.GetLatestByOrderOpId("ORD-001"))
+            .Returns(MayBe.From(clearance));
+
+        var result = await CreateSut().Handle(
+            new OkPreOpClearanceGetQuery(OrderOpId: "ORD-001"),
+            CancellationToken.None);
+
+        result.ClearanceId.Should().Be(clearance.ClearanceId);
+        result.ScheduleOpId.Should().Be("SCH-001");
+        result.OrderOpId.Should().Be("ORD-001");
+        _clearanceRepoMock.Verify(x => x.GetLatestByOrderOpId("ORD-001"), Times.Once);
+        _opCaseRepoMock.Verify(x => x.LoadEntity(It.IsAny<IOrderOpKey>()), Times.Never);
+        _scheduleOpRepoMock.Verify(x => x.ListData(It.IsAny<IPasienKey>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Handle_WithEmergencyOverrideAndEmrSignOff_MapsHybridOverrideFields()
+    {
+        var model = PreOpClearanceModel.Create(
+            "SCH-001", "ORD-001", "REG-001", 1,
+            "PRW-01", "DOC-01", "perawat-01", new DateTime(2026, 11, 25, 8, 0, 0));
+        model.EmergencyOverride(
+            "DOC-01",
+            "Perdarahan masif intra-abdomen perlu tindakan CITO segera",
+            "perawat-ok-01",
+            new DateTime(2026, 11, 25, 8, 10, 0),
+            UrgencyLevelEnum.Cito,
+            isAuthorizedDokterPpa: true);
+        model.VerifyOverrideFromEmr(
+            "DOC-01",
+            "Konfirmasi klinis DPJP: laparotomi emergensi dilakukan sesuai indikasi syok hemoragik",
+            new DateTime(2026, 11, 25, 11, 30, 0));
+
+        _clearanceRepoMock.Setup(x => x.GetLatestByOrderOpId("ORD-001"))
+            .Returns(MayBe.From(model));
+
+        var result = await CreateSut().Handle(
+            new OkPreOpClearanceGetQuery(OrderOpId: "ORD-001"),
+            CancellationToken.None);
+
+        result.ClearanceStatus.Should().Be("EMERGENCY_OVERRIDDEN");
+        result.DokterOverrideId.Should().Be("DOC-01");
+        result.OverrideRecordedByUserId.Should().Be("perawat-ok-01");
+        result.StatusSignOffOverrideEmr.Should().Be("VERIFIED_BY_DOCTOR");
+        result.EmrClinicalReason.Should().Contain("Konfirmasi klinis DPJP");
+        result.EmrSignOffAt.Should().Be(new DateTime(2026, 11, 25, 11, 30, 0));
     }
 
     [Fact]
@@ -122,7 +176,7 @@ public class OkPreOpClearanceGetHandlerTest
 
         result.ClearanceId.Should().Be(clearance.ClearanceId);
         result.ScheduleOpId.Should().Be("SCH-001");
-        result.ChecklistItems.Should().HaveCount(2);
+        result.ChecklistItems.Should().HaveCount(5);
     }
 
     [Fact]

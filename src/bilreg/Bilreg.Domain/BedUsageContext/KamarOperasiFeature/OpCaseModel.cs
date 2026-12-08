@@ -203,7 +203,7 @@ public class OpCaseModel : IOrderOpKey
     public void CancelSchedule()
     {
         if ((int)OrderOpState >= (int)OpCaseStateEnum.OpStarted)
-            throw new ArgumentException("Status Operasi tidak dapat diubah started!");
+            throw new InvalidOperationException("Status Operasi tidak dapat diubah started!");
 
         NormalizeStateHistoryNoUrut();
 

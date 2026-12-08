@@ -13,8 +13,12 @@ CREATE TABLE BILRG_PreOpClearance
     CompletedAt       DATETIME     NOT NULL CONSTRAINT DF_BILRG_PreOpClearance_CompletedAt       DEFAULT('3000-01-01'),
 
     -- Emergency Override (terisi hanya jika ClearanceStatus = EMERGENCY_OVERRIDDEN)
-    DokterOverrideId  VARCHAR(20)  NOT NULL CONSTRAINT DF_BILRG_PreOpClearance_DokterOverrideId  DEFAULT(''),
-    AlasanOverride    VARCHAR(500) NOT NULL CONSTRAINT DF_BILRG_PreOpClearance_AlasanOverride    DEFAULT(''),
+    DokterOverrideId         VARCHAR(20)  NOT NULL CONSTRAINT DF_BILRG_PreOpClearance_DokterOverrideId         DEFAULT(''),
+    OverrideRecordedByUserId VARCHAR(50)  NOT NULL CONSTRAINT DF_BILRG_PreOpClearance_OverrideRecordedByUserId DEFAULT(''),
+    AlasanOverride           VARCHAR(500) NOT NULL CONSTRAINT DF_BILRG_PreOpClearance_AlasanOverride           DEFAULT(''),
+    StatusSignOffOverrideEmr INT          NOT NULL CONSTRAINT DF_BILRG_PreOpClearance_StatusSignOffOverrideEmr DEFAULT(0),
+    EmrClinicalReason        VARCHAR(500) NOT NULL CONSTRAINT DF_BILRG_PreOpClearance_EmrClinicalReason        DEFAULT(''),
+    EmrSignOffAt             DATETIME     NOT NULL CONSTRAINT DF_BILRG_PreOpClearance_EmrSignOffAt             DEFAULT('3000-01-01'),
 
     -- Not-Cleared Reason (terisi hanya jika ClearanceStatus = NOT_CLEARED)
     AlasanNotCleared  VARCHAR(500) NOT NULL CONSTRAINT DF_BILRG_PreOpClearance_AlasanNotCleared  DEFAULT(''),
@@ -35,4 +39,11 @@ GO
 CREATE NONCLUSTERED INDEX IX_BILRG_PreOpClearance_ScheduleOpId_NoUrut
     ON BILRG_PreOpClearance (ScheduleOpId, NoUrut DESC)
     WHERE VodDate = '3000-01-01'
+GO
+
+-- Indeks untuk kueri antrean tugas clinical sign-off EMR (StatusSignOffOverrideEmr = 1 / PendingEmrSignOff)
+CREATE NONCLUSTERED INDEX IX_BILRG_PreOpClearance_PendingEmrSignOff
+    ON BILRG_PreOpClearance (StatusSignOffOverrideEmr, DokterOverrideId, CompletedAt DESC)
+    INCLUDE (ScheduleOpId, OrderOpId, RegId, AlasanOverride, OverrideRecordedByUserId)
+    WHERE StatusSignOffOverrideEmr = 1 AND VodDate = '3000-01-01'
 GO

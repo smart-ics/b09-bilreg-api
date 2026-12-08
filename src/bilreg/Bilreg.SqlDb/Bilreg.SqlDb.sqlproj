@@ -306,7 +306,8 @@
     <None Include="ChargeContext\AmbulanceFeature\Migration_ta_transport_AmbulanceFeature.sql" />
     <None Include="Helpers\DatabaseUser.sql" />
     <None Include="BedUsageContext\KamarOperasiFeature\BILRG_DischargeOp.sql" />
-     <None Include="BedUsageContext\KamarOperasiFeature\20261124_01_AddClearanceIdToStartOp.sql" />
+    <None Include="BedUsageContext\KamarOperasiFeature\20261124_01_AddClearanceIdToStartOp.sql" />
+    <None Include="BedUsageContext\KamarOperasiFeature\20261208_01_AddHybridOverrideColumnsToPreOpClearance.sql" />
     <None Include="AccountingContext\JurnalFeature\t_jurnal_hdr.sql" />
     <None Include="AccountingContext\JurnalFeature\t_jurnal_dtl.sql" />
     <None Include="AccountingContext\UnitFeature\t_jk.sql" />

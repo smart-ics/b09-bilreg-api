@@ -35,6 +35,15 @@ public class PreOpClearanceController : ControllerBase
         return Ok(new JSendOk(response));
     }
 
+    [HttpPost("EmrSignOff")]
+    public async Task<IActionResult> EmrSignOff(
+        OkPreOpClearanceEmrSignOffCommand cmd,
+        CancellationToken cancellationToken = default)
+    {
+        var response = await _mediator.Send(cmd, cancellationToken);
+        return Ok(new JSendOk(response));
+    }
+
     [HttpGet("Get")]
     public async Task<IActionResult> Get(
         [FromQuery] string? orderOpId = null,
@@ -42,6 +51,26 @@ public class PreOpClearanceController : ControllerBase
         CancellationToken cancellationToken = default)
     {
         var query = new OkPreOpClearanceGetQuery(orderOpId, scheduleOpId);
+        var response = await _mediator.Send(query, cancellationToken);
+        return Ok(new JSendOk(response));
+    }
+
+    [HttpGet("PendingEmrSignOff")]
+    public async Task<IActionResult> PendingEmrSignOff(
+        [FromQuery] string? dokterOverrideId = null,
+        CancellationToken cancellationToken = default)
+    {
+        var query = new OkPreOpClearanceListPendingEmrQuery(dokterOverrideId);
+        var response = await _mediator.Send(query, cancellationToken);
+        return Ok(new JSendOk(response));
+    }
+
+    [HttpGet("History")]
+    public async Task<IActionResult> History(
+        [FromQuery] string scheduleOpId = "",
+        CancellationToken cancellationToken = default)
+    {
+        var query = new OkPreOpClearanceListHistoryQuery(scheduleOpId);
         var response = await _mediator.Send(query, cancellationToken);
         return Ok(new JSendOk(response));
     }

@@ -54,18 +54,30 @@ public class OkStartOpHandler : IRequestHandler<OkStartOpCommand, OkStartOpRespo
         var opCase = _opCaseRepo.LoadEntity(orderOp)
             .GetValueOrThrow("Invalid Order Operasi. OpCase data tidak ditemukan.");
 
-        var listSchedule = _scheduleOpRepo.ListData(PasienModel.Key(orderOp.Pasien.PasienId))?.ToList()
-                           ?? [];
-        var scheduleWithOrderOpId = listSchedule
-            .Where(x => !x.IsVoid)
-            .FirstOrDefault(x => x.OrderOp.OrderOpId == request.OrderOpId);
-        if (scheduleWithOrderOpId == null)
-            throw new KeyNotFoundException("Schedule Operasi tidak ditemukan.");
+        ScheduleOpModel? scheduleOp = null;
+        if (!string.IsNullOrWhiteSpace(opCase.ScheduleOp?.ScheduleOpId) && opCase.ScheduleOp.ScheduleOpId != "-")
+            scheduleOp = _scheduleOpRepo.LoadEntity(ScheduleOpModel.Key(opCase.ScheduleOp.ScheduleOpId))
+                .GetValueOrDefault();
 
-        var scheduleOp = _scheduleOpRepo.LoadEntity(ScheduleOpModel.Key(scheduleWithOrderOpId.ScheduleOpId))
-            .GetValueOrThrow("Schedule Operasi tidak ditemukan.");
+        if (scheduleOp == null)
+        {
+            var listSchedule = _scheduleOpRepo.ListData(PasienModel.Key(orderOp.Pasien.PasienId))?.ToList()
+                               ?? [];
+            var scheduleWithOrderOpId = listSchedule
+                .Where(x => !x.IsVoid)
+                .FirstOrDefault(x => x.OrderOp.OrderOpId == request.OrderOpId);
+            if (scheduleWithOrderOpId == null)
+                throw new KeyNotFoundException("Schedule Operasi tidak ditemukan.");
 
-        // Hard Gate 1: Jadwal harus resmi (bukan draf)
+            scheduleOp = _scheduleOpRepo.LoadEntity(ScheduleOpModel.Key(scheduleWithOrderOpId.ScheduleOpId))
+                .GetValueOrThrow("Schedule Operasi tidak ditemukan.");
+        }
+
+        // Hard Gate 1: Jadwal harus aktif (belum dibatalkan) dan resmi (bukan draf)
+        if (scheduleOp.AuditTrail.IsVoided || !scheduleOp.AuditTrail.Voided.IsEmpty)
+            throw new InvalidOperationException(
+                "Tindakan operasi tidak dapat dimulai karena jadwal operasi telah dibatalkan.");
+
         if (scheduleOp.IsDraft)
             throw new InvalidOperationException(
                 "Tindakan operasi tidak dapat dimulai karena jadwal operasi masih berstatus DRAFT.");
