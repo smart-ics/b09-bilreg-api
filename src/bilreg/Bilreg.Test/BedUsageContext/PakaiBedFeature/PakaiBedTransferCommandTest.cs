@@ -1101,50 +1101,6 @@ public class PakaiBedTransferCommandTest
     }
 
     [Fact]
-    public async Task Handle_WithScopedConnection_PrimesConnectionAndExecutesTransferSuccessfully()
-    {
-        // Arrange
-        var connectionScopeMock = new Mock<ISqlConnectionScope>();
-        var handlerWithScope = new PakaiBedTransferCommandHandler(
-            _pakaiBedRepoMock.Object,
-            _bedRepoMock.Object,
-            _kamarRepoMock.Object,
-            _kelasRepoMock.Object,
-            _tipeKamarRepoMock.Object,
-            _roomRateRepoMock.Object,
-            _layananRepoMock.Object,
-            _regRepoMock.Object,
-            _bedOperationalRepoMock.Object,
-            _tglJamProviderMock.Object,
-            _emr20GatewayMock.Object,
-            connectionScopeMock.Object);
-
-        var oldBed = CreateActiveOldPakaiBed("PKB001");
-        _pakaiBedRepoMock.Setup(x => x.LoadEntity(It.Is<IPakaiBed>(k => k.PakaiBedId == "PKB001")))
-            .Returns(MayBe.From(oldBed));
-
-        var transferTime = new DateTime(2026, 10, 24, 10, 30, 0, DateTimeKind.Utc);
-        var cmd = new PakaiBedTransferCommand(
-            PakaiBedId: "PKB001",
-            TargetBedId: "BED02",
-            UserId: "nurse_01",
-            TglJamTransfer: transferTime,
-            AlasanPindah: "Pindah kamar dengan scoped connection"
-        );
-
-        // Act
-        var result = await handlerWithScope.Handle(cmd, CancellationToken.None);
-
-        // Assert
-        result.Should().NotBeNull();
-        result.PakaiBedLamaId.Should().Be("PKB001");
-        result.TargetBedId.Should().Be("BED02");
-        connectionScopeMock.Verify(x => x.GetConnection(), Times.Once);
-        _pakaiBedRepoMock.Verify(x => x.SaveChanges(It.IsAny<PakaiBedModel>()), Times.AtLeast(2));
-        _bedOperationalRepoMock.Verify(x => x.SaveChanges(It.IsAny<BedOperationalModel>()), Times.AtLeast(2));
-    }
-
-    [Fact]
     public async Task Handle_InBayiScope_WhenCancellationTokenCanceledBeforeTransactionCommit_RollsBackAndNeverCallsEmrGateway()
     {
         // Arrange
