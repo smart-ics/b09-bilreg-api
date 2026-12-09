@@ -47,4 +47,60 @@ public class EmrLabelOutboundEnqueueService : IEmrLabelOutboundEnqueueService
         _queueRepo.SaveChanges(queue);
         return queue.QueueId;
     }
+
+    public void CancelOrEnqueueDelete(
+        string regId,
+        string reffId,
+        string labelTypeId,
+        string sourceContext,
+        string? emrLabelId,
+        DateTime createdAt = default)
+    {
+        var hasRegId = !string.IsNullOrWhiteSpace(regId) && regId.Trim() != "-";
+        var hasEmrLabelId = !string.IsNullOrWhiteSpace(emrLabelId);
+        if (!hasRegId && !hasEmrLabelId)
+            return;
+
+        Guard.Against.NullOrWhiteSpace(reffId, nameof(reffId));
+        Guard.Against.NullOrWhiteSpace(labelTypeId, nameof(labelTypeId));
+        Guard.Against.NullOrWhiteSpace(sourceContext, nameof(sourceContext));
+
+        var effectiveRegId = hasRegId ? regId : "-";
+        var deleteTargetEndpoint = hasEmrLabelId
+            ? $"{EmrLabelOutboundQueueModel.DeleteEndpointPrefix}api/Label/{emrLabelId!.Trim()}"
+            : $"{EmrLabelOutboundQueueModel.DeleteEndpointPrefix}api/Label/{effectiveRegId}/{reffId}";
+
+        var existingOpt = _queueRepo.FindPendingOrFailedByReff(reffId, labelTypeId);
+        var cancelledPendingPost = false;
+
+        if (existingOpt.HasValue)
+        {
+            var existing = existingOpt.Value;
+            if (existing.IsDeleteOperation)
+            {
+                if (hasEmrLabelId)
+                {
+                    existing.RefreshPayload("{}", deleteTargetEndpoint);
+                    _queueRepo.SaveChanges(existing);
+                }
+                return;
+            }
+
+            _queueRepo.DeleteEntity(existing);
+            cancelledPendingPost = true;
+        }
+
+        if (!hasEmrLabelId && cancelledPendingPost)
+            return;
+
+        var deleteQueue = EmrLabelOutboundQueueModel.Create(
+            effectiveRegId,
+            reffId,
+            labelTypeId,
+            sourceContext,
+            "{}",
+            deleteTargetEndpoint,
+            createdAt);
+        _queueRepo.SaveChanges(deleteQueue);
+    }
 }

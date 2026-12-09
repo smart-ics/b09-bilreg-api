@@ -42,6 +42,7 @@ using Bilreg.Application.PaymentContext.PasienBalanceFeature;
 using Bilreg.Application.PaymentContext.TataRekeningFeature;
 using Bilreg.Application.IgdContext;
 using Bilreg.Application.IgdContext.Integration;
+using Bilreg.Application.IgdContext.TindakanIgdFeature;
 using Bilreg.Application.InventoryContext.PakaiBrgFeature;
 using Bilreg.Application.InventoryContext.StockLedgerFeature;
 using Bilreg.Application.InventoryContext.StockLedgerFeature.Ports;
@@ -71,6 +72,7 @@ using Bilreg.Infrastructure.ChargeContext.PricingBarangFeature;
 using Bilreg.Infrastructure.ChargeContext.TarifFeature;
 using Bilreg.Infrastructure.ChargeContext.TindakanFeature;
 using Bilreg.Infrastructure.IgdContext.Integration;
+using Bilreg.Infrastructure.IgdContext.TindakanIgdFeature;
 using Bilreg.Infrastructure.LabContext;
 using Bilreg.Infrastructure.LabContext.Integration;
 using Bilreg.Infrastructure.LabContext.LabExternalFeature;
@@ -228,6 +230,7 @@ public static class InfrastructureService
             .AddScoped<IEmrLabelOutboundGateway, EmrLabelOutboundGateway>()
             .AddScoped<EmrLabelQueueProcessor>()
             .AddScoped<ITindakanEmrLabelUpdater, TindakanEmrLabelUpdater>()
+            .AddScoped<ITindakanIgdEmrLabelUpdater, TindakanIgdEmrLabelUpdater>()
             .AddScoped<ILabResultEmrLabelUpdater, LabResultEmrLabelUpdater>()
             .AddScoped<ILabOrderItemEmrLabelUpdater, LabOrderItemEmrLabelUpdater>()
             .AddScoped<ILabResultPdfRenderer, LabResultPdfRenderer>()
