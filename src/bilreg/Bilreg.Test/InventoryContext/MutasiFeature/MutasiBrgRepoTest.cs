@@ -515,4 +515,38 @@ public class MutasiBrgRepoTest
             connMock.Object,
             transMock.Object), Times.Once);
     }
+
+    [Fact]
+    public void FindActiveDraftIdByOrderMutasi_ShouldDelegateToDal()
+    {
+        var connMock = new Mock<IDbConnection>();
+        var transMock = new Mock<IDbTransaction>();
+        _mutasiBrgDalMock
+            .Setup(x => x.FindActiveDraftIdByOrderMutasi("OM001", connMock.Object, transMock.Object))
+            .Returns("MT2600001A");
+
+        var sut = CreateSut();
+
+        var result = sut.FindActiveDraftIdByOrderMutasi("OM001", connMock.Object, transMock.Object);
+
+        result.Should().Be("MT2600001A");
+        _mutasiBrgDalMock.Verify(x => x.FindActiveDraftIdByOrderMutasi("OM001", connMock.Object, transMock.Object), Times.Once);
+    }
+
+    [Fact]
+    public void ListActiveDraftIdsByOrderMutasiIds_ShouldDelegateToDal()
+    {
+        var ids = new[] { "OM001", "OM002" };
+        var expected = new Dictionary<string, string> { ["OM001"] = "MT2600001A" };
+        _mutasiBrgDalMock
+            .Setup(x => x.ListActiveDraftIdsByOrderMutasiIds(ids))
+            .Returns(expected);
+
+        var sut = CreateSut();
+
+        var result = sut.ListActiveDraftIdsByOrderMutasiIds(ids);
+
+        result.Should().BeEquivalentTo(expected);
+        _mutasiBrgDalMock.Verify(x => x.ListActiveDraftIdsByOrderMutasiIds(ids), Times.Once);
+    }
 }

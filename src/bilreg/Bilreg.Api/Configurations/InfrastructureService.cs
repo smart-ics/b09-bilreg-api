@@ -57,6 +57,7 @@ using Bilreg.Infrastructure;
 using Bilreg.Infrastructure.AdmisiContext.AntrianFeature;
 using Bilreg.Infrastructure.AdmisiContext.AktivasiBerkasFeature.Integration;
 using Bilreg.Infrastructure.InventoryContext;
+using Bilreg.Infrastructure.InventoryContext.ConfigFeature;
 using Bilreg.Infrastructure.InventoryContext.PakaiBrgFeature;
 using Bilreg.Infrastructure.InventoryContext.StockLedgerFeature;
 using Bilreg.Api.AdmisiContext.AntrianFeature;
@@ -399,6 +400,7 @@ public static class InfrastructureService
 
         // MutasiBrgFeature (BILRG_MutasiBrg, BILRG_MutasiBrgItem)
         services.AddInventoryContext();
+        services.AddInventoryConfigFeature();
 
         services.AddBrgFeature();
         services.AddScoped<IBrgHargaJualDal, BrgHargaJualDal>();
