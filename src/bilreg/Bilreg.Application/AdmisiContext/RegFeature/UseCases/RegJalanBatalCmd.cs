@@ -47,6 +47,7 @@ public class RegJalanBatalHandler : IRequestHandler<RegJalanBatalCmd>
     private readonly IEmrAntrianOutboundQueueRepo _emrAntrianOutboundQueueRepo;
     private readonly IIgdVisitRepo _igdVisitRepo;
     private readonly IClinicQueueRefreshPublisher _clinicQueueRefreshPublisher;
+    private readonly IRajalAntrolSyncService _rajalAntrolSyncService;
     public RegJalanBatalHandler(IRegRepo regRepo,
         IRegAktifRepo regAktifRepo,
         IAntrianRepo antrianRepo,
@@ -62,7 +63,8 @@ public class RegJalanBatalHandler : IRequestHandler<RegJalanBatalCmd>
         ITglJamProvider tglJamProvider,
         IEmrAntrianOutboundQueueRepo emrAntrianOutboundQueueRepo,
         IIgdVisitRepo igdVisitRepo,
-        IClinicQueueRefreshPublisher? clinicQueueRefreshPublisher = null)
+        IClinicQueueRefreshPublisher? clinicQueueRefreshPublisher = null,
+        IRajalAntrolSyncService? rajalAntrolSyncService = null)
     {
         _regRepo = regRepo;
         _regAktifRepo = regAktifRepo;
@@ -80,6 +82,7 @@ public class RegJalanBatalHandler : IRequestHandler<RegJalanBatalCmd>
         _emrAntrianOutboundQueueRepo = emrAntrianOutboundQueueRepo;
         _igdVisitRepo = igdVisitRepo;
         _clinicQueueRefreshPublisher = clinicQueueRefreshPublisher ?? new NullClinicQueueRefreshPublisher();
+        _rajalAntrolSyncService = rajalAntrolSyncService ?? new NullRajalAntrolSyncService();
     }
 
     public async Task Handle(RegJalanBatalCmd request, CancellationToken cancellationToken)
@@ -140,6 +143,10 @@ public class RegJalanBatalHandler : IRequestHandler<RegJalanBatalCmd>
         _auditRepo.SaveChanges(audit);
 
         await _clinicQueueRefreshPublisher.PublishRefreshHint(reg.Layanan.LayananId, reg.Dokter.PpaId, cancellationToken);
+
+        await _rajalAntrolSyncService.SyncRajalVoidedAsync(
+            new RajalAntrolVoidContext(reg.JenisReg, reg.RegId, book.BookingId, request.VoidReason),
+            cancellationToken);
     }
 
     #region PRIVATE-HELPER

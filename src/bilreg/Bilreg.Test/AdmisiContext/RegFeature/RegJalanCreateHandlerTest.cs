@@ -453,6 +453,159 @@ public class RegJalanCreateHandlerTest
         _regRepo.Verify(x => x.SaveChanges(It.IsAny<RegModel>()), Times.Once);
     }
 
+    [Fact]
+    public async Task Handle_WhenWalkInRegistrationSuccess_ThenSyncsAntrolWithExpectedContext()
+    {
+        // Arrange
+        var antrolSyncMock = new Mock<IRajalAntrolSyncService>();
+        RajalAntrolWalkInContext? capturedContext = null;
+        antrolSyncMock
+            .Setup(x => x.SyncWalkInRegisteredAsync(It.IsAny<RajalAntrolWalkInContext>(), It.IsAny<CancellationToken>()))
+            .Callback<RajalAntrolWalkInContext, CancellationToken>((ctx, _) => capturedContext = ctx)
+            .Returns(Task.CompletedTask);
+
+        var sut = CreateHandlerWithAntrolSync(antrolSyncMock.Object);
+        var cmd = CreateCommand() with
+        {
+            JenisKunjungan = 3,
+            NoRujukanBpjs = "SKDP-001",
+            NoKartuBpjs = "0001234567890"
+        };
+        SetupSuccessfulWalkIn(cmd, "RG00000001");
+
+        var tglBerobat = DateOnly.FromDateTime(TestTglJamProvider.Instance.Now);
+        var jadwal = JadwalPraktekType.Default with
+        {
+            JadwalPraktekId = "J01",
+            Hari = tglBerobat.DayOfWeek,
+            JamMulai = new TimeOnly(8, 0),
+            Ruang = new RuangType("R01", "Ruang Poli", "A")
+        };
+        _jadwalPraktekRepo.Setup(x => x.ListData(It.IsAny<IPpaKey>())).Returns([jadwal]);
+
+        // Act
+        var result = await sut.Handle(cmd, CancellationToken.None);
+
+        // Assert
+        result.RegId.Should().Be("RG00000001");
+        antrolSyncMock.Verify(
+            x => x.SyncWalkInRegisteredAsync(It.IsAny<RajalAntrolWalkInContext>(), It.IsAny<CancellationToken>()),
+            Times.Once);
+        capturedContext.Should().NotBeNull();
+        capturedContext!.Reg.RegId.Should().Be("RG00000001");
+        capturedContext.Pasien.PasienId.Should().Be(cmd.PasienId);
+        capturedContext.Dokter.PpaId.Should().Be(cmd.DokterId);
+        capturedContext.JamMulai.Should().Be(new TimeOnly(8, 0));
+        capturedContext.NoAntrian.Should().Be(result.QueueLabel);
+        capturedContext.OccurredAt.Should().Be(TestTglJamProvider.Instance.Now);
+        capturedContext.PesertaJaminanId.Should().Be(cmd.PesertaJaminanId);
+        capturedContext.JenisKunjungan.Should().Be(3);
+        capturedContext.NoRujukanBpjs.Should().Be("SKDP-001");
+        capturedContext.NoKartuBpjs.Should().Be("0001234567890");
+    }
+
+    [Fact]
+    public async Task Handle_WhenRepoThrowsDuringCommit_ThenAntrolSyncIsNotCalled()
+    {
+        // Arrange
+        var antrolSyncMock = new Mock<IRajalAntrolSyncService>();
+        var sut = CreateHandlerWithAntrolSync(antrolSyncMock.Object);
+        var cmd = CreateCommand();
+        SetupSuccessfulWalkIn(cmd, "RG00000001");
+        _regRepo.Setup(x => x.SaveChanges(It.IsAny<RegModel>()))
+            .Throws(new InvalidOperationException("DB error"));
+
+        // Act
+        var act = async () => await sut.Handle(cmd, CancellationToken.None);
+
+        // Assert
+        await act.Should().ThrowAsync<InvalidOperationException>();
+        antrolSyncMock.Verify(
+            x => x.SyncWalkInRegisteredAsync(It.IsAny<RajalAntrolWalkInContext>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    [Fact]
+    public async Task Constructor_WhenRajalAntrolSyncServiceOmitted_UsesFallbackAndSucceeds()
+    {
+        // Arrange: construct without passing rajalAntrolSyncService
+        var emrEnqueue = new EmrAntrianOutboundEnqueueService(_emrQueueRepo.Object);
+        var sutOldCtor = new RegJalanCreateHandler(
+            _pasienRepo.Object, _tipeJaminanRepo.Object, _polisRepo.Object, _caraMasukDkRepo.Object,
+            _rujukanRepo.Object, _layananRepo.Object, _ppaRepo.Object, _karcisRepo.Object,
+            _regFactory.Object, _regRepo.Object, _regAktifRepo.Object, _trackerRepo.Object,
+            _antrianFactory.Object, _antrianRepo.Object, _jadwalPraktekRepo.Object, _antrianMapRepo.Object,
+            _jaminanRepo.Object, _nilaiTarifRepo.Object, _tindakanRepo.Object, _komponenRepo.Object,
+            _tarifRepo.Object, _trsBillingRepo.Object, _addBillAppService.Object, _mapJaminanJkRepo.Object,
+            _jurnalRepo.Object, _remoteCetakRepo.Object, _getAppSettingSvc.Object, emrEnqueue,
+            _queueNumberAdapter.Object, _featureResolver.Object, TestTglJamProvider.Instance,
+            _admissionServicePointResolver.Object, _publisher.Object, _bookingRepo.Object);
+
+        var cmd = CreateCommand();
+        SetupSuccessfulWalkIn(cmd, "RG00000001");
+
+        // Act
+        var result = await sutOldCtor.Handle(cmd, CancellationToken.None);
+
+        // Assert
+        result.RegId.Should().Be("RG00000001");
+    }
+
+    [Fact]
+    public async Task Handle_WhenAntrolServiceThrows_ThenRegistrationStillSucceedsNonBlocking()
+    {
+        // Arrange
+        var antrolJetliMock = new Mock<IAntrolJetliService>();
+        antrolJetliMock
+            .Setup(x => x.GetStatusAsync("RG00000001", It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new HttpRequestException("Jetli connection refused"));
+
+        var grupJaminanMock = new Mock<IGetGrupJaminanJetliService>();
+        grupJaminanMock
+            .Setup(x => x.Execute(It.IsAny<GetGrupJaminanJetliRequest>()))
+            .Returns(new GetGrupJaminanJetliResponse(TipeJaminanType.BayarSendiri, "NONJKN", "Non JKN"));
+
+        var loggerMock = new Mock<Microsoft.Extensions.Logging.ILogger<RajalAntrolSyncService>>();
+        var realSyncService = new RajalAntrolSyncService(
+            antrolJetliMock.Object,
+            grupJaminanMock.Object,
+            loggerMock.Object);
+
+        var sut = CreateHandlerWithAntrolSync(realSyncService);
+        var cmd = CreateCommand();
+        SetupSuccessfulWalkIn(cmd, "RG00000001");
+
+        // Act
+        var result = await sut.Handle(cmd, CancellationToken.None);
+
+        // Assert
+        result.RegId.Should().Be("RG00000001");
+        antrolJetliMock.Verify(x => x.GetStatusAsync("RG00000001", It.IsAny<CancellationToken>()), Times.Once);
+        loggerMock.Verify(x => x.Log(
+            Microsoft.Extensions.Logging.LogLevel.Error,
+            It.IsAny<Microsoft.Extensions.Logging.EventId>(),
+            It.IsAny<It.IsAnyType>(),
+            It.IsAny<Exception>(),
+            It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Once);
+    }
+
+    private RegJalanCreateHandler CreateHandlerWithAntrolSync(IRajalAntrolSyncService antrolSyncService)
+    {
+        var emrEnqueue = new EmrAntrianOutboundEnqueueService(_emrQueueRepo.Object);
+        return new RegJalanCreateHandler(
+            _pasienRepo.Object, _tipeJaminanRepo.Object, _polisRepo.Object, _caraMasukDkRepo.Object,
+            _rujukanRepo.Object, _layananRepo.Object, _ppaRepo.Object, _karcisRepo.Object,
+            _regFactory.Object, _regRepo.Object, _regAktifRepo.Object, _trackerRepo.Object,
+            _antrianFactory.Object, _antrianRepo.Object, _jadwalPraktekRepo.Object, _antrianMapRepo.Object,
+            _jaminanRepo.Object, _nilaiTarifRepo.Object, _tindakanRepo.Object, _komponenRepo.Object,
+            _tarifRepo.Object, _trsBillingRepo.Object, _addBillAppService.Object, _mapJaminanJkRepo.Object,
+            _jurnalRepo.Object, _remoteCetakRepo.Object, _getAppSettingSvc.Object, emrEnqueue,
+            _queueNumberAdapter.Object, _featureResolver.Object, TestTglJamProvider.Instance,
+            _admissionServicePointResolver.Object, _publisher.Object, _bookingRepo.Object,
+            clinicQueueRefreshPublisher: _clinicQueueRefreshPublisher.Object,
+            rajalAntrolSyncService: antrolSyncService);
+    }
+
     private static RegJalanWalkInCommand CreateCommand() =>
         new("P01", "USER1", "TJ01", "CM01", "RUJ01", "DR01", "LAY01", "08:00", "KC01", "PJ01");
 
