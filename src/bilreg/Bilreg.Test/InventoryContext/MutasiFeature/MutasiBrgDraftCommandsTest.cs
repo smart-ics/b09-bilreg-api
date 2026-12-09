@@ -705,6 +705,264 @@ public class MutasiBrgDraftCommandsTest
             It.IsAny<IDbTransaction>()), Times.Once);
     }
 
+    [Fact]
+    public async Task CreateDraft_AtomicWithSqlDatabase_LocksOrderMutasiViaLoadEntityForUpdate()
+    {
+        // Arrange
+        var asal = LayananType.Default with { LayananId = "GUD01", LayananName = "Gudang Sentral" };
+        var tujuan = LayananType.Default with { LayananId = "POLI01", LayananName = "Poli Gigi" };
+
+        _layananRepoMock.Setup(x => x.LoadEntity(It.Is<ILayananKey>(k => k.LayananId == "GUD01")))
+            .Returns(MayBe.From(asal));
+        _layananRepoMock.Setup(x => x.LoadEntity(It.Is<ILayananKey>(k => k.LayananId == "POLI01")))
+            .Returns(MayBe.From(tujuan));
+
+        var orderMutasi = new OrderMutasiModel(
+            orderMutasiId: "ORD_LOCK_01",
+            orderMutasiDate: DateTime.Now.AddDays(-1),
+            state: OrderMutasiStateEnum.Approved,
+            layananOrder: tujuan.ToReff(),
+            layananTujuan: asal.ToReff(),
+            approval: new ApprovalType("APPROVER", DateTime.Now),
+            rejection: ApprovalType.Default,
+            orderNote: "Permintaan",
+            auditTrail: AuditTrailType.Default,
+            listItem: []);
+
+        _orderMutasiRepoMock.Setup(x => x.LoadEntityForUpdate(
+                It.Is<IOrderMutasiKey>(k => k.OrderMutasiId == "ORD_LOCK_01"),
+                It.IsAny<IDbConnection>(),
+                It.IsAny<IDbTransaction>()))
+            .Returns(MayBe.From(orderMutasi));
+        _mutasiBrgRepoMock.Setup(x => x.FindActiveDraftIdByOrderMutasi(
+                "ORD_LOCK_01",
+                It.IsAny<IDbConnection?>(),
+                It.IsAny<IDbTransaction?>()))
+            .Returns((string?)null);
+
+        var handler = CreateCreateDraftAtomicHandler();
+        var command = new MutasiBrgCreateDraftCommand("GUD01", "POLI01", OrderMutasiId: "ORD_LOCK_01", UserId: "USER01");
+
+        // Act
+        var response = await handler.Handle(command, CancellationToken.None);
+
+        // Assert
+        response.MutasiBrgId.Should().NotBeNullOrWhiteSpace();
+        _orderMutasiRepoMock.Verify(x => x.LoadEntityForUpdate(
+            It.Is<IOrderMutasiKey>(k => k.OrderMutasiId == "ORD_LOCK_01"),
+            It.IsAny<IDbConnection>(),
+            It.IsAny<IDbTransaction>()), Times.Once);
+        _orderMutasiRepoMock.Verify(x => x.LoadEntity(It.IsAny<IOrderMutasiKey>()), Times.Never);
+        _mutasiBrgRepoMock.Verify(x => x.SaveChanges(
+            It.Is<MutasiBrgModel>(m => m.OrderMutasiId == "ORD_LOCK_01"),
+            It.IsAny<IDbConnection>(),
+            It.IsAny<IDbTransaction>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task CreateDraft_WhenActiveDraftAlreadyExistsForOrderMutasi_ThrowsInvalidOperationException_AndDoesNotSave()
+    {
+        // Arrange
+        var asal = LayananType.Default with { LayananId = "GUD01", LayananName = "Gudang Sentral" };
+        var tujuan = LayananType.Default with { LayananId = "POLI01", LayananName = "Poli Gigi" };
+
+        _layananRepoMock.Setup(x => x.LoadEntity(It.Is<ILayananKey>(k => k.LayananId == "GUD01")))
+            .Returns(MayBe.From(asal));
+        _layananRepoMock.Setup(x => x.LoadEntity(It.Is<ILayananKey>(k => k.LayananId == "POLI01")))
+            .Returns(MayBe.From(tujuan));
+
+        var orderMutasi = new OrderMutasiModel(
+            orderMutasiId: "ORD_DUP_01",
+            orderMutasiDate: DateTime.Now.AddDays(-1),
+            state: OrderMutasiStateEnum.Approved,
+            layananOrder: tujuan.ToReff(),
+            layananTujuan: asal.ToReff(),
+            approval: new ApprovalType("APPROVER", DateTime.Now),
+            rejection: ApprovalType.Default,
+            orderNote: "Permintaan",
+            auditTrail: AuditTrailType.Default,
+            listItem: []);
+
+        _orderMutasiRepoMock.Setup(x => x.LoadEntityForUpdate(
+                It.Is<IOrderMutasiKey>(k => k.OrderMutasiId == "ORD_DUP_01"),
+                It.IsAny<IDbConnection>(),
+                It.IsAny<IDbTransaction>()))
+            .Returns(MayBe.From(orderMutasi));
+        _mutasiBrgRepoMock.Setup(x => x.FindActiveDraftIdByOrderMutasi(
+                "ORD_DUP_01",
+                It.IsAny<IDbConnection?>(),
+                It.IsAny<IDbTransaction?>()))
+            .Returns("MT_ACTIVE_01");
+
+        var handler = CreateCreateDraftAtomicHandler();
+        var command = new MutasiBrgCreateDraftCommand("GUD01", "POLI01", OrderMutasiId: "ORD_DUP_01", UserId: "USER01");
+
+        // Act
+        Func<Task> act = () => handler.Handle(command, CancellationToken.None);
+
+        // Assert
+        await act.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("*ORD_DUP_01*MT_ACTIVE_01*");
+        _mutasiBrgRepoMock.Verify(x => x.SaveChanges(It.IsAny<MutasiBrgModel>()), Times.Never);
+        _mutasiBrgRepoMock.Verify(x => x.SaveChanges(It.IsAny<MutasiBrgModel>(), It.IsAny<IDbConnection>(), It.IsAny<IDbTransaction>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task CreateDraft_WhenUpdatingExistingDraft_OnApprovedOrderMutasi_SucceedsEvenIfActiveDraftExists()
+    {
+        // Arrange
+        var asal = LayananType.Default with { LayananId = "GUD01", LayananName = "Gudang Sentral" };
+        var tujuan = LayananType.Default with { LayananId = "POLI01", LayananName = "Poli Gigi" };
+
+        _layananRepoMock.Setup(x => x.LoadEntity(It.Is<ILayananKey>(k => k.LayananId == "GUD01")))
+            .Returns(MayBe.From(asal));
+        _layananRepoMock.Setup(x => x.LoadEntity(It.Is<ILayananKey>(k => k.LayananId == "POLI01")))
+            .Returns(MayBe.From(tujuan));
+
+        var orderMutasi = new OrderMutasiModel(
+            orderMutasiId: "ORD_UPD_01",
+            orderMutasiDate: DateTime.Now.AddDays(-1),
+            state: OrderMutasiStateEnum.Approved,
+            layananOrder: tujuan.ToReff(),
+            layananTujuan: asal.ToReff(),
+            approval: new ApprovalType("APPROVER", DateTime.Now),
+            rejection: ApprovalType.Default,
+            orderNote: "Permintaan",
+            auditTrail: AuditTrailType.Default,
+            listItem: []);
+
+        var existingDraft = MutasiBrgModel.Create(
+            "MT2600088A", DateTime.Now, asal.ToReff(), tujuan.ToReff(), "ORD_UPD_01", "Old Note", "USER01");
+
+        _orderMutasiRepoMock.Setup(x => x.LoadEntityForUpdate(
+                It.Is<IOrderMutasiKey>(k => k.OrderMutasiId == "ORD_UPD_01"),
+                It.IsAny<IDbConnection>(),
+                It.IsAny<IDbTransaction>()))
+            .Returns(MayBe.From(orderMutasi));
+        _mutasiBrgRepoMock.Setup(x => x.LoadEntityForUpdate(
+                It.Is<IMutasiBrgKey>(k => k.MutasiBrgId == "MT2600088A"),
+                It.IsAny<IDbConnection>(),
+                It.IsAny<IDbTransaction>()))
+            .Returns(MayBe.From(existingDraft));
+
+        var handler = CreateCreateDraftAtomicHandler();
+        var command = new MutasiBrgCreateDraftCommand(
+            "GUD01", "POLI01", OrderMutasiId: "ORD_UPD_01", DispatchNote: "Updated Note", MutasiBrgId: "MT2600088A");
+
+        // Act
+        var response = await handler.Handle(command, CancellationToken.None);
+
+        // Assert
+        response.MutasiBrgId.Should().Be("MT2600088A");
+        _mutasiBrgRepoMock.Verify(x => x.FindActiveDraftIdByOrderMutasi(
+            It.IsAny<string>(), It.IsAny<IDbConnection?>(), It.IsAny<IDbTransaction?>()), Times.Never);
+        _mutasiBrgRepoMock.Verify(x => x.SaveChanges(
+            It.Is<MutasiBrgModel>(m => m.MutasiBrgId == "MT2600088A" && m.DispatchNote == "Updated Note"),
+            It.IsAny<IDbConnection>(),
+            It.IsAny<IDbTransaction>()), Times.Once);
+    }
+
+    [Theory]
+    [InlineData(OrderMutasiStateEnum.Completed, "")]
+    [InlineData(OrderMutasiStateEnum.ForceClosed, "")]
+    [InlineData(OrderMutasiStateEnum.Cancelled, "")]
+    [InlineData(OrderMutasiStateEnum.Completed, "MT_ORPHAN_01")]
+    [InlineData(OrderMutasiStateEnum.ForceClosed, "MT_ORPHAN_02")]
+    [InlineData(OrderMutasiStateEnum.Cancelled, "MT_ORPHAN_03")]
+    public async Task CreateDraft_WhenOrderMutasiIsTerminal_ThrowsInvalidOperationException(
+        OrderMutasiStateEnum terminalState,
+        string mutasiBrgId)
+    {
+        // Arrange
+        var asal = LayananType.Default with { LayananId = "GUD01", LayananName = "Gudang Sentral" };
+        var tujuan = LayananType.Default with { LayananId = "POLI01", LayananName = "Poli Gigi" };
+
+        _layananRepoMock.Setup(x => x.LoadEntity(It.Is<ILayananKey>(k => k.LayananId == "GUD01")))
+            .Returns(MayBe.From(asal));
+        _layananRepoMock.Setup(x => x.LoadEntity(It.Is<ILayananKey>(k => k.LayananId == "POLI01")))
+            .Returns(MayBe.From(tujuan));
+
+        var terminalOrder = new OrderMutasiModel(
+            orderMutasiId: "ORD_TERM_01",
+            orderMutasiDate: DateTime.Now.AddDays(-1),
+            state: terminalState,
+            layananOrder: tujuan.ToReff(),
+            layananTujuan: asal.ToReff(),
+            approval: new ApprovalType("APPROVER", DateTime.Now),
+            rejection: ApprovalType.Default,
+            orderNote: "Permintaan",
+            auditTrail: AuditTrailType.Default,
+            listItem: []);
+
+        _orderMutasiRepoMock.Setup(x => x.LoadEntityForUpdate(
+                It.Is<IOrderMutasiKey>(k => k.OrderMutasiId == "ORD_TERM_01"),
+                It.IsAny<IDbConnection>(),
+                It.IsAny<IDbTransaction>()))
+            .Returns(MayBe.From(terminalOrder));
+
+        var handler = CreateCreateDraftAtomicHandler();
+        var command = new MutasiBrgCreateDraftCommand(
+            "GUD01", "POLI01", OrderMutasiId: "ORD_TERM_01", MutasiBrgId: mutasiBrgId, UserId: "USER01");
+
+        // Act
+        Func<Task> act = () => handler.Handle(command, CancellationToken.None);
+
+        // Assert
+        await act.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage($"*{terminalState}*");
+        _mutasiBrgRepoMock.Verify(x => x.SaveChanges(
+            It.IsAny<MutasiBrgModel>(), It.IsAny<IDbConnection>(), It.IsAny<IDbTransaction>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task CreateDraft_WhenOrderMutasiIsPartiallyFulfilled_AndNoActiveDraftExists_CreatesNewDraftSuccessfully()
+    {
+        // Arrange
+        var asal = LayananType.Default with { LayananId = "GUD01", LayananName = "Gudang Sentral" };
+        var tujuan = LayananType.Default with { LayananId = "POLI01", LayananName = "Poli Gigi" };
+
+        _layananRepoMock.Setup(x => x.LoadEntity(It.Is<ILayananKey>(k => k.LayananId == "GUD01")))
+            .Returns(MayBe.From(asal));
+        _layananRepoMock.Setup(x => x.LoadEntity(It.Is<ILayananKey>(k => k.LayananId == "POLI01")))
+            .Returns(MayBe.From(tujuan));
+
+        var partialOrder = new OrderMutasiModel(
+            orderMutasiId: "ORD_PART_01",
+            orderMutasiDate: DateTime.Now.AddDays(-1),
+            state: OrderMutasiStateEnum.PartiallyFulfilled,
+            layananOrder: tujuan.ToReff(),
+            layananTujuan: asal.ToReff(),
+            approval: new ApprovalType("APPROVER", DateTime.Now),
+            rejection: ApprovalType.Default,
+            orderNote: "Permintaan bertahap",
+            auditTrail: AuditTrailType.Default,
+            listItem: []);
+
+        _orderMutasiRepoMock.Setup(x => x.LoadEntityForUpdate(
+                It.Is<IOrderMutasiKey>(k => k.OrderMutasiId == "ORD_PART_01"),
+                It.IsAny<IDbConnection>(),
+                It.IsAny<IDbTransaction>()))
+            .Returns(MayBe.From(partialOrder));
+        _mutasiBrgRepoMock.Setup(x => x.FindActiveDraftIdByOrderMutasi(
+                "ORD_PART_01",
+                It.IsAny<IDbConnection?>(),
+                It.IsAny<IDbTransaction?>()))
+            .Returns((string?)null);
+
+        var handler = CreateCreateDraftAtomicHandler();
+        var command = new MutasiBrgCreateDraftCommand("GUD01", "POLI01", OrderMutasiId: "ORD_PART_01", UserId: "USER01");
+
+        // Act
+        var response = await handler.Handle(command, CancellationToken.None);
+
+        // Assert
+        response.MutasiBrgId.Should().NotBeNullOrWhiteSpace();
+        _mutasiBrgRepoMock.Verify(x => x.SaveChanges(
+            It.Is<MutasiBrgModel>(m => m.OrderMutasiId == "ORD_PART_01" && m.State == MutasiBrgStateEnum.Draft),
+            It.IsAny<IDbConnection>(),
+            It.IsAny<IDbTransaction>()), Times.Once);
+    }
+
     #endregion
 
     #region ADD ITEM COMMAND TESTS

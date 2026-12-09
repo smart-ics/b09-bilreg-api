@@ -100,6 +100,39 @@ public class OrderMutasiQueriesTest
         var act = async () => await sut.Handle(query, CancellationToken.None);
         await act.Should().ThrowAsync<ArgumentException>();
     }
+
+    [Fact]
+    public async Task OrderMutasiGetHandler_WhenMutasiBrgRepoProvidedAndActiveDraftExists_ReturnsActiveDraftMutasiBrgId()
+    {
+        // Arrange
+        var orderId = "ORD-DRAFT-01";
+        var model = new OrderMutasiModel(
+            orderId,
+            new DateTime(2026, 10, 27, 8, 30, 0),
+            OrderMutasiStateEnum.Approved,
+            new LayananReff("L01", "Apotek Rawat Jalan"),
+            new LayananReff("L02", "Gudang Farmasi"),
+            new ApprovalType("APPR_USER", new DateTime(2026, 10, 27, 9, 0, 0)),
+            ApprovalType.Default,
+            "Segera kirim",
+            AuditTrailType.Create("USER01", new DateTime(2026, 10, 27, 8, 0, 0)),
+            []);
+
+        _orderMutasiRepoMock.Setup(x => x.LoadEntity(It.Is<IOrderMutasiKey>(k => k.OrderMutasiId == orderId)))
+            .Returns(MayBe.From(model));
+
+        var mutasiBrgRepoMock = new Mock<IMutasiBrgRepo>();
+        mutasiBrgRepoMock.Setup(x => x.FindActiveDraftIdByOrderMutasi(orderId, null, null))
+            .Returns("MT2600010A");
+
+        var sut = new OrderMutasiGetHandler(_orderMutasiRepoMock.Object, mutasiBrgRepoMock.Object);
+
+        // Act
+        var result = await sut.Handle(new OrderMutasiGetQuery(orderId), CancellationToken.None);
+
+        // Assert
+        result.ActiveDraftMutasiBrgId.Should().Be("MT2600010A");
+    }
     #endregion
 
     #region OrderMutasiDraftStateGetQuery Tests
@@ -342,6 +375,53 @@ public class OrderMutasiQueriesTest
         result[0].OrderMutasiId.Should().Be("ORD-APP-03");
         result[0].State.Should().Be(nameof(OrderMutasiStateEnum.PartiallyFulfilled));
         _orderMutasiRepoMock.Verify(x => x.ListApprovedState(It.IsAny<Periode>(), "L03"), Times.Once);
+    }
+
+    [Fact]
+    public async Task OrderMutasiApprovedListHandler_WhenMutasiBrgRepoProvided_PopulatesActiveDraftMutasiBrgId()
+    {
+        // Arrange
+        var headerWithDraft = new OrderMutasiHeaderView(
+            "ORD-APP-10",
+            new DateTime(2026, 10, 27, 10, 0, 0),
+            OrderMutasiStateEnum.Approved,
+            new LayananReff("L01", "Poli Gigi"),
+            new LayananReff("L03", "Farmasi Pusat"),
+            OrderMutasiPriorityEnum.Cito,
+            "Ada draf");
+        var headerWithoutDraft = new OrderMutasiHeaderView(
+            "ORD-APP-11",
+            new DateTime(2026, 10, 27, 11, 0, 0),
+            OrderMutasiStateEnum.PartiallyFulfilled,
+            new LayananReff("L02", "IGD"),
+            new LayananReff("L03", "Farmasi Pusat"),
+            OrderMutasiPriorityEnum.Rutin,
+            "Belum ada draf");
+
+        _orderMutasiRepoMock.Setup(x => x.ListApprovedState(It.IsAny<Periode>()))
+            .Returns([headerWithDraft, headerWithoutDraft]);
+
+        var mutasiBrgRepoMock = new Mock<IMutasiBrgRepo>();
+        mutasiBrgRepoMock
+            .Setup(x => x.ListActiveDraftIdsByOrderMutasiIds(It.IsAny<IEnumerable<string>>()))
+            .Returns(new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["ORD-APP-10"] = "MT2600055A"
+            });
+
+        var sut = new OrderMutasiApprovedListHandler(_orderMutasiRepoMock.Object, mutasiBrgRepoMock.Object);
+        var query = new OrderMutasiApprovedListQuery("2026-10-01", "2026-10-31");
+
+        // Act
+        var result = (await sut.Handle(query, CancellationToken.None)).ToList();
+
+        // Assert
+        result.Should().HaveCount(2);
+        result[0].OrderMutasiId.Should().Be("ORD-APP-10");
+        result[0].ActiveDraftMutasiBrgId.Should().Be("MT2600055A");
+        result[1].OrderMutasiId.Should().Be("ORD-APP-11");
+        result[1].ActiveDraftMutasiBrgId.Should().BeNull();
+        mutasiBrgRepoMock.Verify(x => x.ListActiveDraftIdsByOrderMutasiIds(It.IsAny<IEnumerable<string>>()), Times.Once);
     }
     #endregion
 
