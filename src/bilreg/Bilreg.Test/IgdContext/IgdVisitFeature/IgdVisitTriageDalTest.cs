@@ -106,4 +106,62 @@ public class IgdVisitTriageDalTest
         dto.VoidReason.Should().Be("Input ganda");
         restored.Should().BeEquivalentTo(model);
     }
+
+    [Fact]
+    public void DtoRoundTrip_PreservesTtvValues()
+    {
+        var model = IgdVisitTriageType.Default with
+        {
+            NoTriage = 3,
+            Method = TriageMethodEnum.Ats,
+            Level = TriageLevelEnum.Ats3,
+            Color = TriageColorEnum.Yellow,
+            Sistole = 125,
+            Diastole = 82,
+            HeartRate = 92,
+            RespiratoryRate = 20,
+            Spo2 = 97,
+            BodyTemp = 36.8m,
+        };
+
+        var dto = IgdVisitTriageDto.FromModel("IGV000000001", model);
+        var restored = dto.ToModel();
+
+        dto.Sistole.Should().Be(125);
+        dto.Diastole.Should().Be(82);
+        dto.HeartRate.Should().Be(92);
+        dto.RespiratoryRate.Should().Be(20);
+        dto.Spo2.Should().Be(97);
+        dto.BodyTemp.Should().Be(36.8m);
+        restored.Should().BeEquivalentTo(model);
+    }
+
+    [Fact]
+    public void DtoRoundTrip_PreservesPartialZeroAndNullTtvValues()
+    {
+        var model = IgdVisitTriageType.Default with
+        {
+            NoTriage = 4,
+            Method = TriageMethodEnum.Ats,
+            Level = TriageLevelEnum.Ats1,
+            Color = TriageColorEnum.Red,
+            Sistole = 0,
+            Diastole = null,
+            HeartRate = 0,
+            RespiratoryRate = null,
+            Spo2 = 0,
+            BodyTemp = null,
+        };
+
+        var dto = IgdVisitTriageDto.FromModel("IGV000000001", model);
+        var restored = dto.ToModel();
+
+        dto.Sistole.Should().Be(0);
+        dto.Diastole.Should().BeNull();
+        dto.HeartRate.Should().Be(0);
+        dto.RespiratoryRate.Should().BeNull();
+        dto.Spo2.Should().Be(0);
+        dto.BodyTemp.Should().BeNull();
+        restored.Should().BeEquivalentTo(model);
+    }
 }

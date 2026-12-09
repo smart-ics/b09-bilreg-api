@@ -49,7 +49,13 @@ public class IgdVisitController : Controller
             body.IsManualOverrideBlack,
             body.OverrideReason,
             body.Notes,
-            body.UserId);
+            body.UserId,
+            body.Sistole,
+            body.Diastole,
+            body.HeartRate,
+            body.RespiratoryRate,
+            body.Spo2,
+            body.BodyTemp);
         var result = await _mediator.Send(cmd);
         return Ok(new JSendOk(result));
     }
@@ -68,7 +74,13 @@ public class IgdVisitController : Controller
             body.IsManualOverrideBlack,
             body.OverrideReason,
             body.Notes,
-            body.UserId);
+            body.UserId,
+            body.Sistole,
+            body.Diastole,
+            body.HeartRate,
+            body.RespiratoryRate,
+            body.Spo2,
+            body.BodyTemp);
         var result = await _mediator.Send(cmd);
         return Ok(new JSendOk(result));
     }
@@ -215,7 +227,13 @@ public record IgdVisitAssessTriageBody(
     bool IsManualOverrideBlack,
     string OverrideReason,
     string Notes,
-    string UserId);
+    string UserId,
+    int? Sistole = null,
+    int? Diastole = null,
+    int? HeartRate = null,
+    int? RespiratoryRate = null,
+    int? Spo2 = null,
+    decimal? BodyTemp = null);
 public record IgdAssignBedBody(string BedIgdId, string UserId);
 public record IgdTransferBedBody(string TargetBedIgdId, string Reason, string? Notes, string UserId);
 public record IgdCheckOutBedBody(string UserId);

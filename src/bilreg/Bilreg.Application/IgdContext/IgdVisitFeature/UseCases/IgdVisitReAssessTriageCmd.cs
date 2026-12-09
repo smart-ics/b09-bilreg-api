@@ -25,7 +25,13 @@ public record IgdVisitReAssessTriageCmd(
     bool IsManualOverrideBlack,
     string OverrideReason,
     string Notes,
-    string UserId)
+    string UserId,
+    int? Sistole = null,
+    int? Diastole = null,
+    int? HeartRate = null,
+    int? RespiratoryRate = null,
+    int? Spo2 = null,
+    decimal? BodyTemp = null)
     : IRequest<IgdVisitAssessTriageResponse>, IIgdVisitKey;
 
 public class IgdVisitReAssessTriageHandler : IRequestHandler<IgdVisitReAssessTriageCmd, IgdVisitAssessTriageResponse>
@@ -72,6 +78,14 @@ public class IgdVisitReAssessTriageHandler : IRequestHandler<IgdVisitReAssessTri
         Guard.Against.OutOfRange(request.GcsMotorScore, nameof(request.GcsMotorScore), 1, 6);
         Guard.Against.OutOfRange(request.GcsVoiceScore, nameof(request.GcsVoiceScore), 1, 5);
 
+        var vitalSign = IgdVisitVitalSignValidator.ValidateAndCreate(
+            request.Sistole,
+            request.Diastole,
+            request.HeartRate,
+            request.RespiratoryRate,
+            request.Spo2,
+            request.BodyTemp);
+
         if (request.IsManualOverrideBlack)
         {
             if (string.IsNullOrWhiteSpace(request.OverrideReason) || request.OverrideReason.Trim() == "-")
@@ -107,7 +121,8 @@ public class IgdVisitReAssessTriageHandler : IRequestHandler<IgdVisitReAssessTri
             overrideByUserId: request.UserId,
             overrideReason: request.OverrideReason?.Trim() ?? "-",
             nextReTriageAt: triageResult.NextReTriageAt,
-            audit: audit);
+            audit: audit,
+            vitalSign: vitalSign);
 
         using (var trans = TransHelper.NewScope())
         {

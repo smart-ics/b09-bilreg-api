@@ -8,6 +8,7 @@ using Bilreg.Application.IgdContext.IgdVisitSmassTaskFeature;
 using Bilreg.Application.IgdContext.Integration;
 using Bilreg.Domain.AdmisiContext.PpaFeature;
 using Bilreg.Domain.IgdContext.IgdVisitFeature;
+using Bilreg.Domain.IgdContext.IgdVisitSmassTaskFeature;
 using Bilreg.Domain.PasienContext.PasienFeature;
 using Bilreg.Domain.Shared.Helpers.CommonValueObjects;
 using Bilreg.Test.Shared;
@@ -265,5 +266,189 @@ public class IgdVisitAssessTriageHandlerTest
 
         _ppaRepo.Verify(r => r.LoadEntity(It.IsAny<IPpaKey>()), Times.Never);
         _visitRepo.Verify(r => r.SaveChanges(It.IsAny<IgdVisitModel>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task Handle_WithValidTtv_StoresVitalSignAndForwardsToSmassPayload()
+    {
+        // Arrange
+        _options.EnableSmassIntegration = true;
+        _options.SmassTriagePaperId = "PP-ICS-TRGE";
+        _options.SmassLayananId = "LY-IGD";
+
+        var visit = CreateTestVisit();
+        _visitRepo.Setup(r => r.LoadEntity(It.Is<IIgdVisitKey>(k => k.IgdVisitId == IgdVisitId)))
+            .Returns(MayBe.From(visit));
+        _smassTaskRepo.Setup(r => r.FindByBusinessKey(visit.IgdVisitId, It.IsAny<int>(), It.IsAny<SmassTaskTypeEnum>()))
+            .Returns(MayBe<Domain.IgdContext.IgdVisitSmassTaskFeature.IgdVisitSmassTaskModel>.None);
+
+        SmassGenerateIgdTriageRequest? capturedPayload = null;
+        _smassGateway.Setup(g => g.GenerateIgdTriage(It.IsAny<SmassGenerateIgdTriageRequest>(), It.IsAny<CancellationToken>()))
+            .Callback<SmassGenerateIgdTriageRequest, CancellationToken>((req, _) => capturedPayload = req)
+            .ReturnsAsync(new SmassGatewayResult(true, "AS-TTV-01", null));
+
+        var cmd = new IgdVisitAssessTriageCmd(
+            IgdVisitId: IgdVisitId,
+            AirwaysScore: 0,
+            BreathingScore: 3,
+            BloodCirculationScore: 2,
+            GcsEyeScore: 4,
+            GcsMotorScore: 6,
+            GcsVoiceScore: 5,
+            IsManualOverrideBlack: false,
+            OverrideReason: "",
+            Notes: "Triase dengan TTV",
+            UserId: NurseUserId,
+            Sistole: 120,
+            Diastole: 80,
+            HeartRate: 88,
+            RespiratoryRate: 20,
+            Spo2: 98,
+            BodyTemp: 36.7m);
+
+        var sut = CreateSut();
+
+        // Act
+        var response = await sut.Handle(cmd, CancellationToken.None);
+
+        // Assert
+        response.TriageLevel.Should().Be("ATS3");
+        response.TriageColor.Should().Be("YELLOW");
+        visit.Triage.Sistole.Should().Be(120);
+        visit.Triage.Diastole.Should().Be(80);
+        visit.Triage.HeartRate.Should().Be(88);
+        visit.Triage.RespiratoryRate.Should().Be(20);
+        visit.Triage.Spo2.Should().Be(98);
+        visit.Triage.BodyTemp.Should().Be(36.7m);
+
+        capturedPayload.Should().NotBeNull();
+        capturedPayload!.Sistole.Should().Be(120);
+        capturedPayload.Diastole.Should().Be(80);
+        capturedPayload.HeartRate.Should().Be(88);
+        capturedPayload.RespiratoryRate.Should().Be(20);
+        capturedPayload.Spo2.Should().Be(98);
+        capturedPayload.BodyTemp.Should().Be(36.7m);
+    }
+
+    [Fact]
+    public async Task Handle_WithZeroTtvValues_Succeeds()
+    {
+        // Arrange
+        var visit = CreateTestVisit();
+        _visitRepo.Setup(r => r.LoadEntity(It.Is<IIgdVisitKey>(k => k.IgdVisitId == IgdVisitId)))
+            .Returns(MayBe.From(visit));
+
+        var cmd = new IgdVisitAssessTriageCmd(
+            IgdVisitId: IgdVisitId,
+            AirwaysScore: 0,
+            BreathingScore: 0,
+            BloodCirculationScore: 0,
+            GcsEyeScore: 1,
+            GcsMotorScore: 1,
+            GcsVoiceScore: 1,
+            IsManualOverrideBlack: false,
+            OverrideReason: "",
+            Notes: "Henti jantung / apnea",
+            UserId: NurseUserId,
+            Sistole: 0,
+            Diastole: 0,
+            HeartRate: 0,
+            RespiratoryRate: 0,
+            Spo2: 0,
+            BodyTemp: 25.0m);
+
+        var sut = CreateSut();
+
+        // Act
+        var response = await sut.Handle(cmd, CancellationToken.None);
+
+        // Assert
+        response.Should().NotBeNull();
+        visit.Triage.Sistole.Should().Be(0);
+        visit.Triage.Diastole.Should().Be(0);
+        visit.Triage.HeartRate.Should().Be(0);
+        visit.Triage.RespiratoryRate.Should().Be(0);
+        visit.Triage.Spo2.Should().Be(0);
+        visit.Triage.BodyTemp.Should().Be(25.0m);
+        _visitRepo.Verify(r => r.SaveChanges(It.IsAny<IgdVisitModel>()), Times.Once);
+    }
+
+    [Theory]
+    [InlineData(-1, null, null, null, null, null)]
+    [InlineData(301, null, null, null, null, null)]
+    [InlineData(null, -1, null, null, null, null)]
+    [InlineData(null, 251, null, null, null, null)]
+    [InlineData(null, null, -1, null, null, null)]
+    [InlineData(null, null, 301, null, null, null)]
+    [InlineData(null, null, null, -1, null, null)]
+    [InlineData(null, null, null, 101, null, null)]
+    [InlineData(null, null, null, null, -1, null)]
+    [InlineData(null, null, null, null, 101, null)]
+    [InlineData(null, null, null, null, null, 24.9)]
+    [InlineData(null, null, null, null, null, 45.1)]
+    public async Task Handle_WithOutOfRangeTtv_ThrowsArgumentOutOfRangeException(
+        int? sistole, int? diastole, int? heartRate, int? respiratoryRate, int? spo2, double? bodyTempDouble)
+    {
+        // Arrange
+        decimal? bodyTemp = bodyTempDouble.HasValue ? (decimal)bodyTempDouble.Value : null;
+        var cmd = new IgdVisitAssessTriageCmd(
+            IgdVisitId: IgdVisitId,
+            AirwaysScore: 0,
+            BreathingScore: 3,
+            BloodCirculationScore: 2,
+            GcsEyeScore: 4,
+            GcsMotorScore: 6,
+            GcsVoiceScore: 5,
+            IsManualOverrideBlack: false,
+            OverrideReason: "",
+            Notes: "Invalid TTV",
+            UserId: NurseUserId,
+            Sistole: sistole,
+            Diastole: diastole,
+            HeartRate: heartRate,
+            RespiratoryRate: respiratoryRate,
+            Spo2: spo2,
+            BodyTemp: bodyTemp);
+
+        var sut = CreateSut();
+
+        // Act
+        var act = () => sut.Handle(cmd, CancellationToken.None);
+
+        // Assert
+        await act.Should().ThrowAsync<ArgumentOutOfRangeException>();
+        _visitRepo.Verify(r => r.SaveChanges(It.IsAny<IgdVisitModel>()), Times.Never);
+    }
+
+    [Theory]
+    [InlineData(120, 120)]
+    [InlineData(110, 120)]
+    public async Task Handle_WhenDiastoleGreaterOrEqualSistoleAndBothPositive_ThrowsArgumentException(int sistole, int diastole)
+    {
+        // Arrange
+        var cmd = new IgdVisitAssessTriageCmd(
+            IgdVisitId: IgdVisitId,
+            AirwaysScore: 0,
+            BreathingScore: 3,
+            BloodCirculationScore: 2,
+            GcsEyeScore: 4,
+            GcsMotorScore: 6,
+            GcsVoiceScore: 5,
+            IsManualOverrideBlack: false,
+            OverrideReason: "",
+            Notes: "Invalid BP",
+            UserId: NurseUserId,
+            Sistole: sistole,
+            Diastole: diastole);
+
+        var sut = CreateSut();
+
+        // Act
+        var act = () => sut.Handle(cmd, CancellationToken.None);
+
+        // Assert
+        await act.Should().ThrowAsync<ArgumentException>()
+            .WithMessage("*Diastole*Sistole*");
+        _visitRepo.Verify(r => r.SaveChanges(It.IsAny<IgdVisitModel>()), Times.Never);
     }
 }

@@ -33,14 +33,16 @@ public class IgdVisitTriageDal : IIgdVisitTriageDal
                 GcsEyeScore, GcsMotorScore, GcsVoiceScore,
                 IsManualOverrideBlack, OverrideByUserId, OverrideReason, OverrideDateTime,
                 AssessmentDateTime, AssessorUserId, Notes,
-                IsVoided, VoidUserId, VoidDateTime, VoidReason)
+                IsVoided, VoidUserId, VoidDateTime, VoidReason,
+                Sistole, Diastole, HeartRate, RespiratoryRate, Spo2, BodyTemp)
             VALUES (
                 @IgdVisitId, @NoTriage, @TriageMethod, @TriageLevel, @TriageColor,
                 @AirwaysScore, @BreathingScore, @BloodCirculationScore,
                 @GcsEyeScore, @GcsMotorScore, @GcsVoiceScore,
                 @IsManualOverrideBlack, @OverrideByUserId, @OverrideReason, @OverrideDateTime,
                 @AssessmentDateTime, @AssessorUserId, @Notes,
-                @IsVoided, @VoidUserId, @VoidDateTime, @VoidReason)
+                @IsVoided, @VoidUserId, @VoidDateTime, @VoidReason,
+                @Sistole, @Diastole, @HeartRate, @RespiratoryRate, @Spo2, @BodyTemp)
             """;
 
         var dp = new DynamicParameters();
@@ -66,6 +68,12 @@ public class IgdVisitTriageDal : IIgdVisitTriageDal
         dp.AddParam("@VoidUserId", dto.VoidUserId, SqlDbType.VarChar);
         dp.AddParam("@VoidDateTime", dto.VoidDateTime, SqlDbType.DateTime);
         dp.AddParam("@VoidReason", dto.VoidReason, SqlDbType.VarChar);
+        dp.AddParam("@Sistole", dto.Sistole, SqlDbType.Int);
+        dp.AddParam("@Diastole", dto.Diastole, SqlDbType.Int);
+        dp.AddParam("@HeartRate", dto.HeartRate, SqlDbType.Int);
+        dp.AddParam("@RespiratoryRate", dto.RespiratoryRate, SqlDbType.Int);
+        dp.AddParam("@Spo2", dto.Spo2, SqlDbType.Int);
+        dp.AddParam("@BodyTemp", dto.BodyTemp, SqlDbType.Decimal);
 
         using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
         conn.Execute(sql, dp);
@@ -91,7 +99,8 @@ public class IgdVisitTriageDal : IIgdVisitTriageDal
                 GcsEyeScore, GcsMotorScore, GcsVoiceScore,
                 IsManualOverrideBlack, OverrideByUserId, OverrideReason, OverrideDateTime,
                 AssessmentDateTime, AssessorUserId, Notes,
-                IsVoided, VoidUserId, VoidDateTime, VoidReason
+                IsVoided, VoidUserId, VoidDateTime, VoidReason,
+                Sistole, Diastole, HeartRate, RespiratoryRate, Spo2, BodyTemp
             FROM BILRG_IgdVisitTriage
             WHERE IgdVisitId = @IgdVisitId
             ORDER BY NoTriage
