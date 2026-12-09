@@ -17,6 +17,7 @@ public class EmrLabelOutboundQueueModel : IEmrLabelOutboundQueueKey
     private static readonly DateTime EmptyDate = new(3000, 1, 1);
 
     public const string DefaultTargetEndpoint = "api/Label/genLabelFromBilreg";
+    public const string DeleteEndpointPrefix = "DELETE ";
 
     private EmrLabelOutboundQueueModel(
         string queueId,
@@ -165,6 +166,13 @@ public class EmrLabelOutboundQueueModel : IEmrLabelOutboundQueueKey
     public string LabelTypeId { get; init; }
     public string SourceContext { get; init; }
     public string TargetEndpoint { get; private set; }
+    public bool IsDeleteOperation =>
+        TargetEndpoint.StartsWith(DeleteEndpointPrefix, StringComparison.OrdinalIgnoreCase);
+
+    public string ResolveEffectiveEndpoint() =>
+        IsDeleteOperation
+            ? TargetEndpoint[DeleteEndpointPrefix.Length..].TrimStart()
+            : TargetEndpoint;
     public string PayloadJson { get; private set; }
     public EmrLabelQueueStatusEnum Status { get; private set; }
     public int RetryCount { get; private set; }

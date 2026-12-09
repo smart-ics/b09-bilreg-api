@@ -405,6 +405,7 @@
     <Build Include="IgdContext\IgdVisitSmassTaskFeature\BILRG_IgdVisitSmassTask.sql" />
     <Build Include="IgdContext\RedirectRajalFeature\BILRG_RedirectRajal.sql" />
     <Build Include="IgdContext\TindakanIgdFeature\BILRG_TindakanIgd.sql" />
+    <None Include="IgdContext\TindakanIgdFeature\BILRG_TindakanIgd_EmrLabelId_Alter.sql" />
     <Build Include="IgdContext\TindakanIgdFeature\BILRG_TindakanIgdPpa.sql" />
     <Build Include="IgdContext\TindakanIgdFeature\BILRG_TindakanIgdBarang.sql" />
     <None Include="IgdContext\BILRG_Igd_TindakanBhp_Alignment_Migration.sql" />
