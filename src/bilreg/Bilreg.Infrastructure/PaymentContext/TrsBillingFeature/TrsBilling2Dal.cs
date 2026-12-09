@@ -1,6 +1,5 @@
 using System.Data;
 using System.Data.SqlClient;
-using Bilreg.Application.Shared;
 using Bilreg.Domain.AdmisiContext.RegFeature;
 using Bilreg.Domain.PaymentContext.TrsBillFeature;
 using Bilreg.Domain.PaymentContext.TrsBillingFeature;
@@ -22,15 +21,11 @@ public interface ITrsBilling2Dal :
 public class TrsBilling2Dal : ITrsBilling2Dal
 {
     private readonly DatabaseOptions _opt;
-    private readonly ISqlConnectionScope _connectionScope;
 
-    public TrsBilling2Dal(IOptions<DatabaseOptions> opt, ISqlConnectionScope? connectionScope = null)
+    public TrsBilling2Dal(IOptions<DatabaseOptions> opt)
     {
         _opt = opt.Value;
-        _connectionScope = connectionScope ?? new SqlConnectionScope(opt);
     }
-
-    private SqlConnection GetConnection() => _connectionScope.GetConnection();
     
     public void Insert(IEnumerable<TaTrsBilling2Dto> models)
     {
@@ -53,7 +48,7 @@ public class TrsBilling2Dal : ITrsBilling2Dal
         
         var listBill2 = models.ToList();
         
-        var conn = GetConnection();
+        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
         var result = conn.Execute(sql, listBill2.Select(item => new
         {
             fs_kd_trs = item.fs_kd_trs,
@@ -87,7 +82,7 @@ public class TrsBilling2Dal : ITrsBilling2Dal
             """;
         var dp = new DynamicParameters();
         dp.AddParam("@fs_kd_trs", key.TrsBillingId, SqlDbType.VarChar);
-        var conn = GetConnection();
+        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
         conn.Execute(sql, dp);
     }
     
@@ -140,7 +135,7 @@ public class TrsBilling2Dal : ITrsBilling2Dal
             WHERE
                 {whereClause}
             """;
-        var conn = GetConnection();
+        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
         return conn.Read<TaTrsBilling2Dto>(sql, dp);
     }
 }

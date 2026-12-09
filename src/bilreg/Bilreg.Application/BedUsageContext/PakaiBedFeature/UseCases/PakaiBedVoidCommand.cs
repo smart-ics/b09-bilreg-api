@@ -69,7 +69,6 @@ namespace Bilreg.Application.BedUsageContext.PakaiBedFeature.UseCases
         private readonly IRoomChargeRepo? _roomChargeRepo;
         private readonly ITrsBillingRepo? _trsBillingRepo;
         private readonly ITataRekeningRepo? _tataRekeningRepo;
-        private readonly ISqlConnectionScope? _connectionScope;
 
         public PakaiBedDeleteCommandHandler(
             IPakaiBedRepo pakaiBedRepo, 
@@ -88,8 +87,7 @@ namespace Bilreg.Application.BedUsageContext.PakaiBedFeature.UseCases
             IBhpRanapRepo? bhpRanapRepo = null,
             IRoomChargeRepo? roomChargeRepo = null,
             ITrsBillingRepo? trsBillingRepo = null,
-            ITataRekeningRepo? tataRekeningRepo = null,
-            ISqlConnectionScope? connectionScope = null)
+            ITataRekeningRepo? tataRekeningRepo = null)
         {
             _pakaiBedRepo = pakaiBedRepo;
             _auditRepo = auditRepo;
@@ -108,7 +106,6 @@ namespace Bilreg.Application.BedUsageContext.PakaiBedFeature.UseCases
             _roomChargeRepo = roomChargeRepo;
             _trsBillingRepo = trsBillingRepo;
             _tataRekeningRepo = tataRekeningRepo;
-            _connectionScope = connectionScope;
         }
 
         public async Task Handle(PakaiBedVoidCommand request, CancellationToken cancellationToken)
@@ -168,9 +165,6 @@ namespace Bilreg.Application.BedUsageContext.PakaiBedFeature.UseCases
             var snapshotJson = AuditLogSnapshotJson.Serialize(saved);
             var occurredAt = _tglJamProvider.Now;
             var affectedBangsalIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-            // Prime shared connection scope before transaction
-            _connectionScope?.GetConnection();
 
             // Pre-fetch read-only data before opening TransactionScope
             var activeRoomCharges = GetActiveRoomChargesForPakaiBed(saved.Reg.RegId, request.PakaiBedId);

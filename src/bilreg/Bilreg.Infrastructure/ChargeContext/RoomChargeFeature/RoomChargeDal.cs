@@ -1,6 +1,5 @@
 using System.Data;
 using System.Data.SqlClient;
-using Bilreg.Application.Shared;
 using Bilreg.Domain.ChargeContext.RoomChargeFeature;
 using Bilreg.Infrastructure.Shared.Helpers;
 using Dapper;
@@ -12,15 +11,11 @@ namespace Bilreg.Infrastructure.ChargeContext.RoomChargeFeature;
 public class RoomChargeDal : IRoomChargeDal
 {
     private readonly DatabaseOptions _opt;
-    private readonly ISqlConnectionScope _connectionScope;
 
-    public RoomChargeDal(IOptions<DatabaseOptions> opt, ISqlConnectionScope? connectionScope = null)
+    public RoomChargeDal(IOptions<DatabaseOptions> opt)
     {
         _opt = opt.Value;
-        _connectionScope = connectionScope ?? new SqlConnectionScope(opt);
     }
-
-    private SqlConnection GetConnection() => _connectionScope.GetConnection();
 
     private static string SafeTruncate(string? val, int maxLen)
     {
@@ -44,7 +39,7 @@ public class RoomChargeDal : IRoomChargeDal
                 @fb_gen_nm_kelas, @fs_kd_tipe_jaminan, @fn_nilai_klaim, @fs_kd_trs_dx)
             """;
 
-        var conn = GetConnection();
+        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
         conn.Execute(sql, MapParams(dto));
 
         if (string.Equals(dto.RoomChargeStatus, "Reversed", StringComparison.OrdinalIgnoreCase))
@@ -75,7 +70,7 @@ public class RoomChargeDal : IRoomChargeDal
             WHERE fs_kd_trs = @fs_kd_trs
             """;
 
-        var conn = GetConnection();
+        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
         conn.Execute(sql, MapParams(dto));
 
         if (string.Equals(dto.RoomChargeStatus, "Reversed", StringComparison.OrdinalIgnoreCase))
@@ -92,7 +87,7 @@ public class RoomChargeDal : IRoomChargeDal
         if (existing is null)
             return;
 
-        var conn = GetConnection();
+        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
         RecordVoidLog(conn, existing, userId, occurredAt);
 
         const string sqlDelete = """
@@ -120,7 +115,7 @@ public class RoomChargeDal : IRoomChargeDal
         var dp = new DynamicParameters();
         dp.AddParam("@RoomChargeId", SafeTruncate(roomChargeId, 15), SqlDbType.VarChar);
 
-        var conn = GetConnection();
+        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
         return conn.ReadSingle<RoomChargeDto>(sql, dp);
     }
 
@@ -140,7 +135,7 @@ public class RoomChargeDal : IRoomChargeDal
         dp.AddParam("@PakaiBedId", SafeTruncate(pakaiBedId, 12), SqlDbType.VarChar);
         dp.AddParam("@ChargeCycleDate", SafeTruncate(chargeCycleDate, 10), SqlDbType.VarChar);
 
-        var conn = GetConnection();
+        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
         var list = conn.Read<RoomChargeDto>(sql, dp);
         return list?.FirstOrDefault();
     }
@@ -156,7 +151,7 @@ public class RoomChargeDal : IRoomChargeDal
         var dp = new DynamicParameters();
         dp.AddParam("@RegId", SafeTruncate(regId, 10), SqlDbType.VarChar);
 
-        var conn = GetConnection();
+        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
         return conn.Read<RoomChargeDto>(sql, dp) ?? [];
     }
 
@@ -176,7 +171,7 @@ public class RoomChargeDal : IRoomChargeDal
         dp.AddParam("@BangsalId", SafeTruncate(bangsalId, 5), SqlDbType.VarChar);
         dp.AddParam("@ChargeCycleDate", SafeTruncate(chargeCycleDate, 10), SqlDbType.VarChar);
 
-        var conn = GetConnection();
+        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
         return conn.Read<RoomChargeDto>(sql, dp) ?? [];
     }
 
