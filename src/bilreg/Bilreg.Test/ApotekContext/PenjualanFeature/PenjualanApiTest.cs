@@ -17,7 +17,9 @@ using Bilreg.Domain.SalesContext.ResepFeature;
 using Bilreg.Domain.Shared.Helpers.CommonValueObjects;
 using Bilreg.Test.ApotekContext.Support;
 using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
 using Nuna.Lib.AutoNumberHelper;
+using Nuna.Lib.ValidationHelper;
 using TipeBrgType = Bilreg.Domain.BrgContext.PricingPolicyFeature.TipeBrgType;
 
 namespace Bilreg.Test.ApotekContext.PenjualanFeature;
@@ -807,6 +809,60 @@ public class PenjualanApiTest
 
         _factory.Harness.PricingPort.CapturedRequests.Should().NotBeEmpty();
         _factory.Harness.PricingPort.CapturedRequests.Should().OnlyContain(r => r.IsRanap);
+    }
+
+    [Fact]
+    public async Task History_DefaultsToToday_AndIncludesVoidedRecords()
+    {
+        using var scope = _factory.Services.CreateScope();
+        var tglJam = scope.ServiceProvider.GetRequiredService<ITglJamProvider>();
+        var today = DateOnly.FromDateTime(tglJam.Now).ToDateTime(new TimeOnly(9, 0));
+        var active = CreateSamplePenjualan("DUHIST001A", "REG001", today);
+        var voided = CreateSamplePenjualan("DUHIST002A", "REG002", today);
+        voided.Void("USER01", today, "Salah input", tataRekeningAllows: true);
+
+        _factory.Harness.PenjualanRepo.SaveChanges(active);
+        _factory.Harness.PenjualanRepo.SaveChanges(voided);
+
+        using var client = _factory.CreateClient();
+        var response = await client.GetAsync("/api/v1/apotek/penjualan/history");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var json = await response.Content.ReadFromJsonAsync<JsonElement>();
+        json.GetProperty("status").GetString().Should().Be("success");
+        var data = json.GetProperty("data");
+        data.GetProperty("page").GetInt32().Should().Be(1);
+        data.GetProperty("pageSize").GetInt32().Should().Be(50);
+        data.GetProperty("totalCount").GetInt32().Should().Be(2);
+        var items = data.GetProperty("items");
+        items.GetArrayLength().Should().Be(2);
+        items.EnumerateArray().Any(x => x.GetProperty("penjualanId").GetString() == "DUHIST002A" && x.GetProperty("isVoid").GetBoolean()).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task History_FiltersByLayananIdAndSearch()
+    {
+        var dt = new DateTime(2026, 12, 5, 10, 0, 0);
+        var p1 = CreateSamplePenjualan("DUHIST003A", "REG101", dt);
+        _factory.Harness.PenjualanRepo.SaveChanges(p1);
+
+        using var client = _factory.CreateClient();
+        var response = await client.GetAsync("/api/v1/apotek/penjualan/history?startDate=2026-12-01&endDate=2026-12-09&layananId=APT01&search=REG101");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var json = await response.Content.ReadFromJsonAsync<JsonElement>();
+        var data = json.GetProperty("data");
+        data.GetProperty("totalCount").GetInt32().Should().Be(1);
+        data.GetProperty("items")[0].GetProperty("penjualanId").GetString().Should().Be("DUHIST003A");
+    }
+
+    [Fact]
+    public async Task History_ReturnsBadRequest_WhenDateRangeExceeds31Days()
+    {
+        using var client = _factory.CreateClient();
+        var response = await client.GetAsync("/api/v1/apotek/penjualan/history?startDate=2026-10-01&endDate=2026-11-05");
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
 
     #endregion

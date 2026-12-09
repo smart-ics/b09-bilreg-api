@@ -625,4 +625,132 @@ public class PenjualanDalTest
         mockBillingDal.Verify(x => x.Delete(It.Is<ITrsBillingKey>(k =>
             k.TrsBillingId == chargeId)), Times.Once);
     }
+
+    [Fact]
+    public void PenjualanDal_BuildHistoryQuery_IncludesVoidByDefault_AndAppliesSargableDateAndFilters()
+    {
+        var (sqlDefault, _) = PenjualanDal.BuildHistoryQuery(
+            new DateOnly(2026, 12, 1),
+            new DateOnly(2026, 12, 9),
+            layananId: null,
+            statusFilter: null,
+            jenisPenjualan: null,
+            search: null,
+            page: 1,
+            pageSize: 50);
+
+        sqlDefault.Should().Contain("LEFT JOIN ta_layanan ly ON aa.fs_kd_layanan = ly.fs_kd_layanan");
+        sqlDefault.Should().Contain("LEFT JOIN ta_tipe_jaminan tj ON aa.fs_kd_tipe_jaminan = tj.fs_kd_tipe_jaminan");
+        sqlDefault.Should().Contain("FROM tb_trs_dobill_umum2 dd");
+        sqlDefault.Should().Contain("COUNT(*) OVER() AS TotalCount");
+        sqlDefault.Should().Contain("aa.fd_tgl_trs >= @startDate");
+        sqlDefault.Should().Contain("aa.fd_tgl_trs <= @endDate");
+        sqlDefault.Should().NotContain("aa.fd_tgl_void <> '3000-01-01'");
+        sqlDefault.Should().Contain("OFFSET @offset ROWS FETCH NEXT @pageSize ROWS ONLY");
+
+        var (sqlFiltered, _) = PenjualanDal.BuildHistoryQuery(
+            new DateOnly(2026, 12, 1),
+            new DateOnly(2026, 12, 9),
+            layananId: "APT01",
+            statusFilter: (int)PenjualanStatusEnum.Cancelled,
+            jenisPenjualan: (int)JenisPenjualanEnum.PrescriptionBased,
+            search: "DU27",
+            page: 2,
+            pageSize: 25);
+
+        sqlFiltered.Should().Contain("aa.fs_kd_layanan = @layananId");
+        sqlFiltered.Should().Contain("aa.fd_tgl_void <> '3000-01-01'");
+        sqlFiltered.Should().Contain("aa.fs_kd_resep IS NOT NULL AND aa.fs_kd_resep <> ''");
+        sqlFiltered.Should().Contain("aa.fs_kd_trs LIKE @search");
+    }
+
+    [Fact]
+    public void PenjualanHistoryRowDto_ToResponse_DerivesVoidStatusAndJenisPenjualan()
+    {
+        var voidRow = new PenjualanHistoryRowDto
+        {
+            fs_kd_trs = "DU001",
+            fd_tgl_trs = "2026-12-09",
+            fs_jam_trs = "10:00:00",
+            fd_tgl_void = "2026-12-09",
+            fs_kd_resep = "RSP001",
+            fs_kd_reg = "REG001",
+            fs_nm_pasien = "Budi",
+            fs_kd_layanan = "APT01",
+            fs_nm_layanan = "Apotek Utama",
+            fs_kd_tipe_jaminan = "00000",
+            fs_nm_tipe_jaminan = "UMUM",
+            fn_grand_total = 15000m,
+            fd_tgl_serah = "3000-01-01",
+            fs_kd_trs_charge = "",
+            fs_kd_trs_kwitansi = "KW001",
+            ItemCount = 3,
+            TotalCount = 1
+        };
+
+        var voidRes = voidRow.ToResponse();
+        voidRes.IsVoid.Should().BeTrue();
+        voidRes.Status.Should().Be((int)PenjualanStatusEnum.Cancelled);
+        voidRes.StatusDesc.Should().Be("Cancelled");
+        voidRes.JenisPenjualan.Should().Be((int)JenisPenjualanEnum.PrescriptionBased);
+        voidRes.LayananName.Should().Be("Apotek Utama");
+        voidRes.TipeJaminanName.Should().Be("UMUM");
+        voidRes.ItemCount.Should().Be(3);
+
+        var clearedRow = new PenjualanHistoryRowDto
+        {
+            fs_kd_trs = "DU002",
+            fd_tgl_trs = "2026-12-09",
+            fd_tgl_void = "3000-01-01",
+            fs_kd_resep = "",
+            fs_kd_reg = "REG002",
+            fs_kd_trs_kwitansi = "KW002",
+            ItemCount = 1,
+            TotalCount = 1
+        };
+        var clearedRes = clearedRow.ToResponse();
+        clearedRes.IsVoid.Should().BeFalse();
+        clearedRes.Status.Should().Be((int)PenjualanStatusEnum.FinanciallyCleared);
+        clearedRes.JenisPenjualan.Should().Be((int)JenisPenjualanEnum.RegisteredDirect);
+
+        var otcRow = new PenjualanHistoryRowDto
+        {
+            fs_kd_trs = "DU003",
+            fd_tgl_trs = "2026-12-09",
+            fd_tgl_void = "",
+            fs_kd_resep = "",
+            fs_kd_reg = "",
+            fs_kd_trs_kwitansi = "",
+            ItemCount = 2,
+            TotalCount = 1
+        };
+        var otcRes = otcRow.ToResponse();
+        otcRes.IsVoid.Should().BeFalse();
+        otcRes.Status.Should().Be((int)PenjualanStatusEnum.Issued);
+        otcRes.JenisPenjualan.Should().Be((int)JenisPenjualanEnum.WalkInOTC);
+    }
+
+    [Fact]
+    public void PenjualanRepo_ListHistory_DelegatesToDalSingleQuery_WithoutCallingItemDal()
+    {
+        var mockDal = new Mock<IPenjualanDal>();
+        var mockItemDal = new Mock<IPenjualanItemDal>();
+        var expectedItems = new List<PenjualanHistoryItemResponse>
+        {
+            new("DU001", new DateTime(2026, 12, 9), "10:00:00", 1, "PrescriptionBased", 2, "Issued",
+                "RSP01", "REG01", "Ani", "APT01", "Apotek 1", "00000", "UMUM", 25000m, false,
+                ApotekDate.Empty, "", 2)
+        };
+        mockDal.Setup(x => x.ListHistory(
+                new DateOnly(2026, 12, 9), new DateOnly(2026, 12, 9),
+                "APT01", null, null, null, 1, 50))
+            .Returns((expectedItems, 1));
+
+        var sut = new PenjualanRepo(mockDal.Object, mockItemDal.Object, ConnStringHelper.GetTestEnv());
+        var (items, total) = sut.ListHistory(new DateOnly(2026, 12, 9), new DateOnly(2026, 12, 9), "APT01", null, null, null, 1, 50);
+
+        items.Should().BeEquivalentTo(expectedItems);
+        total.Should().Be(1);
+        mockItemDal.Verify(x => x.ListData(It.IsAny<IPenjualanKey>(), null, null), Times.Never);
+    }
 }

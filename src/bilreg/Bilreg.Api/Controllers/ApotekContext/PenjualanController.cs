@@ -267,6 +267,36 @@ public class PenjualanController : ControllerBase
     }
 
     /// <summary>
+    /// GET /api/v1/apotek/penjualan/history: Mengembalikan riwayat DU Jual (termasuk void) dengan filter dan paginasi.
+    /// </summary>
+    [HttpGet("history")]
+    public async Task<IActionResult> History(
+        [FromQuery] DateOnly? startDate,
+        [FromQuery] DateOnly? endDate,
+        [FromQuery] string? layananId = null,
+        [FromQuery] int? statusFilter = null,
+        [FromQuery] int? jenisPenjualan = null,
+        [FromQuery] string? search = null,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 50)
+    {
+        var effectiveStartDate = startDate ?? DateOnly.FromDateTime(_tglJamProvider.Now);
+        var effectiveEndDate = endDate ?? effectiveStartDate;
+
+        var result = await _mediator.Send(new PenjualanHistoryQry(
+            effectiveStartDate,
+            effectiveEndDate,
+            layananId,
+            statusFilter,
+            jenisPenjualan,
+            search,
+            page,
+            pageSize));
+
+        return Ok(new JSendOk(result));
+    }
+
+    /// <summary>
     /// GET /api/v1/apotek/penjualan/search-resep: Pencarian universal e-resep aktif hari ini (termasuk status tertagih/belum tertagih).
     /// Multi-parameter: No RM, No Registrasi, Nama Pasien, No Resep.
     /// </summary>

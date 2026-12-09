@@ -16,8 +16,8 @@ using Bilreg.Domain.BedUsageContext.WardFeature;
 using Bilreg.Domain.Shared.Helpers.CommonValueObjects;
 using MediatR;
 using System.Text.Json.Serialization;
+using System.Transactions;
 using Nuna.Lib.PatternHelper;
-using Nuna.Lib.TransactionHelper;
 using Nuna.Lib.ValidationHelper;
 
 namespace Bilreg.Application.BedUsageContext.PakaiBedFeature.UseCases;
@@ -93,7 +93,6 @@ public class PakaiBedTransferCommandHandler : IRequestHandler<PakaiBedTransferCo
     private readonly IBedOperationalRepo _bedOperationalRepo;
     private readonly ITglJamProvider _tglJamProvider;
     private readonly IEmr20AntrianRanapGateway? _emr20Gateway;
-    private readonly ISqlConnectionScope? _connectionScope;
 
     public PakaiBedTransferCommandHandler(
         IPakaiBedRepo pakaiBedRepo,
@@ -106,8 +105,7 @@ public class PakaiBedTransferCommandHandler : IRequestHandler<PakaiBedTransferCo
         IRegRepo regRepo,
         IBedOperationalRepo bedOperationalRepo,
         ITglJamProvider tglJamProvider,
-        IEmr20AntrianRanapGateway? emr20Gateway = null,
-        ISqlConnectionScope? connectionScope = null)
+        IEmr20AntrianRanapGateway? emr20Gateway = null)
     {
         _pakaiBedRepo = pakaiBedRepo;
         _bedRepo = bedRepo;
@@ -120,7 +118,6 @@ public class PakaiBedTransferCommandHandler : IRequestHandler<PakaiBedTransferCo
         _bedOperationalRepo = bedOperationalRepo;
         _tglJamProvider = tglJamProvider;
         _emr20Gateway = emr20Gateway;
-        _connectionScope = connectionScope;
     }
 
     public async Task<PakaiBedTransferResult> Handle(PakaiBedTransferCommand request, CancellationToken cancellationToken)
@@ -129,9 +126,6 @@ public class PakaiBedTransferCommandHandler : IRequestHandler<PakaiBedTransferCo
         Guard.Against.NullOrWhiteSpace(request.TargetBedId, nameof(request.TargetBedId));
         Guard.Against.NullOrWhiteSpace(request.UserId, nameof(request.UserId));
         cancellationToken.ThrowIfCancellationRequested();
-
-        // Ensure transactional connection scope is primed
-        _connectionScope?.GetConnection();
 
         // 1. Muat entity PakaiBedModel (lama), verifikasi status Active
         var pakaiBedLama = _pakaiBedRepo.LoadEntity(PakaiBedModel.Key(request.PakaiBedId))
@@ -335,7 +329,10 @@ public class PakaiBedTransferCommandHandler : IRequestHandler<PakaiBedTransferCo
 
             targetBedOperational = targetBedOperational.AdvanceOccupancyEpoch();
 
-            using var trans = TransHelper.NewScope();
+            using var trans = new TransactionScope(
+                TransactionScopeOption.Required,
+                new TransactionOptions { IsolationLevel = IsolationLevel.ReadCommitted },
+                TransactionScopeAsyncFlowOption.Enabled);
 
             // 1. Release baby's bed allocation on old bed
             babyPakaiBed.Release(request.UserId, transferTime);
@@ -502,7 +499,10 @@ public class PakaiBedTransferCommandHandler : IRequestHandler<PakaiBedTransferCo
             targetBedOperational = targetBedOperational.AdvanceOccupancyEpoch();
 
             // 3. Atomic transaction: Writes only
-            using var trans = TransHelper.NewScope();
+            using var trans = new TransactionScope(
+                TransactionScopeOption.Required,
+                new TransactionOptions { IsolationLevel = IsolationLevel.ReadCommitted },
+                TransactionScopeAsyncFlowOption.Enabled);
 
             // Release mother's old bed
             pakaiBedLama.Release(request.UserId, transferTime);

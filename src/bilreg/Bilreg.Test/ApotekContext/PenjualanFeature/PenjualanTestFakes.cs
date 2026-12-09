@@ -44,6 +44,75 @@ public class InMemoryPenjualanRepo : IPenjualanRepo
             .Where(x => x.ResepId == resepId && !x.IsVoid)
             .ToList();
     }
+
+    public (IReadOnlyList<PenjualanHistoryItemResponse> Items, int TotalCount) ListHistory(
+        DateOnly startDate,
+        DateOnly endDate,
+        string? layananId,
+        int? statusFilter,
+        int? jenisPenjualan,
+        string? search,
+        int page,
+        int pageSize)
+    {
+        var query = Store.Values.Where(x =>
+        {
+            var d = DateOnly.FromDateTime(x.PenjualanDate);
+            return d >= startDate && d <= endDate;
+        });
+
+        if (!string.IsNullOrWhiteSpace(layananId))
+            query = query.Where(x => string.Equals(x.LayananId, layananId, StringComparison.OrdinalIgnoreCase));
+
+        if (statusFilter.HasValue)
+            query = query.Where(x => (int)x.Status == statusFilter.Value);
+
+        if (jenisPenjualan.HasValue)
+            query = query.Where(x => (int)x.JenisPenjualan == jenisPenjualan.Value);
+
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var term = search.Trim();
+            query = query.Where(x =>
+                x.PenjualanId.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                x.RegId.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                x.ResepId.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                x.PasienName.Contains(term, StringComparison.OrdinalIgnoreCase));
+        }
+
+        var ordered = query
+            .OrderByDescending(x => x.PenjualanDate)
+            .ThenByDescending(x => x.PenjualanTime)
+            .ToList();
+
+        var totalCount = ordered.Count;
+        var items = ordered
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .Select(m => new PenjualanHistoryItemResponse(
+                m.PenjualanId,
+                m.PenjualanDate,
+                m.PenjualanTime,
+                (int)m.JenisPenjualan,
+                m.JenisPenjualan.ToString(),
+                (int)m.Status,
+                m.Status.ToString(),
+                m.ResepId,
+                m.RegId,
+                m.PasienName,
+                m.LayananId,
+                m.LayananId,
+                m.TipeJaminanId,
+                m.TipeJaminanId,
+                m.GrandTotal,
+                m.IsVoid,
+                m.TglSerah,
+                m.TrsChargeId,
+                m.Items.Count))
+            .ToList();
+
+        return (items, totalCount);
+    }
 }
 
 public class FakeTrkTarifPricingPort : ITrkTarifPricingPort

@@ -1,6 +1,7 @@
 using Bilreg.Application.ApotekContext.PenjualanFeature;
 using Bilreg.Application.ApotekContext.PenjualanFeature.UseCases;
 using Bilreg.Domain.ApotekContext.PenjualanFeature;
+using Bilreg.Domain.ApotekContext.Shared;
 using FluentAssertions;
 
 namespace Bilreg.Test.ApotekContext.PenjualanFeature;
@@ -169,5 +170,61 @@ public class PenjualanQueryTest
         // Assert 2
         issuedOnly.Should().HaveCount(1);
         issuedOnly[0].PenjualanId.Should().Be("DU2730010A");
+    }
+
+    [Fact]
+    public async Task History_throws_ApotekDomainException_when_end_date_before_start_date()
+    {
+        var sut = new PenjualanHistoryHandler(_repo);
+        var qry = new PenjualanHistoryQry(
+            StartDate: new DateOnly(2026, 10, 18),
+            EndDate: new DateOnly(2026, 10, 17));
+
+        var act = async () => await sut.Handle(qry, default);
+
+        await act.Should().ThrowAsync<ApotekDomainException>();
+    }
+
+    [Fact]
+    public async Task History_throws_ApotekDomainException_when_date_range_exceeds_31_days()
+    {
+        var sut = new PenjualanHistoryHandler(_repo);
+        var qry = new PenjualanHistoryQry(
+            StartDate: new DateOnly(2026, 10, 1),
+            EndDate: new DateOnly(2026, 11, 1)); // DayNumber diff = 31 (> 30)
+
+        var act = async () => await sut.Handle(qry, default);
+
+        await act.Should().ThrowAsync<ApotekDomainException>();
+    }
+
+    [Fact]
+    public async Task History_allows_31_day_inclusive_range_and_clamps_pagination()
+    {
+        var start = new DateOnly(2026, 10, 1);
+        var end = new DateOnly(2026, 10, 31); // DayNumber diff = 30 (31 days inclusive)
+
+        CreateSampleModel("DU2730020A", start.ToDateTime(new TimeOnly(8, 0)), "REG001", "Pasien A");
+        CreateSampleModel("DU2730021A", end.ToDateTime(new TimeOnly(9, 0)), "REG002", "Pasien B", isVoid: true);
+        CreateSampleModel("DU2730022A", end.ToDateTime(new TimeOnly(10, 0)), "REG003", "Pasien C");
+
+        var sut = new PenjualanHistoryHandler(_repo);
+
+        // Page < 1 and PageSize > 100 should clamp to Page=1, PageSize=100
+        var resMax = await sut.Handle(new PenjualanHistoryQry(start, end, Page: 0, PageSize: 500), default);
+        resMax.Page.Should().Be(1);
+        resMax.PageSize.Should().Be(100);
+        resMax.TotalCount.Should().Be(3);
+        resMax.TotalPages.Should().Be(1);
+        resMax.Items.Should().HaveCount(3);
+        resMax.Items.Should().Contain(x => x.PenjualanId == "DU2730021A" && x.IsVoid);
+
+        // PageSize < 1 should clamp to 1
+        var resMin = await sut.Handle(new PenjualanHistoryQry(start, end, Page: 2, PageSize: 0), default);
+        resMin.Page.Should().Be(2);
+        resMin.PageSize.Should().Be(1);
+        resMin.TotalCount.Should().Be(3);
+        resMin.TotalPages.Should().Be(3);
+        resMin.Items.Should().HaveCount(1);
     }
 }

@@ -122,8 +122,7 @@ public class BedOperationalDalTest
         Cleanup(bedId);
         try
         {
-            var scope = new SqlConnectionScope(ConnStringHelper.GetTestEnv());
-            var transactionsDal = new BedReadinessTransactionDal(ConnStringHelper.GetTestEnv(), scope);
+            var transactionsDal = new BedReadinessTransactionDal(ConnStringHelper.GetTestEnv());
             var ready = Create(bedId).VerifyReady(
                 "Ready verified",
                 "EVIDENCE-1",

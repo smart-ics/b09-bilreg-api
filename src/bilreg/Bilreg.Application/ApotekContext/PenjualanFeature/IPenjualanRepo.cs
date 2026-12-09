@@ -40,4 +40,17 @@ public interface IPenjualanRepo :
         }
         return billed;
     }
+
+    /// <summary>
+    /// Mengambil riwayat transaksi penjualan apotek (termasuk void secara default) dengan paginasi dan filter.
+    /// </summary>
+    (IReadOnlyList<PenjualanHistoryItemResponse> Items, int TotalCount) ListHistory(
+        DateOnly startDate,
+        DateOnly endDate,
+        string? layananId,
+        int? statusFilter,
+        int? jenisPenjualan,
+        string? search,
+        int page,
+        int pageSize);
 }
