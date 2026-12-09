@@ -1,4 +1,5 @@
 using System.Data.SqlClient;
+using Bilreg.Application.ApotekContext.PenjualanFeature;
 using Bilreg.Domain.ApotekContext.PenjualanFeature;
 
 namespace Bilreg.Infrastructure.ApotekContext.PenjualanFeature;
@@ -18,4 +19,13 @@ public interface IPenjualanDal
     IEnumerable<PenjualanDto> ListWorklist(string tglTrs);
     IEnumerable<PenjualanDto> ListByResep(string resepId);
     IReadOnlySet<string> ListBilledResepIds(IEnumerable<string> resepIds);
+    (IReadOnlyList<PenjualanHistoryItemResponse> Items, int TotalCount) ListHistory(
+        DateOnly startDate,
+        DateOnly endDate,
+        string? layananId,
+        int? statusFilter,
+        int? jenisPenjualan,
+        string? search,
+        int page,
+        int pageSize);
 }

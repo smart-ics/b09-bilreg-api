@@ -1,5 +1,7 @@
 using System.Data;
 using System.Data.SqlClient;
+using System.Text;
+using Bilreg.Application.ApotekContext.PenjualanFeature;
 using Bilreg.Domain.ApotekContext.PenjualanFeature;
 using Bilreg.Infrastructure.Shared.Helpers;
 using Dapper;
@@ -250,6 +252,136 @@ public class PenjualanDal : IPenjualanDal
         using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
         var rows = conn.Query<string>(sql, new { ids = ansiIds });
         return new HashSet<string>(rows, StringComparer.OrdinalIgnoreCase);
+    }
+
+    public (IReadOnlyList<PenjualanHistoryItemResponse> Items, int TotalCount) ListHistory(
+        DateOnly startDate,
+        DateOnly endDate,
+        string? layananId,
+        int? statusFilter,
+        int? jenisPenjualan,
+        string? search,
+        int page,
+        int pageSize)
+    {
+        var (sql, parameters) = BuildHistoryQuery(
+            startDate, endDate, layananId, statusFilter, jenisPenjualan, search, page, pageSize);
+
+        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
+        var rows = conn.Query<PenjualanHistoryRowDto>(sql, parameters).ToList();
+        var totalCount = rows.Count > 0 ? rows[0].TotalCount : 0;
+        var items = rows.Select(r => r.ToResponse()).ToList();
+        return (items, totalCount);
+    }
+
+    internal static (string Sql, DynamicParameters Parameters) BuildHistoryQuery(
+        DateOnly startDate,
+        DateOnly endDate,
+        string? layananId,
+        int? statusFilter,
+        int? jenisPenjualan,
+        string? search,
+        int page,
+        int pageSize)
+    {
+        var sql = new StringBuilder("""
+            SELECT
+                aa.fs_kd_trs,
+                aa.fd_tgl_trs,
+                aa.fs_jam_trs,
+                aa.fd_tgl_void,
+                aa.fs_kd_resep,
+                aa.fs_kd_reg,
+                aa.fs_nm_pasien,
+                aa.fs_kd_layanan,
+                ISNULL(ly.fs_nm_layanan, '') AS fs_nm_layanan,
+                aa.fs_kd_tipe_jaminan,
+                ISNULL(tj.fs_nm_tipe_jaminan, '') AS fs_nm_tipe_jaminan,
+                aa.fn_grand_total,
+                aa.fd_tgl_serah,
+                aa.fs_kd_trs_charge,
+                aa.fs_kd_trs_kwitansi,
+                ISNULL(itm.ItemCount, 0) AS ItemCount,
+                COUNT(*) OVER() AS TotalCount
+            FROM tb_trs_dobill_umum aa
+            LEFT JOIN ta_layanan ly ON aa.fs_kd_layanan = ly.fs_kd_layanan
+            LEFT JOIN ta_tipe_jaminan tj ON aa.fs_kd_tipe_jaminan = tj.fs_kd_tipe_jaminan
+            OUTER APPLY (
+                SELECT COUNT(*) AS ItemCount
+                FROM tb_trs_dobill_umum2 dd
+                WHERE dd.fs_kd_trs = aa.fs_kd_trs
+            ) itm
+            WHERE aa.fd_tgl_trs >= @startDate
+              AND aa.fd_tgl_trs <= @endDate
+            """);
+
+        var parameters = new DynamicParameters();
+        parameters.Add("startDate", new DbString { Value = startDate.ToString("yyyy-MM-dd"), IsAnsi = true, Length = 10 });
+        parameters.Add("endDate", new DbString { Value = endDate.ToString("yyyy-MM-dd"), IsAnsi = true, Length = 10 });
+
+        if (!string.IsNullOrWhiteSpace(layananId))
+        {
+            sql.AppendLine("\n  AND aa.fs_kd_layanan = @layananId");
+            parameters.Add("layananId", new DbString { Value = layananId.Trim(), IsAnsi = true, Length = 10 });
+        }
+
+        if (statusFilter.HasValue)
+        {
+            switch ((PenjualanStatusEnum)statusFilter.Value)
+            {
+                case PenjualanStatusEnum.Cancelled:
+                    sql.AppendLine("\n  AND (aa.fd_tgl_void IS NOT NULL AND aa.fd_tgl_void <> '' AND aa.fd_tgl_void <> '3000-01-01')");
+                    break;
+                case PenjualanStatusEnum.FinanciallyCleared:
+                    sql.AppendLine("\n  AND (aa.fd_tgl_void IS NULL OR aa.fd_tgl_void = '' OR aa.fd_tgl_void = '3000-01-01')");
+                    sql.AppendLine("  AND (aa.fs_kd_trs_kwitansi IS NOT NULL AND aa.fs_kd_trs_kwitansi <> '')");
+                    break;
+                case PenjualanStatusEnum.Issued:
+                    sql.AppendLine("\n  AND (aa.fd_tgl_void IS NULL OR aa.fd_tgl_void = '' OR aa.fd_tgl_void = '3000-01-01')");
+                    sql.AppendLine("  AND (aa.fs_kd_trs_kwitansi IS NULL OR aa.fs_kd_trs_kwitansi = '')");
+                    break;
+                default:
+                    sql.AppendLine("\n  AND 1 = 0");
+                    break;
+            }
+        }
+
+        if (jenisPenjualan.HasValue)
+        {
+            switch ((JenisPenjualanEnum)jenisPenjualan.Value)
+            {
+                case JenisPenjualanEnum.PrescriptionBased:
+                    sql.AppendLine("\n  AND (aa.fs_kd_resep IS NOT NULL AND aa.fs_kd_resep <> '')");
+                    break;
+                case JenisPenjualanEnum.RegisteredDirect:
+                    sql.AppendLine("\n  AND (aa.fs_kd_resep IS NULL OR aa.fs_kd_resep = '')");
+                    sql.AppendLine("  AND (aa.fs_kd_reg IS NOT NULL AND aa.fs_kd_reg <> '')");
+                    break;
+                case JenisPenjualanEnum.WalkInOTC:
+                    sql.AppendLine("\n  AND (aa.fs_kd_resep IS NULL OR aa.fs_kd_resep = '')");
+                    sql.AppendLine("  AND (aa.fs_kd_reg IS NULL OR aa.fs_kd_reg = '')");
+                    break;
+                default:
+                    sql.AppendLine("\n  AND 1 = 0");
+                    break;
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            sql.AppendLine("\n  AND (aa.fs_kd_trs LIKE @search OR aa.fs_kd_reg LIKE @search OR aa.fs_kd_resep LIKE @search OR aa.fs_nm_pasien LIKE @search)");
+            parameters.Add("search", new DbString { Value = $"%{search.Trim()}%", IsAnsi = true, Length = 102 });
+        }
+
+        sql.AppendLine("""
+            ORDER BY aa.fd_tgl_trs DESC, aa.fs_jam_trs DESC, aa.fs_kd_trs DESC
+            OFFSET @offset ROWS FETCH NEXT @pageSize ROWS ONLY
+            """);
+
+        parameters.Add("offset", (Math.Max(1, page) - 1) * pageSize, DbType.Int32);
+        parameters.Add("pageSize", pageSize, DbType.Int32);
+
+        return (sql.ToString(), parameters);
     }
 
     private void ExecuteSql(string sql, object param, SqlConnection? conn, SqlTransaction? tx)

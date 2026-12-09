@@ -197,3 +197,37 @@ public record PenjualanSummaryResponse(
         model.TrsChargeId,
         model.Items.Count);
 }
+
+/// <summary>
+/// Data transfer object ringkasan header transaksi penjualan untuk riwayat DU Jual (single-query projection).
+/// </summary>
+public record PenjualanHistoryItemResponse(
+    string PenjualanId,
+    DateTime PenjualanDate,
+    string PenjualanTime,
+    int JenisPenjualan,
+    string JenisPenjualanDesc,
+    int Status,
+    string StatusDesc,
+    string ResepId,
+    string RegId,
+    string PasienName,
+    string LayananId,
+    string LayananName,
+    string TipeJaminanId,
+    string TipeJaminanName,
+    decimal GrandTotal,
+    bool IsVoid,
+    DateTime TglSerah,
+    string TrsChargeId,
+    int ItemCount);
+
+/// <summary>
+/// Envelope respons paginasi untuk riwayat DU Jual.
+/// </summary>
+public record PenjualanHistoryResponse(
+    IReadOnlyList<PenjualanHistoryItemResponse> Items,
+    int Page,
+    int PageSize,
+    int TotalCount,
+    int TotalPages);
