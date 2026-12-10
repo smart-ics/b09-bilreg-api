@@ -21,7 +21,24 @@ public interface ILegacyStockReadPort
         string? movementKindString = null);
 
     IReadOnlyList<LegacyLocationStockItemReadModel> ListLocationStockItems(string layananId);
+
+    IReadOnlyList<LegacyCrossUnitStockSummaryReadModel> ListCrossUnitStockSummary(
+        IReadOnlyList<string> brgIds,
+        string? excludeLayananId = null);
 }
+
+/// <summary>
+/// Application-facing projection of aggregated positive <c>tb_stok</c> balances per active
+/// service unit and active item for cross-unit stock availability queries.
+/// </summary>
+public sealed record LegacyCrossUnitStockSummaryReadModel(
+    string LayananId,
+    string LayananName,
+    string BrgId,
+    string BrgName,
+    decimal TotalStok,
+    string SatuanId,
+    string SatuanName);
 
 /// <summary>
 /// Application-facing projection of one active <c>tb_stok</c> row enriched with item, unit,

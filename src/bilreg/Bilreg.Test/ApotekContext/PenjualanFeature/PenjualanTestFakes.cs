@@ -44,11 +44,82 @@ public class InMemoryPenjualanRepo : IPenjualanRepo
             .Where(x => x.ResepId == resepId && !x.IsVoid)
             .ToList();
     }
+
+    public (IReadOnlyList<PenjualanHistoryItemResponse> Items, int TotalCount) ListHistory(
+        DateOnly startDate,
+        DateOnly endDate,
+        string? layananId,
+        int? statusFilter,
+        int? jenisPenjualan,
+        string? search,
+        int page,
+        int pageSize)
+    {
+        var query = Store.Values.Where(x =>
+        {
+            var d = DateOnly.FromDateTime(x.PenjualanDate);
+            return d >= startDate && d <= endDate;
+        });
+
+        if (!string.IsNullOrWhiteSpace(layananId))
+            query = query.Where(x => string.Equals(x.LayananId, layananId, StringComparison.OrdinalIgnoreCase));
+
+        if (statusFilter.HasValue)
+            query = query.Where(x => (int)x.Status == statusFilter.Value);
+
+        if (jenisPenjualan.HasValue)
+            query = query.Where(x => (int)x.JenisPenjualan == jenisPenjualan.Value);
+
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var term = search.Trim();
+            query = query.Where(x =>
+                x.PenjualanId.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                x.RegId.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                x.ResepId.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                x.PasienName.Contains(term, StringComparison.OrdinalIgnoreCase));
+        }
+
+        var ordered = query
+            .OrderByDescending(x => x.PenjualanDate)
+            .ThenByDescending(x => x.PenjualanTime)
+            .ToList();
+
+        var totalCount = ordered.Count;
+        var items = ordered
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .Select(m => new PenjualanHistoryItemResponse(
+                m.PenjualanId,
+                m.PenjualanDate,
+                m.PenjualanTime,
+                (int)m.JenisPenjualan,
+                m.JenisPenjualan.ToString(),
+                (int)m.Status,
+                m.Status.ToString(),
+                m.ResepId,
+                m.RegId,
+                m.PasienName,
+                m.LayananId,
+                m.LayananId,
+                m.TipeJaminanId,
+                m.TipeJaminanId,
+                m.GrandTotal,
+                m.IsVoid,
+                m.TglSerah,
+                m.TrsChargeId,
+                m.Items.Count))
+            .ToList();
+
+        return (items, totalCount);
+    }
 }
 
 public class FakeTrkTarifPricingPort : ITrkTarifPricingPort
 {
     public Dictionary<string, TrkTarifItemPricingResult> CustomPrices { get; } = new();
+    public HashSet<string> UnavailablePriceBrgIds { get; } = new(StringComparer.OrdinalIgnoreCase);
+    public List<TrkTarifItemPricingRequest> CapturedRequests { get; } = new();
     public decimal DefaultHargaSatuan { get; set; } = 15000m;
     public decimal DefaultDiskon { get; set; } = 0m;
     public decimal DefaultBiaya_r { get; set; } = 1000m;
@@ -65,6 +136,11 @@ public class FakeTrkTarifPricingPort : ITrkTarifPricingPort
 
     public TrkTarifItemPricingResult CalculateItemPrice(TrkTarifItemPricingRequest request)
     {
+        CapturedRequests.Add(request);
+
+        if (UnavailablePriceBrgIds.Contains(request.BrgId))
+            throw new Bilreg.Application.ChargeContext.PricingBarangFeature.HnaNotFoundException(request.BrgId);
+
         if (CustomPrices.TryGetValue(request.BrgId, out var result))
             return result;
 
@@ -98,6 +174,9 @@ public class FakeTrkTarifPricingPort : ITrkTarifPricingPort
 
         return new TrkTarifRoundingResult(totalBeforeRounding, rounded, rounded - totalBeforeRounding);
     }
+
+    public decimal GetBiayaPerResepR(string tipeJaminanId, bool isRanap = false)
+        => DefaultBiaya_R;
 }
 
 public class FakeTrkBillingChargePort : ITrkBillingChargePort
@@ -203,4 +282,46 @@ public class FakeRegRepo : Bilreg.Application.AdmisiContext.RegFeature.IRegRepo
     {
         throw new NotImplementedException();
     }
+}
+
+public class InMemoryBrgRepo : Bilreg.Application.BrgContext.BrgFeature.IBrgRepo
+{
+    public Dictionary<string, Bilreg.Domain.BrgContext.BrgFeature.IBrg> Store { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    public void SaveChanges(Bilreg.Domain.BrgContext.BrgFeature.IBrg model) => Store[model.BrgId] = model;
+
+    public MayBe<Bilreg.Domain.BrgContext.BrgFeature.IBrg> LoadEntity(Bilreg.Domain.BrgContext.BrgFeature.IBrgKey key)
+        => Store.TryGetValue(key.BrgId, out var model)
+            ? MayBe.From(model)
+            : MayBe<Bilreg.Domain.BrgContext.BrgFeature.IBrg>.None;
+
+    public void DeleteEntity(Bilreg.Domain.BrgContext.BrgFeature.IBrgKey key) => Store.Remove(key.BrgId);
+
+    public IEnumerable<Bilreg.Application.BrgContext.BrgFeature.BrgView> ListData(string keyword)
+        => Store.Values
+            .Where(x => x.BrgName.Contains(keyword, StringComparison.OrdinalIgnoreCase)
+                     || x.BrgId.Contains(keyword, StringComparison.OrdinalIgnoreCase))
+            .Select(Bilreg.Application.BrgContext.BrgFeature.BrgView.FromModel)
+            .ToList();
+}
+
+public class InMemoryPakaiBrgRepo : Bilreg.Application.InventoryContext.PakaiBrgFeature.IPakaiBrgRepo
+{
+    public Dictionary<string, List<Bilreg.Application.InventoryContext.PakaiBrgFeature.PakaiBrgStokLokasiView>> StokByLayanan { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    public void SaveChanges(Bilreg.Domain.InventoryContext.PakaiBrgFeature.PakaiBrgModel model) { }
+
+    public void SaveChanges(Bilreg.Domain.InventoryContext.PakaiBrgFeature.PakaiBrgModel model, string regId) { }
+
+    public MayBe<Bilreg.Domain.InventoryContext.PakaiBrgFeature.PakaiBrgModel> LoadEntity(Bilreg.Domain.InventoryContext.PakaiBrgFeature.IPakaiBrgKey key)
+        => MayBe<Bilreg.Domain.InventoryContext.PakaiBrgFeature.PakaiBrgModel>.None;
+
+    public IEnumerable<Bilreg.Domain.InventoryContext.PakaiBrgFeature.PakaiBrgModel> ListByLayanan(
+        Bilreg.Domain.AdmisiContext.LayananFeature.ILayananKey layanan,
+        Nuna.Lib.ValidationHelper.Periode periode)
+        => [];
+
+    public IEnumerable<Bilreg.Application.InventoryContext.PakaiBrgFeature.PakaiBrgStokLokasiView> ListStokLokasi(
+        Bilreg.Domain.AdmisiContext.LayananFeature.ILayananKey layanan)
+        => StokByLayanan.TryGetValue(layanan.LayananId, out var list) ? list : [];
 }

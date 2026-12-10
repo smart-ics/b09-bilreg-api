@@ -52,6 +52,8 @@ public class PharmacyQueueOperationRepoTest
             NoUrut: noUrut,
             ServicePointId: spId,
             QueueLabel: $"{prefix}{noUrut:D3}",
+            RegId: "",
+            PasienId: "",
             ApotekPhase: (int)phase,
             CallCountPenerimaan: 0,
             LastCalledPenerimaanAt: ApotekDate.Empty,
@@ -87,7 +89,7 @@ public class PharmacyQueueOperationRepoTest
     {
         const string sql = """
             INSERT INTO BILRG_AptLoketCurrentCall (
-                LoketKey, LoketType, DisplayName, DepoFarmasiId,
+                LoketKey, LoketType, DisplayName, LayananId,
                 AntrianId, NoUrut, ClaimState, IsActive,
                 AnnouncementVersion, CalledAt, ServiceStartedAt, ReleasedAt,
                 CrtUser, CrtDate, UpdUser, UpdDate, VodUser, VodDate
@@ -146,7 +148,7 @@ public class PharmacyQueueOperationRepoTest
             session.Value.LoketKey.Should().Be(loketKey);
             session.Value.LoketType.Should().Be(LoketTypeEnum.PenerimaanResep);
             session.Value.DisplayName.Should().Be("Loket Farmasi Test");
-            session.Value.DepoFarmasiId.Should().Be(depoId);
+            session.Value.LayananId.Should().Be(depoId);
             session.Value.ClaimState.Should().Be(LoketClaimStateEnum.Idle);
             session.Value.IsActive.Should().BeFalse();
             session.Value.RowVersion.Should().NotBeNull();

@@ -115,6 +115,37 @@ public class HnaBatchDalTest
     }
 
     [Fact]
+    public void GetActiveHna_EffectiveWindow_HandlesHistoricalInclusiveExpiryAndExpiredWithoutSuccessor()
+    {
+        using var trans = TransHelper.NewScope();
+        var barangId = NewBarangId();
+
+        // Batch 1: berlaku 2023-08-30; ketika Batch 2 masuk pada 2024-08-19, Batch 1 expired pada 2024-08-18
+        _sut.SaveBatch(NewBatch("U1", new DateTime(2023, 8, 30), barangId, 170m, new DateTime(2023, 8, 30)));
+        _sut.SaveBatch(NewBatch("U1", new DateTime(2024, 8, 19), barangId, 168m, new DateTime(2024, 8, 19)));
+
+        // Tanggal historis di dalam window Batch 1
+        _repo.GetActiveHna(barangId, new DateTime(2024, 6, 6)).Should().Be(170m);
+        // Tanggal expired sendiri bersifat inklusif
+        _repo.GetActiveHna(barangId, new DateTime(2024, 8, 18)).Should().Be(170m);
+        // Tanggal berlaku Batch 2 mengembalikan Batch 2
+        _repo.GetActiveHna(barangId, new DateTime(2024, 8, 19)).Should().Be(168m);
+
+        // Kasus terpisah: row yang sudah expired tanpa penerus harus mengembalikan null sehari setelah expired
+        var expiredBarangId = NewBarangId();
+        _sut.SaveBatch(NewBatch("U1", new DateTime(2024, 1, 1), expiredBarangId, 500m, new DateTime(2024, 1, 1)));
+        using (var conn = new SqlConnection(ConnStringHelper.Get(_dbOptions.Value)))
+        {
+            conn.Execute(
+                "UPDATE tb_trs_hna2 SET fd_tgl_expired = '2024-01-31' WHERE fs_kd_barang = @id",
+                new { id = expiredBarangId });
+        }
+
+        _repo.GetActiveHna(expiredBarangId, new DateTime(2024, 1, 31)).Should().Be(500m);
+        _repo.GetActiveHna(expiredBarangId, new DateTime(2024, 2, 1)).Should().BeNull();
+    }
+
+    [Fact]
     public void SaveBatch_IsAtomic_RollsBackHeaderAndItems_OnItemFailure()
     {
         using var trans = TransHelper.NewScope();

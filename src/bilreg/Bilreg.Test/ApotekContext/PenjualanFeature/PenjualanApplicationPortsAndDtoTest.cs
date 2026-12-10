@@ -118,6 +118,17 @@ public class PenjualanApplicationPortsAndDtoTest
             .WithMessage("*adapter is not configured*");
     }
 
+    [Fact]
+    public void FailClosedTrkTarifPricingPort_ThrowsOnGetBiayaPerResepR()
+    {
+        var port = new FailClosedTrkTarifPricingPort();
+
+        Action act = () => port.GetBiayaPerResepR("00000", isRanap: false);
+
+        act.Should().Throw<InvalidOperationException>()
+            .WithMessage("*adapter is not configured*");
+    }
+
     [Theory]
     [InlineData(10450, 100, 1, 10500, 50)]     // Normal rounding to nearest 100
     [InlineData(10440, 100, 1, 10400, -40)]    // Normal rounding to nearest 100

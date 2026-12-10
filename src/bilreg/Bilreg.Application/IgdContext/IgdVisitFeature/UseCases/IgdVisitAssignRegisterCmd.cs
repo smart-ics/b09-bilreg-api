@@ -4,10 +4,13 @@ using Bilreg.Application.IgdContext.BhpIgdFeature;
 using Bilreg.Application.IgdContext.Integration;
 using Bilreg.Application.IgdContext.IgdVisitSmassTaskFeature;
 using Bilreg.Application.IgdContext.TindakanIgdFeature;
+using Bilreg.Application.Shared;
+using Bilreg.Application.Shared.EmrLabelFeature;
 using Bilreg.Domain.AdmisiContext.RegFeature;
 using Bilreg.Domain.IgdContext.BhpIgdFeature;
 using Bilreg.Domain.IgdContext.IgdVisitFeature;
 using Bilreg.Domain.IgdContext.TindakanIgdFeature;
+using Bilreg.Domain.Shared.EmrLabelFeature;
 using Bilreg.Domain.Shared.Helpers.CommonValueObjects;
 using MediatR;
 using Microsoft.Extensions.Options;
@@ -34,6 +37,10 @@ public class IgdVisitAssignRegisterHandler : IRequestHandler<IgdVisitAssignRegis
     private readonly ITindakanIgdRepo _tindakanIgdRepo;
     private readonly IBhpIgdRepo _bhpIgdRepo;
     private readonly IIgdBillingPostingOrchestrator _billingOrchestrator;
+    private readonly IEmrLabelOutboundEnqueueService? _emrLabelEnqueueService;
+    private readonly ITindakanIgdEmrLabelPayloadBuilder? _emrLabelPayloadBuilder;
+    private readonly ITindakanIgdEmrLabelUpdater? _emrLabelUpdater;
+    private readonly ICurrentUserContext? _currentUserContext;
 
     public IgdVisitAssignRegisterHandler(
         IIgdVisitRepo igdVisitRepo,
@@ -45,7 +52,11 @@ public class IgdVisitAssignRegisterHandler : IRequestHandler<IgdVisitAssignRegis
         IOptions<IgdVisitOptions> igdVisitOptions,
         ITindakanIgdRepo tindakanIgdRepo,
         IBhpIgdRepo bhpIgdRepo,
-        IIgdBillingPostingOrchestrator billingOrchestrator)
+        IIgdBillingPostingOrchestrator billingOrchestrator,
+        IEmrLabelOutboundEnqueueService? emrLabelEnqueueService = null,
+        ITindakanIgdEmrLabelPayloadBuilder? emrLabelPayloadBuilder = null,
+        ITindakanIgdEmrLabelUpdater? emrLabelUpdater = null,
+        ICurrentUserContext? currentUserContext = null)
     {
         _igdVisitRepo = igdVisitRepo;
         _regRepo = regRepo;
@@ -57,6 +68,10 @@ public class IgdVisitAssignRegisterHandler : IRequestHandler<IgdVisitAssignRegis
         _tindakanIgdRepo = tindakanIgdRepo;
         _bhpIgdRepo = bhpIgdRepo;
         _billingOrchestrator = billingOrchestrator;
+        _emrLabelEnqueueService = emrLabelEnqueueService;
+        _emrLabelPayloadBuilder = emrLabelPayloadBuilder;
+        _emrLabelUpdater = emrLabelUpdater;
+        _currentUserContext = currentUserContext;
     }
 
     public async Task Handle(IgdVisitAssignRegisterCmd request, CancellationToken cancellationToken)
@@ -67,6 +82,13 @@ public class IgdVisitAssignRegisterHandler : IRequestHandler<IgdVisitAssignRegis
 
         var visit = _igdVisitRepo.LoadEntity(request).GetValueOrThrow($"IgdVisit '{request.IgdVisitId}' not found");
         var reg = _regRepo.LoadEntity(request).GetValueOrThrow($"Reg '{request.RegId}' not found");
+
+        if (reg.JenisReg != JenisRegEnum.Darurat)
+            throw new InvalidOperationException($"Register {request.RegId} bukan Register IGD");
+
+        var existingVisit = _igdVisitRepo.GetByRegId(request.RegId);
+        if (existingVisit is { HasValue: true } && existingVisit.Value.IgdVisitId != visit.IgdVisitId)
+            throw new InvalidOperationException($"Register {request.RegId} sudah di link-kan dengan IgdVisit {existingVisit.Value.IgdVisitId}");
 
         var audit = new AuditInfoType(request.UserId, _tglJamProvider.Now);
         visit.AssignRegister(reg, audit);
@@ -104,6 +126,27 @@ public class IgdVisitAssignRegisterHandler : IRequestHandler<IgdVisitAssignRegis
             {
                 _bhpIgdRepo.SaveChanges(bhp);
             }
+
+            if (_emrLabelEnqueueService != null && _emrLabelPayloadBuilder != null)
+            {
+                var labelUserName = _currentUserContext?.TryGetActorUserName() ?? request.UserId;
+                foreach (var tdk in listTindakan.Where(x => x.Aktifitas == ActivityTindakanIgd.Tindakan))
+                {
+                    var existingLabelId = _emrLabelUpdater?.GetEmrLabelId(tdk.TindakanIgdId);
+                    if (!string.IsNullOrWhiteSpace(existingLabelId))
+                        continue;
+
+                    var labelPayloadJson = _emrLabelPayloadBuilder.BuildJson(tdk, labelUserName);
+                    _emrLabelEnqueueService.EnqueueOrUpdate(
+                        regId: reg.RegId,
+                        reffId: tdk.TindakanIgdId,
+                        labelTypeId: EmrLabelTypeEnum.MedicalProcedure.ToCode(),
+                        sourceContext: TindakanIgdEmrLabelDeliveredHandler.SOURCE_CONTEXT,
+                        payloadJson: labelPayloadJson,
+                        createdAt: audit.Timestamp);
+                }
+            }
+
             trans.Complete();
         }
 

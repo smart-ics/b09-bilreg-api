@@ -1,6 +1,5 @@
 using System.Data;
 using System.Data.SqlClient;
-using Bilreg.Application.Shared;
 using Bilreg.Domain.AdmisiContext.RegFeature;
 using Bilreg.Domain.BedUsageContext.PakaiBedFeature;
 using Bilreg.Infrastructure.Shared.Helpers;
@@ -53,15 +52,11 @@ public class PakaiBedDal : IPakaiBedDal
         """;
 
     private readonly DatabaseOptions _opt;
-    private readonly ISqlConnectionScope _connectionScope;
 
-    public PakaiBedDal(IOptions<DatabaseOptions> opt, ISqlConnectionScope? connectionScope = null)
+    public PakaiBedDal(IOptions<DatabaseOptions> opt)
     {
         _opt = opt.Value;
-        _connectionScope = connectionScope ?? new SqlConnectionScope(opt);
     }
-
-    private SqlConnection GetConnection() => _connectionScope.GetConnection();
 
     public void Insert(PakaiBedDto dto)
     {
@@ -139,7 +134,7 @@ public class PakaiBedDal : IPakaiBedDal
             """;
 
         var dp = BuildParams(dto);
-        var conn = GetConnection();
+        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
         conn.Execute(sql, dp);
 
         conn.Execute("DELETE FROM ta_trs_bed2 WHERE fs_kd_trs = @fs_kd_trs", new { fs_kd_trs = SafeTruncate(dto.fs_kd_trs, 10) });
@@ -191,7 +186,7 @@ public class PakaiBedDal : IPakaiBedDal
             """;
 
         var dp = BuildParams(dto);
-        var conn = GetConnection();
+        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
         conn.Execute(sql, dp);
 
         if (dto.list_komponen != null && dto.list_komponen.Count > 0)
@@ -331,7 +326,7 @@ public class PakaiBedDal : IPakaiBedDal
         var dp = new DynamicParameters();
         dp.AddParam("@fs_kd_trs", SafeTruncate(key.PakaiBedId, 15), SqlDbType.VarChar);
 
-        var conn = GetConnection();
+        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
         conn.Execute(sql, dp);
 
         if (existing != null && !string.IsNullOrWhiteSpace(existing.fs_kd_bed))
@@ -365,7 +360,7 @@ public class PakaiBedDal : IPakaiBedDal
         var dp = new DynamicParameters();
         dp.AddParam("@fs_kd_trs", SafeTruncate(key.PakaiBedId, 15), SqlDbType.VarChar);
 
-        var conn = GetConnection();
+        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
         var dto = conn.ReadSingle<PakaiBedDto>(sql, dp);
         if (dto != null)
         {
@@ -392,7 +387,7 @@ public class PakaiBedDal : IPakaiBedDal
         var dp = new DynamicParameters();
         dp.AddParam("@fs_kd_reg", filter.RegId, SqlDbType.VarChar);
 
-        var conn = GetConnection();
+        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
         return conn.Read<PakaiBedDto>(sql, dp);
     }
 
@@ -411,11 +406,14 @@ public class PakaiBedDal : IPakaiBedDal
         var dp = new DynamicParameters();
         dp.AddParam("@fs_kd_bed", bedId, SqlDbType.VarChar);
 
-        var conn = GetConnection();
+        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
         return conn.Read<PakaiBedDto>(sql, dp)?.FirstOrDefault();
     }
 
-    public async Task<List<string>> VoidBedAndRoomChargeAsync(string pakaiBedId, string userId, string alasanBatal, DateTime? voidTime = null)
+    public Task<List<string>> VoidBedAndRoomChargeAsync(string pakaiBedId, string userId, string alasanBatal, DateTime? voidTime = null)
+        => VoidBedAndRoomChargeAsync(pakaiBedId, userId, alasanBatal, voidTime, revertWaitingList: true);
+
+    public async Task<List<string>> VoidBedAndRoomChargeAsync(string pakaiBedId, string userId, string alasanBatal, DateTime? voidTime, bool revertWaitingList)
     {
         var now = voidTime ?? DateTime.Now;
         var nowDate = now.ToString("yyyy-MM-dd");
@@ -634,7 +632,7 @@ public class PakaiBedDal : IPakaiBedDal
               );
 
             -- 5. Dual Waiting List Reversal (TD-02)
-            IF OBJECT_ID('BILRG_BedWaitingList', 'U') IS NOT NULL
+            IF @revertWaitingList = 1 AND OBJECT_ID('BILRG_BedWaitingList', 'U') IS NOT NULL
             BEGIN
                 DECLARE @clearCols NVARCHAR(MAX) = N'';
                 IF COL_LENGTH('BILRG_BedWaitingList', 'PlacedBedId') IS NOT NULL
@@ -696,19 +694,27 @@ public class PakaiBedDal : IPakaiBedDal
             DROP TABLE #RoomingInPairs;
             """;
 
+        var dp = new DynamicParameters();
+        dp.AddParam("@pakaiBedId", SafeTruncate(pakaiBedId, 15), SqlDbType.VarChar);
+        dp.AddParam("@userId", SafeTruncate(userId, 10), SqlDbType.VarChar);
+        dp.AddParam("@alasanBatal", SafeTruncate(alasanBatal, 255), SqlDbType.VarChar);
+        dp.AddParam("@now", now, SqlDbType.DateTime);
+        dp.AddParam("@nowDate", nowDate, SqlDbType.VarChar);
+        dp.AddParam("@nowTime", nowTime, SqlDbType.VarChar);
+        dp.AddParam("@revertWaitingList", revertWaitingList ? 1 : 0, SqlDbType.Bit);
+
         using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
         await conn.OpenAsync();
+
+        if (System.Transactions.Transaction.Current != null)
+        {
+            var queryResult = await conn.QueryAsync<string>(sql, dp);
+            return queryResult?.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x.Trim()).Distinct().ToList() ?? new List<string>();
+        }
+
         using var trans = conn.BeginTransaction();
         try
         {
-            var dp = new DynamicParameters();
-            dp.AddParam("@pakaiBedId", SafeTruncate(pakaiBedId, 15), SqlDbType.VarChar);
-            dp.AddParam("@userId", SafeTruncate(userId, 10), SqlDbType.VarChar);
-            dp.AddParam("@alasanBatal", SafeTruncate(alasanBatal, 255), SqlDbType.VarChar);
-            dp.AddParam("@now", now, SqlDbType.DateTime);
-            dp.AddParam("@nowDate", nowDate, SqlDbType.VarChar);
-            dp.AddParam("@nowTime", nowTime, SqlDbType.VarChar);
-
             var queryResult = await conn.QueryAsync<string>(sql, dp, transaction: trans);
             var result = queryResult?.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x.Trim()).Distinct().ToList() ?? new List<string>();
             trans.Commit();
@@ -760,7 +766,7 @@ public class PakaiBedDal : IPakaiBedDal
               AND (r.fd_tgl_keluar = '' OR r.fd_tgl_keluar = '3000-01-01' OR r.fd_tgl_keluar IS NULL)
               AND (r.fd_tgl_void = '' OR r.fd_tgl_void = '3000-01-01' OR r.fd_tgl_void IS NULL);
         """;
-        var conn = GetConnection();
+        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
         var dp = new DynamicParameters();
         dp.AddParam("@pakaiBedId", SafeTruncate(pakaiBedId, 15), SqlDbType.VarChar);
         var results = await conn.QueryAsync<string>(new CommandDefinition(sql, dp));
@@ -778,7 +784,7 @@ public class PakaiBedDal : IPakaiBedDal
               AND (fd_tgl_out = '' OR fd_tgl_out = '3000-01-01' OR fd_tgl_out IS NULL)
               AND (fd_tgl_void = '' OR fd_tgl_void = '3000-01-01' OR fd_tgl_void IS NULL);
             """;
-        var conn = GetConnection();
+        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
         var dp = new DynamicParameters();
         dp.AddParam("@bedId", bedId, SqlDbType.VarChar);
         dp.AddParam("@babyRegId", SafeTruncate(babyRegId, 50), SqlDbType.VarChar);
@@ -808,7 +814,7 @@ public class PakaiBedDal : IPakaiBedDal
 
             SELECT DISTINCT fs_kd_trs FROM @UpdatedTrs WHERE ISNULL(fs_kd_trs, '') <> '';
             """;
-        var conn = GetConnection();
+        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
         var dp = new DynamicParameters();
         dp.AddParam("@bedId", bedId, SqlDbType.VarChar);
         dp.AddParam("@babyRegId", SafeTruncate(babyRegId, 50), SqlDbType.VarChar);
@@ -975,19 +981,27 @@ public class PakaiBedDal : IPakaiBedDal
             DROP TABLE #RoomingInPairs;
             """;
 
+        var dp = new DynamicParameters();
+        dp.AddParam("@pakaiBedId", SafeTruncate(motherPakaiBedId, 15), SqlDbType.VarChar);
+        dp.AddParam("@userId", SafeTruncate(userId, 10), SqlDbType.VarChar);
+        dp.AddParam("@alasanBatal", SafeTruncate(alasanBatal, 255), SqlDbType.VarChar);
+        dp.AddParam("@now", now, SqlDbType.DateTime);
+        dp.AddParam("@nowDate", nowDate, SqlDbType.VarChar);
+        dp.AddParam("@nowTime", nowTime, SqlDbType.VarChar);
+
         using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
         await conn.OpenAsync();
+
+        if (System.Transactions.Transaction.Current != null)
+        {
+            var bangsalResults = (await conn.QueryAsync<string>(
+                new CommandDefinition(sql, dp))).ToList();
+            return bangsalResults.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x.Trim()).Distinct().ToList();
+        }
+
         using var trans = conn.BeginTransaction();
         try
         {
-            var dp = new DynamicParameters();
-            dp.AddParam("@pakaiBedId", SafeTruncate(motherPakaiBedId, 15), SqlDbType.VarChar);
-            dp.AddParam("@userId", SafeTruncate(userId, 10), SqlDbType.VarChar);
-            dp.AddParam("@alasanBatal", SafeTruncate(alasanBatal, 255), SqlDbType.VarChar);
-            dp.AddParam("@now", now, SqlDbType.DateTime);
-            dp.AddParam("@nowDate", nowDate, SqlDbType.VarChar);
-            dp.AddParam("@nowTime", nowTime, SqlDbType.VarChar);
-
             var bangsalResults = (await conn.QueryAsync<string>(
                 new CommandDefinition(sql, dp, transaction: trans))).ToList();
 

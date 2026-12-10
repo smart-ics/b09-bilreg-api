@@ -1,5 +1,6 @@
 using System.Globalization;
 using Ardalis.GuardClauses;
+using Bilreg.Application.InventoryContext.RequestStokFeature;
 using Bilreg.Application.InventoryContext.StockLedgerFeature.UseCases;
 using Bilreg.Domain.BrgContext.BrgFeature;
 using Bilreg.Domain.InventoryContext;
@@ -19,17 +20,20 @@ public class MutasiBrgDispatchHandler : IRequestHandler<MutasiBrgDispatchCommand
     private readonly IMediator _mediator;
     private readonly IOrderMutasiRepo? _orderMutasiRepo;
     private readonly ITglJamProvider? _tglJamProvider;
+    private readonly IRequestStokRefreshNotifier _refreshNotifier;
 
     public MutasiBrgDispatchHandler(
         IMutasiBrgRepo mutasiBrgRepo,
         IMediator mediator,
         IOrderMutasiRepo? orderMutasiRepo = null,
-        ITglJamProvider? tglJamProvider = null)
+        ITglJamProvider? tglJamProvider = null,
+        IRequestStokRefreshNotifier? refreshNotifier = null)
     {
         _mutasiBrgRepo = mutasiBrgRepo;
         _mediator = mediator;
         _orderMutasiRepo = orderMutasiRepo;
         _tglJamProvider = tglJamProvider;
+        _refreshNotifier = refreshNotifier ?? new NullRequestStokRefreshNotifier();
     }
 
     public async Task Handle(MutasiBrgDispatchCommand request, CancellationToken cancellationToken)
@@ -53,6 +57,9 @@ public class MutasiBrgDispatchHandler : IRequestHandler<MutasiBrgDispatchCommand
         if (mutasi.ListItem.Count == 0)
             throw new InvalidOperationException("Mutasi barang harus memiliki minimal 1 item untuk di-dispatch.");
 
+        // Validate linked OrderMutasi status & units BEFORE posting stock transfer to TRANS
+        MutasiStockTransferHelper.ValidateOrderMutasiIfLinked(_orderMutasiRepo, mutasi);
+
         // 4. Atomic transaction via ambient TransactionScope
         var now = _tglJamProvider?.Now ?? DateTime.Now;
         using var trans = TransHelper.NewScope();
@@ -74,6 +81,15 @@ public class MutasiBrgDispatchHandler : IRequestHandler<MutasiBrgDispatchCommand
 
         _mutasiBrgRepo.SaveChanges(mutasi);
         trans.Complete();
+
+        try
+        {
+            await _refreshNotifier.NotifyRefreshAsync(mutasi.LayananTujuan.LayananId, "MutasiBrgDispatch", cancellationToken);
+        }
+        catch
+        {
+            // Best-effort notification after commit
+        }
     }
 }
 
@@ -120,11 +136,9 @@ internal static class MutasiStockTransferHelper
         }
     }
 
-    public static void RecordOrderMutasiFulfillmentIfLinked(
+    public static void ValidateOrderMutasiIfLinked(
         IOrderMutasiRepo? orderMutasiRepo,
-        MutasiBrgModel mutasi,
-        string userId,
-        DateTime now)
+        MutasiBrgModel mutasi)
     {
         if (string.IsNullOrWhiteSpace(mutasi.OrderMutasiId) || mutasi.OrderMutasiId == "-" || orderMutasiRepo is null)
             return;
@@ -134,7 +148,11 @@ internal static class MutasiStockTransferHelper
         if (!orderMaybe.HasValue)
             throw new KeyNotFoundException($"OrderMutasi '{mutasi.OrderMutasiId}' not found.");
 
-        var orderMutasi = orderMaybe.Value;
+        ValidateOrderMutasiForDispatch(orderMaybe.Value, mutasi);
+    }
+
+    private static void ValidateOrderMutasiForDispatch(OrderMutasiModel orderMutasi, MutasiBrgModel mutasi)
+    {
         if (orderMutasi.State is not (OrderMutasiStateEnum.Approved or OrderMutasiStateEnum.PartiallyFulfilled))
             throw new InvalidOperationException(
                 $"OrderMutasi '{mutasi.OrderMutasiId}' harus berstatus Approved atau PartiallyFulfilled (Status saat ini: {orderMutasi.State}).");
@@ -152,6 +170,24 @@ internal static class MutasiStockTransferHelper
             throw new InvalidOperationException(
                 $"LayananTujuan '{mutasi.LayananTujuan.LayananId}' tidak sesuai dengan LayananOrder OrderMutasi '{orderMutasi.LayananOrder.LayananId}'.");
         }
+    }
+
+    public static void RecordOrderMutasiFulfillmentIfLinked(
+        IOrderMutasiRepo? orderMutasiRepo,
+        MutasiBrgModel mutasi,
+        string userId,
+        DateTime now)
+    {
+        if (string.IsNullOrWhiteSpace(mutasi.OrderMutasiId) || mutasi.OrderMutasiId == "-" || orderMutasiRepo is null)
+            return;
+
+        var orderKey = OrderMutasiModel.Key(mutasi.OrderMutasiId);
+        var orderMaybe = orderMutasiRepo.LoadEntity(orderKey);
+        if (!orderMaybe.HasValue)
+            throw new KeyNotFoundException($"OrderMutasi '{mutasi.OrderMutasiId}' not found.");
+
+        var orderMutasi = orderMaybe.Value;
+        ValidateOrderMutasiForDispatch(orderMutasi, mutasi);
 
         var groupedByBrg = mutasi.ListItem
             .GroupBy(x => x.Brg.BrgId, StringComparer.OrdinalIgnoreCase);

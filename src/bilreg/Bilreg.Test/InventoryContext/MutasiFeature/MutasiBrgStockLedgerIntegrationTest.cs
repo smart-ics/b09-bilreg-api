@@ -50,6 +50,7 @@ public class MutasiBrgStockLedgerIntegrationTest
 
         var services = new ServiceCollection();
         services.AddLogging();
+        services.AddSignalR();
         services.AddApplication(config);
         services.AddInfrastructure(config);
         services.AddSingleton(dbOpt);

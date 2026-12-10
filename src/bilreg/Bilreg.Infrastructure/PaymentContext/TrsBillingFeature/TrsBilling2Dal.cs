@@ -21,6 +21,7 @@ public interface ITrsBilling2Dal :
 public class TrsBilling2Dal : ITrsBilling2Dal
 {
     private readonly DatabaseOptions _opt;
+
     public TrsBilling2Dal(IOptions<DatabaseOptions> opt)
     {
         _opt = opt.Value;
@@ -48,8 +49,6 @@ public class TrsBilling2Dal : ITrsBilling2Dal
         var listBill2 = models.ToList();
         
         using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
-        conn.Open();
-        
         var result = conn.Execute(sql, listBill2.Select(item => new
         {
             fs_kd_trs = item.fs_kd_trs,

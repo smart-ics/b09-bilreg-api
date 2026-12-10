@@ -1008,4 +1008,48 @@ public class PakaiBedReleaseCommandTest
         await actBlocked.Should().ThrowAsync<InvalidOperationException>()
             .WithMessage("*tindakan aktif*");
     }
+
+    [Fact]
+    public async Task Handle_WhenBatalCheckIn_AndHasHistoricalTindakanWithoutPakaiBedIdWithinBedPeriod_ThrowsInvalidOperationException()
+    {
+        // Arrange: Pasien check-in 15 Okt, tindakan historis tanpa pakaiBedId pada 16 Okt (>= tglJamIn), batal check-in 19 Okt
+        var bed = CreateTestBed("PKB001");
+        _pakaiBedRepoMock
+            .Setup(x => x.LoadEntity(It.Is<IPakaiBed>(k => k.PakaiBedId == "PKB001")))
+            .Returns(MayBe.From(bed));
+
+        var tindakanRepoMock = new Mock<ITindakanRepo>();
+        var historicalTindakan = new TindakanJualView(
+            "TDK-HIST-REL-01",
+            new DateTime(2026, 10, 16, 10, 0, 0),
+            "ORD-HIST-01",
+            new RegReff("REG001", "PAS001", "Pasien A"),
+            new LayananReff("LAY01", "Ranap Mawar"),
+            "TRF01",
+            "Tindakan Historis Tanpa PakaiBedId",
+            1,
+            50000m,
+            "TINDAKAN",
+            "");
+
+        tindakanRepoMock
+            .Setup(x => x.ListDataTdkJual(It.Is<IRegKey>(r => r.RegId == "REG001")))
+            .Returns(new[] { historicalTindakan });
+
+        var sut = new PakaiBedReleaseCommandHandler(
+            _pakaiBedRepoMock.Object,
+            _mediatorMock.Object,
+            _tglJamProviderMock.Object,
+            tindakanRepo: tindakanRepoMock.Object);
+
+        var checkoutTime = new DateTime(2026, 10, 19, 14, 0, 0);
+        var cmd = new PakaiBedReleaseCommand("PKB001", checkoutTime, "nurse_user", "Batal Check-in: Pasien salah bed");
+
+        // Act & Assert
+        var act = () => sut.Handle(cmd, CancellationToken.None);
+        await act.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("*Batal pemakaian bed tidak diizinkan karena pasien masih memiliki tindakan aktif*");
+
+        _pakaiBedRepoMock.Verify(x => x.SaveChanges(It.IsAny<PakaiBedModel>()), Times.Never);
+    }
 }

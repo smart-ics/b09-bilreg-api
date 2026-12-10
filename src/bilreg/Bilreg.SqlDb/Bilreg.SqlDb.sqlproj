@@ -123,6 +123,7 @@
     <Folder Include="BrgContext\PricingPolicyFeature\" />
     <Folder Include="BrgContext\StandardFeature\" />
     <Folder Include="BrgContext\StandardFeature\Kfa\" />
+    <Folder Include="InventoryContext\ConfigFeature\" />
     <Folder Include="InventoryContext\MutasiFeature\" />
     <Folder Include="InventoryContext\OpnameFeature\" />
     <Folder Include="InventoryContext\StokFeature\" />
@@ -151,7 +152,7 @@
     <None Include="BedUsageContext\KamarOperasiFeature\BILRG_OpCaseStateHist.sql" />
     <None Include="BedUsageContext\KamarOperasiFeature\BILRG_OrderOp.sql" />
     <None Include="BedUsageContext\KamarOperasiFeature\ta_jenis_operasi.sql" />
-	<None Include="BedUsageContext\WardFeature\BILRG_RoomCat.sql" />
+    <None Include="BedUsageContext\WardFeature\BILRG_RoomCat.sql" />
     <None Include="BedUsageContext\WardFeature\BILRG_RoomCatDataSeed.sql" />
     <None Include="AdmisiRanapContext\InpatientOrderFeature\BILRG_AdmInpatientOrder.sql" />
     <None Include="AdmisiRanapContext\InpatientOrderFeature\BILRG_AdmInpatientOrder_Migration.sql" />
@@ -406,6 +407,7 @@
     <Build Include="IgdContext\IgdVisitSmassTaskFeature\BILRG_IgdVisitSmassTask.sql" />
     <Build Include="IgdContext\RedirectRajalFeature\BILRG_RedirectRajal.sql" />
     <Build Include="IgdContext\TindakanIgdFeature\BILRG_TindakanIgd.sql" />
+    <None Include="IgdContext\TindakanIgdFeature\BILRG_TindakanIgd_EmrLabelId_Alter.sql" />
     <Build Include="IgdContext\TindakanIgdFeature\BILRG_TindakanIgdPpa.sql" />
     <Build Include="IgdContext\TindakanIgdFeature\BILRG_TindakanIgdBarang.sql" />
     <None Include="IgdContext\BILRG_Igd_TindakanBhp_Alignment_Migration.sql" />
@@ -485,8 +487,10 @@
     <None Include="BrgContext\StandardFeature\Kfa\FARPU_KfaReplacement.dataseed.sql" />
     <None Include="BrgContext\StandardFeature\Kfa\FARPU_KfaReplacement.sql" />
     <Build Include="InventoryContext\MutasiFeature\FARIN_OrderMutasi.sql" />
+    <None Include="InventoryContext\MutasiFeature\FARIN_OrderMutasi_M3_StateLayananOrderIdx_Alter.sql" />
     <Build Include="InventoryContext\MutasiFeature\FARIN_OrderMutasiItem.sql" />
     <Build Include="InventoryContext\MutasiFeature\BILRG_MutasiBrg.sql" />
+    <None Include="InventoryContext\MutasiFeature\BILRG_MutasiBrg_M1_OrderMutasiStateIdx_Alter.sql" />
     <Build Include="InventoryContext\MutasiFeature\BILRG_MutasiBrgItem.sql" />
     <Build Include="InventoryContext\MutasiFeature\BILRG_TerimaMutasi.sql" />
     <Build Include="InventoryContext\MutasiFeature\BILRG_TerimaMutasiItem.sql" />
@@ -500,6 +504,8 @@
     <None Include="InventoryContext\StokFeature\tb_buku.sql" />
     <None Include="InventoryContext\StokFeature\tb_stok.sql" />
     <Build Include="InventoryContext\OpnameFeature\BILRG_StockOpnameAdjustment.sql" />
+    <Build Include="InventoryContext\ConfigFeature\BILRG_GudangFarConfig.sql" />
+    <None Include="InventoryContext\ConfigFeature\BILRG_GudangFarConfig_Create_Idempotent.sql" />
     <Build Include="PurchaseContext\DeliveryFeature\BILRG_DoInspeksi.sql" />
   </ItemGroup>
 </Project>

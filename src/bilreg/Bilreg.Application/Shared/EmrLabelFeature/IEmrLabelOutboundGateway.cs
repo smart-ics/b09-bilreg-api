@@ -8,4 +8,8 @@ public interface IEmrLabelOutboundGateway
         string targetEndpoint,
         string payloadJson,
         CancellationToken cancellationToken = default);
+
+    Task<EmrLabelGatewayResult> Delete(
+        string targetEndpoint,
+        CancellationToken cancellationToken = default);
 }

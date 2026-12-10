@@ -114,6 +114,24 @@ public class PenjualanRepo : IPenjualanRepo
         return HydrateModels(headers);
     }
 
+    public IReadOnlySet<string> ListBilledResepIds(IEnumerable<string> resepIds)
+    {
+        return _penjualanDal.ListBilledResepIds(resepIds);
+    }
+
+    public (IReadOnlyList<PenjualanHistoryItemResponse> Items, int TotalCount) ListHistory(
+        DateOnly startDate,
+        DateOnly endDate,
+        string? layananId,
+        int? statusFilter,
+        int? jenisPenjualan,
+        string? search,
+        int page,
+        int pageSize)
+    {
+        return _penjualanDal.ListHistory(startDate, endDate, layananId, statusFilter, jenisPenjualan, search, page, pageSize);
+    }
+
     private IReadOnlyList<PenjualanModel> HydrateModels(List<PenjualanDto> headers)
     {
         if (headers.Count == 0) return [];

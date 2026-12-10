@@ -101,7 +101,8 @@ public static class PresentationService
                     if (!string.IsNullOrEmpty(accessToken) &&
                         (path.StartsWithSegments(AdmissionQueueRefreshContracts.HubPath) ||
                          path.StartsWithSegments(WardCockpitContracts.HubPath) ||
-                         path.StartsWithSegments(PharmacyQueueContracts.HubPath)))
+                         path.StartsWithSegments(PharmacyQueueContracts.HubPath) ||
+                         path.StartsWithSegments(RequestStokContracts.HubPath)))
                     {
                         context.Token = accessToken;
                     }
@@ -186,8 +187,15 @@ public static class PresentationService
             options.AddPolicy(AdmissionQueueSupervisorOperationPolicies.PolicyName, policy =>
                 policy.RequireAuthenticatedUser()
                     .AddRequirements(new PermissionRequirement(AdmissionQueueSupervisorOperationPolicies.PermissionId)));
+            options.AddPolicy(ApotekConfigPolicies.PolicyName, policy =>
+                policy.RequireAuthenticatedUser()
+                    .AddRequirements(new CaseInsensitiveRoleRequirement(ApotekConfigPolicies.AllowedRoles)));
+            options.AddPolicy(GudangFarConfigPolicies.PolicyName, policy =>
+                policy.RequireAuthenticatedUser()
+                    .AddRequirements(new CaseInsensitiveRoleRequirement(GudangFarConfigPolicies.AllowedRoles)));
         });
         services.AddScoped<IAuthorizationHandler, PermissionAuthorizationHandler>();
+        services.AddScoped<IAuthorizationHandler, CaseInsensitiveRoleAuthorizationHandler>();
         services.AddSignalR();
         services.AddScoped<IWardCockpitEventPublisher, SignalRWardCockpitEventPublisher>();
         services.AddScoped<ICurrentUserContext, HttpCurrentUserContext>();

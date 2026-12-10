@@ -22,6 +22,7 @@ public interface ITrsBillingDal :
 public class TrsBillingDal : ITrsBillingDal
 {
     private readonly DatabaseOptions _opt;
+
     public TrsBillingDal(IOptions<DatabaseOptions> opt)
     {
         _opt = opt.Value;

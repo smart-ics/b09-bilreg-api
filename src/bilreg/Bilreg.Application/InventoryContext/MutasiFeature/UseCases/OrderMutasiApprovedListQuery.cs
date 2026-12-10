@@ -20,16 +20,21 @@ public record OrderMutasiApprovedListResponse(
     string Priority,
     LayananReff LayananOrder,
     LayananReff LayananTujuan,
-    string OrderNote);
+    string OrderNote,
+    string? ActiveDraftMutasiBrgId = null);
 
 public class OrderMutasiApprovedListHandler
     : IRequestHandler<OrderMutasiApprovedListQuery, IEnumerable<OrderMutasiApprovedListResponse>>
 {
     private readonly IOrderMutasiRepo _orderMutasiRepo;
+    private readonly IMutasiBrgRepo? _mutasiBrgRepo;
 
-    public OrderMutasiApprovedListHandler(IOrderMutasiRepo orderMutasiRepo)
+    public OrderMutasiApprovedListHandler(
+        IOrderMutasiRepo orderMutasiRepo,
+        IMutasiBrgRepo? mutasiBrgRepo = null)
     {
         _orderMutasiRepo = orderMutasiRepo;
+        _mutasiBrgRepo = mutasiBrgRepo;
     }
 
     public Task<IEnumerable<OrderMutasiApprovedListResponse>> Handle(OrderMutasiApprovedListQuery request, 
@@ -40,21 +45,34 @@ public class OrderMutasiApprovedListHandler
         Guard.Against.InvalidDateFormat(request.TglYmd2, nameof(request.TglYmd2));
 
         var listApproved = ListApproved(request);
+        var activeDraftMap = listApproved.Count > 0 && _mutasiBrgRepo is not null
+            ? _mutasiBrgRepo.ListActiveDraftIdsByOrderMutasiIds(listApproved.Select(x => x.OrderMutasiId))
+            : null;
 
-        return Task.FromResult(GenResponse(listApproved));
+        return Task.FromResult(GenResponse(listApproved, activeDraftMap));
     }
 
-    private static IEnumerable<OrderMutasiApprovedListResponse> GenResponse(List<OrderMutasiHeaderView> listApproved)
+    private static IEnumerable<OrderMutasiApprovedListResponse> GenResponse(
+        List<OrderMutasiHeaderView> listApproved,
+        IReadOnlyDictionary<string, string>? activeDraftMap)
     {
         var result = listApproved
-            .Select(x => new OrderMutasiApprovedListResponse(
-                x.OrderMutasiId,
-                x.OrderMutasiDate.ToString("yyyy-MM-dd HH:mm:ss"),
-                x.State.ToString(),
-                x.Priority.ToString(),
-                x.LayananOrder,
-                x.LayananTujuan,
-                x.OrderNote));
+            .Select(x =>
+            {
+                string? activeDraftId = null;
+                if (activeDraftMap is not null && activeDraftMap.TryGetValue(x.OrderMutasiId, out var foundDraftId))
+                    activeDraftId = foundDraftId;
+
+                return new OrderMutasiApprovedListResponse(
+                    x.OrderMutasiId,
+                    x.OrderMutasiDate.ToString("yyyy-MM-dd HH:mm:ss"),
+                    x.State.ToString(),
+                    x.Priority.ToString(),
+                    x.LayananOrder,
+                    x.LayananTujuan,
+                    x.OrderNote,
+                    activeDraftId);
+            });
         return result;
     }
 

@@ -1,8 +1,14 @@
+using Bilreg.Api.Configurations;
 using Bilreg.Api.Hubs;
 using FluentAssertions;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.SignalR;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Primitives;
 using Moq;
 using Xunit;
@@ -129,6 +135,75 @@ public class RequestStokHubTest
 
         groups.Verify(x => x.AddToGroupAsync("conn-2", "layanan:LY02", It.IsAny<CancellationToken>()), Times.Once);
         groups.Verify(x => x.AddToGroupAsync("conn-2", "warehouse:all", It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Theory]
+    [InlineData("/hubs/request-stok")]
+    [InlineData("/hubs/request-stok/negotiate")]
+    public async Task AuthEvents_OnMessageReceived_ExtractsAccessTokenForRequestStokHub(string path)
+    {
+        var options = BuildJwtBearerOptions();
+
+        var httpContext = CreateHubHttpContext(path, "?access_token=token-123");
+        var context = new MessageReceivedContext(
+            httpContext,
+            new AuthenticationScheme(
+                JwtBearerDefaults.AuthenticationScheme,
+                JwtBearerDefaults.AuthenticationScheme,
+                typeof(JwtBearerHandler)),
+            options);
+
+        await options.Events!.OnMessageReceived(context);
+
+        context.Token.Should().Be("token-123");
+    }
+
+    [Fact]
+    public async Task AuthEvents_OnMessageReceived_IgnoresAccessTokenForNonHubPath()
+    {
+        var options = BuildJwtBearerOptions();
+
+        var httpContext = CreateHubHttpContext("/api/tatarekening/verify", "?access_token=token-123");
+        var context = new MessageReceivedContext(
+            httpContext,
+            new AuthenticationScheme(
+                JwtBearerDefaults.AuthenticationScheme,
+                JwtBearerDefaults.AuthenticationScheme,
+                typeof(JwtBearerHandler)),
+            options);
+
+        await options.Events!.OnMessageReceived(context);
+
+        context.Token.Should().BeNull();
+    }
+
+    private static JwtBearerOptions BuildJwtBearerOptions()
+    {
+        var services = new ServiceCollection();
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                { "Jwt:Key", "12345678901234567890123456789012" },
+                { "Jwt:Issuer", "TestIssuer" },
+                { "Jwt:Audience", "TestAudience" },
+                { "AdmissionQueueApi:SignalRRefreshEnabled", "false" }
+            })
+            .Build();
+
+        services.AddLogging();
+        services.AddPresentation(configuration);
+
+        using var provider = services.BuildServiceProvider();
+        return provider.GetRequiredService<IOptionsMonitor<JwtBearerOptions>>()
+            .Get(JwtBearerDefaults.AuthenticationScheme);
+    }
+
+    private static DefaultHttpContext CreateHubHttpContext(string path, string queryString)
+    {
+        var httpContext = new DefaultHttpContext();
+        httpContext.Request.Path = path;
+        httpContext.Request.QueryString = new QueryString(queryString);
+        return httpContext;
     }
 
     private static bool MatchesHint(object[] args, string expectedLayananId, string expectedReason) =>

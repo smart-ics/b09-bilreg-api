@@ -1,3 +1,4 @@
+using Bilreg.Application.ApotekContext.PenjualanFeature;
 using Bilreg.Domain.ApotekContext.PenjualanFeature;
 using Bilreg.Domain.ApotekContext.Shared;
 
@@ -263,5 +264,72 @@ public class PenjualanDto
     {
         if (string.IsNullOrEmpty(val)) return string.Empty;
         return val.Length > maxLen ? val[..maxLen] : val;
+    }
+}
+
+/// <summary>
+/// DTO proyeksi single-query untuk riwayat DU Jual (header + join master + agregat item count + total count).
+/// </summary>
+public class PenjualanHistoryRowDto
+{
+    public string fs_kd_trs { get; set; } = string.Empty;
+    public string fd_tgl_trs { get; set; } = "3000-01-01";
+    public string fs_jam_trs { get; set; } = "00:00:00";
+    public string fd_tgl_void { get; set; } = "3000-01-01";
+    public string fs_kd_resep { get; set; } = string.Empty;
+    public string fs_kd_reg { get; set; } = string.Empty;
+    public string fs_nm_pasien { get; set; } = string.Empty;
+    public string fs_kd_layanan { get; set; } = string.Empty;
+    public string fs_nm_layanan { get; set; } = string.Empty;
+    public string fs_kd_tipe_jaminan { get; set; } = string.Empty;
+    public string fs_nm_tipe_jaminan { get; set; } = string.Empty;
+    public decimal fn_grand_total { get; set; }
+    public string fd_tgl_serah { get; set; } = "3000-01-01";
+    public string fs_kd_trs_charge { get; set; } = string.Empty;
+    public string fs_kd_trs_kwitansi { get; set; } = string.Empty;
+    public int ItemCount { get; set; }
+    public int TotalCount { get; set; }
+
+    public PenjualanHistoryItemResponse ToResponse()
+    {
+        var tglTrs = DateTime.TryParse(fd_tgl_trs, out var dt) ? dt : DateTime.Today;
+        var tglSerahDt = (!string.IsNullOrWhiteSpace(fd_tgl_serah) && fd_tgl_serah != "3000-01-01" && DateTime.TryParse(fd_tgl_serah, out var ds))
+            ? ds
+            : ApotekDate.Empty;
+
+        var isVoid = !string.IsNullOrWhiteSpace(fd_tgl_void) && fd_tgl_void != "3000-01-01";
+
+        var jenis = !string.IsNullOrWhiteSpace(fs_kd_resep)
+            ? JenisPenjualanEnum.PrescriptionBased
+            : (!string.IsNullOrWhiteSpace(fs_kd_reg)
+                ? JenisPenjualanEnum.RegisteredDirect
+                : JenisPenjualanEnum.WalkInOTC);
+
+        var status = isVoid
+            ? PenjualanStatusEnum.Cancelled
+            : (!string.IsNullOrWhiteSpace(fs_kd_trs_kwitansi)
+                ? PenjualanStatusEnum.FinanciallyCleared
+                : PenjualanStatusEnum.Issued);
+
+        return new PenjualanHistoryItemResponse(
+            fs_kd_trs,
+            tglTrs,
+            fs_jam_trs,
+            (int)jenis,
+            jenis.ToString(),
+            (int)status,
+            status.ToString(),
+            fs_kd_resep,
+            fs_kd_reg,
+            fs_nm_pasien,
+            fs_kd_layanan,
+            fs_nm_layanan,
+            fs_kd_tipe_jaminan,
+            fs_nm_tipe_jaminan,
+            fn_grand_total,
+            isVoid,
+            tglSerahDt,
+            fs_kd_trs_charge,
+            ItemCount);
     }
 }

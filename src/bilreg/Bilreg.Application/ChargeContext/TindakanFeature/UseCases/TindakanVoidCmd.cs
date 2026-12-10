@@ -6,12 +6,14 @@ using Bilreg.Application.PaymentContext.TataRekeningFeature;
 using Bilreg.Application.PaymentContext.TrsBillingFeature;
 using Bilreg.Application.Shared.AuditLogFeature;
 using Bilreg.Application.Shared.BillingLockFeature;
+using Bilreg.Application.Shared.EmrLabelFeature;
 using Bilreg.Domain.AccountingContext.JurnalFeature;
 using Bilreg.Domain.AdmisiContext.RegFeature;
 using Bilreg.Domain.ChargeContext.TindakanFeature;
 using Bilreg.Domain.PaymentContext.TataRekeningFeature;
 using Bilreg.Domain.PaymentContext.TrsBillFeature;
 using Bilreg.Domain.Shared.AuditLogFeature;
+using Bilreg.Domain.Shared.EmrLabelFeature;
 using MediatR;
 using Nuna.Lib.TransactionHelper;
 using Nuna.Lib.ValidationHelper;
@@ -32,6 +34,8 @@ public class TindakanVoidHandler : IRequestHandler<TindakanVoidCmd>
     private readonly IBillingLockValidationService _billingLockValidator;
     private readonly ITindakanBarangRepo? _tindakanBarangRepo;
     private readonly IPakaiBrgInternalService? _pakaiBrgInternalService;
+    private readonly IEmrLabelOutboundEnqueueService? _emrLabelEnqueueService;
+    private readonly ITindakanEmrLabelUpdater? _emrLabelUpdater;
 
     public TindakanVoidHandler(ITindakanRepo tdkRepo,
         ITataRekeningRepo tataRekeningRepo,
@@ -41,7 +45,9 @@ public class TindakanVoidHandler : IRequestHandler<TindakanVoidCmd>
         IJurnalRepo jurnalRepo,
         IBillingLockValidationService billingLockValidator,
         ITindakanBarangRepo? tindakanBarangRepo = null,
-        IPakaiBrgInternalService? pakaiBrgInternalService = null)
+        IPakaiBrgInternalService? pakaiBrgInternalService = null,
+        IEmrLabelOutboundEnqueueService? emrLabelEnqueueService = null,
+        ITindakanEmrLabelUpdater? emrLabelUpdater = null)
     {
         _tdkRepo = tdkRepo;
         _tataRekeningRepo = tataRekeningRepo;
@@ -52,6 +58,8 @@ public class TindakanVoidHandler : IRequestHandler<TindakanVoidCmd>
         _billingLockValidator = billingLockValidator;
         _tindakanBarangRepo = tindakanBarangRepo;
         _pakaiBrgInternalService = pakaiBrgInternalService;
+        _emrLabelEnqueueService = emrLabelEnqueueService;
+        _emrLabelUpdater = emrLabelUpdater;
     }
 
     public TindakanVoidHandler(ITindakanRepo tdkRepo,
@@ -60,7 +68,7 @@ public class TindakanVoidHandler : IRequestHandler<TindakanVoidCmd>
         ITglJamProvider tglJamProvider, 
         ITrsBillingRepo trsBillingRepo, 
         IJurnalRepo jurnalRepo)
-        : this(tdkRepo, tataRekeningRepo, auditRepo, tglJamProvider, trsBillingRepo, jurnalRepo, new NullBillingLockValidationService(), null, null)
+        : this(tdkRepo, tataRekeningRepo, auditRepo, tglJamProvider, trsBillingRepo, jurnalRepo, new NullBillingLockValidationService(), null, null, null, null)
     {
     }
 
@@ -69,7 +77,7 @@ public class TindakanVoidHandler : IRequestHandler<TindakanVoidCmd>
         ITrsBillingRepo trsBillingRepo, 
         IJurnalRepo jurnalRepo,
         ITataRekeningRepo tataRekeningRepo)
-        : this(tdkRepo, tataRekeningRepo, auditRepo, tglJamProvider, trsBillingRepo, jurnalRepo, new NullBillingLockValidationService(), null, null)
+        : this(tdkRepo, tataRekeningRepo, auditRepo, tglJamProvider, trsBillingRepo, jurnalRepo, new NullBillingLockValidationService(), null, null, null, null)
     {
     }
 
@@ -180,6 +188,19 @@ public class TindakanVoidHandler : IRequestHandler<TindakanVoidCmd>
 
         var audit = CreateAudit(tdk, snapshotJson, request);
         _auditRepo.SaveChanges(audit);
+
+        if (_emrLabelEnqueueService != null)
+        {
+            var emrLabelId = _emrLabelUpdater?.GetEmrLabelId(tdk.TindakanId);
+            _emrLabelEnqueueService.CancelOrEnqueueDelete(
+                tdk.Reg.RegId,
+                tdk.TindakanId,
+                EmrLabelTypeEnum.MedicalProcedure.ToCode(),
+                TindakanEmrLabelDeliveredHandler.SOURCE_CONTEXT,
+                emrLabelId,
+                occurredAt);
+        }
+
         trans.Complete();
     }
     

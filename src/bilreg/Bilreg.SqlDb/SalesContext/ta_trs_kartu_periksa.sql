@@ -33,4 +33,7 @@ CREATE TABLE ta_trs_kartu_periksa
     UPDUSR                 VARCHAR(10) NOT NULL CONSTRAINT DF_ta_trs_kartu_periksa_UPDUSR DEFAULT(''),
 
     CONSTRAINT PK_ta_trs_kartu_periksa PRIMARY KEY CLUSTERED(fs_kd_trs)
-)
+);
+GO
+CREATE NONCLUSTERED INDEX IX_ta_trs_kartu_periksa_fs_kd_reg ON ta_trs_kartu_periksa(fs_kd_reg);
+GO

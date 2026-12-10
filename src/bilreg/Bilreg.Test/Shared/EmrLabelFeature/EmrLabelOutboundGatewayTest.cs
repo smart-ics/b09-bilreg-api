@@ -209,4 +209,79 @@ public class EmrLabelOutboundGatewayTest : IDisposable
         result.Success.Should().BeFalse();
         result.ErrorMessage.Should().NotBeNullOrWhiteSpace();
     }
+
+    [Theory]
+    [InlineData(200)]
+    [InlineData(204)]
+    [InlineData(404)]
+    public async Task Delete_WhenHttpReturns200Or204Or404_ReturnsSuccess(int statusCode)
+    {
+        _server
+            .Given(Request.Create()
+                .WithPath("/api/Label/LBL001")
+                .UsingDelete())
+            .RespondWith(Response.Create()
+                .WithStatusCode(statusCode));
+
+        var result = await _sut.Delete("api/Label/LBL001");
+
+        result.Success.Should().BeTrue();
+        result.ErrorMessage.Should().BeNull();
+        result.EmrLabelId.Should().BeNull();
+        _server.LogEntries.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Delete_WhenHttpReturns500_ReturnsFailure()
+    {
+        _server
+            .Given(Request.Create()
+                .WithPath("/api/Label/RG001/TU001")
+                .UsingDelete())
+            .RespondWith(Response.Create()
+                .WithStatusCode(500)
+                .WithBody("Server error"));
+
+        var result = await _sut.Delete("api/Label/RG001/TU001");
+
+        result.Success.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("500");
+    }
+
+    [Fact]
+    public async Task Delete_WhenBaseApiUrlOrTargetEndpointEmpty_FailsClosedWithoutHttpCall()
+    {
+        var mockFactory = new Mock<IRestClientFactory>();
+        var sutNoBaseUrl = new EmrLabelOutboundGateway(
+            Options.Create(new EmrOptions { BaseApiUrl = "" }),
+            mockFactory.Object);
+
+        var r1 = await sutNoBaseUrl.Delete("api/Label/LBL001");
+        r1.Success.Should().BeFalse();
+        r1.ErrorMessage.Should().Contain("BaseApiUrl");
+
+        var r2 = await _sut.Delete("   ");
+        r2.Success.Should().BeFalse();
+        r2.ErrorMessage.Should().Contain("Target endpoint DELETE");
+
+        mockFactory.Verify(f => f.Create(It.IsAny<string>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Delete_WhenTransportExceptionThrown_ReturnsStructuredFailure()
+    {
+        var mockFactory = new Mock<IRestClientFactory>();
+        mockFactory
+            .Setup(f => f.Create(It.IsAny<string>()))
+            .Throws(new InvalidOperationException("Connection reset"));
+
+        var sut = new EmrLabelOutboundGateway(
+            Options.Create(new EmrOptions { BaseApiUrl = "http://example.com" }),
+            mockFactory.Object);
+
+        var result = await sut.Delete("api/Label/LBL001");
+
+        result.Success.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("Connection reset");
+    }
 }

@@ -10,7 +10,7 @@ namespace Bilreg.Application.ApotekContext.QueueFeature;
 /// </summary>
 public record PharmacyQueueIntakeReq(
     string ServicePointId = "",
-    string DepoFarmasiId = "",
+    string LayananId = "",
     string UserId = "KIOSK",
     string RegId = "");
 
@@ -29,7 +29,8 @@ public record PharmacyQueueIntakeResponse(
     int WaitingAheadCount,
     string PatientName = "",
     string MedicalRecordNo = "",
-    string Penjamin = "");
+    string Penjamin = "",
+    string RegId = "");
 
 #endregion
 
@@ -39,7 +40,7 @@ public record PharmacyQueueIntakeResponse(
 /// Kueri worklist antrean aktif untuk stasiun kerja petugas farmasi.
 /// </summary>
 public record PharmacyQueueWorklistQry(
-    string DepoFarmasiId,
+    string LayananId,
     string? FilterTab = null,
     ApotekPhaseEnum? Phase = null,
     IReadOnlyList<string>? ServicePointIds = null) : IRequest<PharmacyQueueWorklistResponse>;
@@ -73,17 +74,24 @@ public record PharmacyQueueWorklistItemResponse(
     string Penjamin,
     bool IsCito,
     bool IsPaymentOverridden,
-    string PaymentOverrideReason);
+    string PaymentOverrideReason,
+    string ClaimedByLoketKey = "",
+    string ClaimedByLoketName = "",
+    LoketClaimStateEnum? ClaimState = null);
 
 /// <summary>
 /// Respons kumpulan antrean worklist per depo farmasi.
 /// </summary>
 public record PharmacyQueueWorklistResponse(
-    string DepoFarmasiId,
+    string LayananId,
     IReadOnlyList<PharmacyQueueWorklistItemResponse> Items,
     int TotalCount,
     int WaitingCount,
-    int PreparedCount);
+    int PreparedCount,
+    int WaitingTelaahCount = 0,
+    int SkippedCount = 0,
+    int ReadyForSaleCount = 0,
+    int DoneCount = 0);
 
 #endregion
 
@@ -139,7 +147,7 @@ public record PharmacyLoketStatusResponse(
     string LoketKey,
     string DisplayName,
     LoketTypeEnum LoketType,
-    string DepoFarmasiId,
+    string LayananId,
     string AntrianId,
     int NoUrut,
     string QueueLabel,
@@ -182,7 +190,8 @@ public record PharmacyQueueMapDemandReq(
     string DemandId,
     string PasienTrackerId = "",
     QueueMappingMethodEnum MappingMethod = QueueMappingMethodEnum.Manual,
-    string UserId = "");
+    string UserId = "",
+    IReadOnlyList<string>? DemandIds = null);
 
 /// <summary>
 /// Data hasil pengaitan tiket antrean ke dokumen permintaan obat.
@@ -259,10 +268,11 @@ public record PharmacyQueueCompleteHandoverResponse(
 /// </summary>
 public record PharmacyServicePointResponse(
     string ServicePointId,
-    string DepoFarmasiId,
+    string LayananId,
     string DisplayName,
     string QueuePrefix,
-    bool Active);
+    bool Active,
+    string? LayananName = null);
 
 #endregion
 

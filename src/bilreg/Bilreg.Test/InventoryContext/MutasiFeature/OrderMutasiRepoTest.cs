@@ -236,4 +236,25 @@ public class OrderMutasiRepoTest
         actual.Should().Contain(x => x.OrderMutasiId == oldBackorderL002.OrderMutasiId);
         actual.Should().NotContain(x => x.OrderMutasiId == otherTujuan.OrderMutasiId);
     }
+
+    [Fact]
+    public void LoadEntityForUpdate_WithExplicitTransaction_ShouldLoadHeaderAndItems()
+    {
+        var opt = ConnStringHelper.GetTestEnv().Value;
+        using var conn = new System.Data.SqlClient.SqlConnection(ConnStringHelper.Get(opt));
+        conn.Open();
+        using var trans = conn.BeginTransaction();
+
+        var model = FakerData(state: OrderMutasiStateEnum.Approved);
+        _sut.SaveChanges(model, conn, trans);
+
+        var loaded = _sut.LoadEntityForUpdate(model, conn, trans);
+
+        loaded.HasValue.Should().BeTrue();
+        loaded.Value.OrderMutasiId.Should().Be(model.OrderMutasiId);
+        loaded.Value.State.Should().Be(OrderMutasiStateEnum.Approved);
+        loaded.Value.ListItem.Should().HaveCount(1);
+
+        trans.Rollback();
+    }
 }

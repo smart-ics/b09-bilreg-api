@@ -2,10 +2,13 @@ using Ardalis.GuardClauses;
 using Bilreg.Application.AdmisiContext.PpaFeature;
 using Bilreg.Application.AdmisiContext.RegFeature;
 using Bilreg.Application.IgdContext.IgdVisitFeature;
+using Bilreg.Application.Shared;
+using Bilreg.Application.Shared.EmrLabelFeature;
 using Bilreg.Domain.AdmisiContext.PpaFeature;
 using Bilreg.Domain.AdmisiContext.RegFeature;
 using Bilreg.Domain.IgdContext.IgdVisitFeature;
 using Bilreg.Domain.IgdContext.TindakanIgdFeature;
+using Bilreg.Domain.Shared.EmrLabelFeature;
 using MediatR;
 using Microsoft.Extensions.Options;
 using Nuna.Lib.TransactionHelper;
@@ -39,6 +42,9 @@ public class IgdTindakanAddHandler : IRequestHandler<IgdTindakanAddCmd, IgdTinda
     private readonly IIgdBillingPostingOrchestrator _billingOrchestrator;
     private readonly IIgdStockService _igdStockService;
     private readonly IgdVisitOptions _igdVisitOptions;
+    private readonly IEmrLabelOutboundEnqueueService? _emrLabelEnqueueService;
+    private readonly ITindakanIgdEmrLabelPayloadBuilder? _emrLabelPayloadBuilder;
+    private readonly ICurrentUserContext? _currentUserContext;
 
     public IgdTindakanAddHandler(
         IIgdVisitRepo igdVisitRepo,
@@ -48,7 +54,10 @@ public class IgdTindakanAddHandler : IRequestHandler<IgdTindakanAddCmd, IgdTinda
         IRegRepo regRepo,
         IIgdBillingPostingOrchestrator billingOrchestrator,
         IIgdStockService igdStockService,
-        IOptions<IgdVisitOptions> igdVisitOptions)
+        IOptions<IgdVisitOptions> igdVisitOptions,
+        IEmrLabelOutboundEnqueueService? emrLabelEnqueueService = null,
+        ITindakanIgdEmrLabelPayloadBuilder? emrLabelPayloadBuilder = null,
+        ICurrentUserContext? currentUserContext = null)
     {
         _igdVisitRepo = igdVisitRepo;
         _tindakanRepo = tindakanRepo;
@@ -58,6 +67,9 @@ public class IgdTindakanAddHandler : IRequestHandler<IgdTindakanAddCmd, IgdTinda
         _billingOrchestrator = billingOrchestrator;
         _igdStockService = igdStockService;
         _igdVisitOptions = igdVisitOptions.Value;
+        _emrLabelEnqueueService = emrLabelEnqueueService;
+        _emrLabelPayloadBuilder = emrLabelPayloadBuilder;
+        _currentUserContext = currentUserContext;
     }
 
     public async Task<IgdTindakanAddResponse> Handle(IgdTindakanAddCmd request, CancellationToken cancellationToken)
@@ -130,6 +142,23 @@ public class IgdTindakanAddHandler : IRequestHandler<IgdTindakanAddCmd, IgdTinda
 
             _tindakanRepo.SaveChanges(tindakan);
             _igdVisitRepo.SaveChanges(visit);
+
+            if (visit.HasReg
+                && tindakan.Aktifitas == ActivityTindakanIgd.Tindakan
+                && _emrLabelEnqueueService != null
+                && _emrLabelPayloadBuilder != null)
+            {
+                var labelUserName = _currentUserContext?.TryGetActorUserName() ?? request.UserId;
+                var labelPayloadJson = _emrLabelPayloadBuilder.BuildJson(tindakan, labelUserName);
+                _emrLabelEnqueueService.EnqueueOrUpdate(
+                    regId: visit.Reg.RegId,
+                    reffId: tindakan.TindakanIgdId,
+                    labelTypeId: EmrLabelTypeEnum.MedicalProcedure.ToCode(),
+                    sourceContext: TindakanIgdEmrLabelDeliveredHandler.SOURCE_CONTEXT,
+                    payloadJson: labelPayloadJson,
+                    createdAt: occurredAt);
+            }
+
             trans.Complete();
             response = new IgdTindakanAddResponse(tindakan.TindakanIgdId, visit.IgdVisitId);
         }
