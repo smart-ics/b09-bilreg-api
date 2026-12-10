@@ -153,6 +153,8 @@ public static class InfrastructureService
             .AddScoped<IRegAktifRepo, RegAktifRepo>()
             .AddScoped<Bilreg.Application.AdmisiContext.LayananFeature.ILayananRepo, Bilreg.Infrastructure.AdmisiContext.LayananFeature.LayananRepo>()
             .AddScoped<IRestClientFactory, RestClientFactory>()
+            .AddScoped<IAntrolJetliService, AntrolJetliService>()
+            .AddScoped<IRajalAntrolSyncService, RajalAntrolSyncService>()
             .AddScoped<ILabOrderDal, LabOrderDal>()
             .AddScoped<ILabOrderTableDal, LabOrderDal>()
             .AddScoped<ILabOrderWorklistDal, LabOrderWorklistDal>()
