@@ -289,6 +289,73 @@ public class AntrianMapWithRegResolverTest
         result.Value.Item1.ListMap.First(x => x.NoUrut == 2).ReffId.Should().Be("BO02");
     }
 
+    [Fact]
+    public void Resolve_AfterSlotVoided_DoesNotReuseVoidedSlot_AndPicksNextFreeSlot()
+    {
+        // Arrange
+        var antrianMap = AntrianMapModel.CreateFromJadwal(_jadwal, _tgl);
+        _antrianMapRepo.Setup(x => x.Find(_jadwal, _tgl)).Returns(MayBe.From(antrianMap));
+        _getGrupJaminanJetliService
+            .Setup(x => x.Execute(It.IsAny<GetGrupJaminanJetliRequest>()))
+            .Returns(new GetGrupJaminanJetliResponse(TipeJaminanType.Default.ToReff(), "NON-JKN", "UMUM"));
+
+        var firstReg = CreateReg("RG00000001", "Pasien A", "P001");
+        var firstResult = _sut.Resolve(_jadwal, _tgl, firstReg);
+        firstResult.IsSuccess.Should().BeTrue();
+        firstResult.Value.Item2.NoUrut.Should().Be(1);
+
+        // Act: void slot 1, then resolve a new registration
+        antrianMap.VoidSlot(1);
+        var secondReg = CreateReg("RG00000002", "Pasien B", "P002");
+        var secondResult = _sut.Resolve(_jadwal, _tgl, secondReg);
+
+        // Assert: slot 1 is burned and never reused; slot 2 is allocated
+        secondResult.IsSuccess.Should().BeTrue();
+        secondResult.Value.Item2.NoUrut.Should().Be(2);
+        secondResult.Value.Item2.ReffId.Should().Be("RG00000002");
+
+        var voidedSlot = antrianMap.ListMap.First(x => x.NoUrut == 1);
+        voidedSlot.ReffId.Should().Be("-");
+        voidedSlot.IsTerpakai.Should().BeTrue();
+        voidedSlot.IsFreeSlot().Should().BeFalse();
+    }
+
+    [Fact]
+    public void Resolve_WhenAllSlotsUsedOrVoided_AllocatesOverflowViaAddAutoWithoutReusingVoidedSlot()
+    {
+        // Arrange: 2-slot map where slot 1 is used then voided, and slot 2 is used
+        var detils = new[]
+        {
+            new AntrianMapDetilModel(1, "", "", "", "AUTO", false),
+            new AntrianMapDetilModel(2, "", "", "", "AUTO", false)
+        };
+        var antrianMap = new AntrianMapModel(
+            "MAP01", _jadwal.JadwalPraktekId, _jadwal.Dokter, _jadwal.Layanan,
+            _tgl, _jadwal.JamMulai, _jadwal.JamMulai, _jadwal.AntrianPattern, 2, detils);
+
+        _antrianMapRepo.Setup(x => x.Find(_jadwal, _tgl)).Returns(MayBe.From(antrianMap));
+        _getGrupJaminanJetliService
+            .Setup(x => x.Execute(It.IsAny<GetGrupJaminanJetliRequest>()))
+            .Returns(new GetGrupJaminanJetliResponse(TipeJaminanType.Default.ToReff(), "NON-JKN", "UMUM"));
+
+        _sut.Resolve(_jadwal, _tgl, CreateReg("RG01", "Pasien 1", "P01")).Value.Item2.NoUrut.Should().Be(1);
+        _sut.Resolve(_jadwal, _tgl, CreateReg("RG02", "Pasien 2", "P02")).Value.Item2.NoUrut.Should().Be(2);
+        antrianMap.VoidSlot(1);
+
+        // Act: next registration must overflow to AddAuto (3), never reusing voided slot 1
+        var thirdResult = _sut.Resolve(_jadwal, _tgl, CreateReg("RG03", "Pasien 3", "P03"));
+
+        // Assert
+        thirdResult.IsSuccess.Should().BeTrue();
+        thirdResult.Value.Item2.NoUrut.Should().Be(3);
+        thirdResult.Value.Item2.ReffId.Should().Be("RG03");
+
+        var voidedSlot = antrianMap.ListMap.First(x => x.NoUrut == 1);
+        voidedSlot.ReffId.Should().Be("-");
+        voidedSlot.IsTerpakai.Should().BeTrue();
+        voidedSlot.IsFreeSlot().Should().BeFalse();
+    }
+
     private static RegModel CreateReg(string regId, string pasienName, string pasienId) => new(
         regId,
         new DateOnly(2025, 10, 24),

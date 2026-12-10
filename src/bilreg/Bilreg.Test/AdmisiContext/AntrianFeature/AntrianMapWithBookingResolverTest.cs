@@ -135,4 +135,68 @@ public class AntrianMapWithBookingResolverTest
         map.ListMap.Should().HaveCount(_jadwal.MaxPasien);
         _antrianMapRepo.Verify(x => x.ListDetil(_jadwal, _tgl), Times.Once);
     }
+
+    [Fact]
+    public void Resolve_AfterSlotVoided_DoesNotReuseVoidedSlot_AndPicksNextFreeSlot()
+    {
+        var antrianMap = AntrianMapModel.CreateFromJadwal(_jadwal, _tgl);
+        _antrianMapRepo.Setup(x => x.Find(_jadwal, _tgl)).Returns(MayBe.From(antrianMap));
+        var pasien = PasienModel.Default;
+        var createdAt = new DateTime(2025, 10, 1, 8, 0, 0);
+
+        var booking1 = BookingModel.CreateLocal(PersonInfoType.Default, _tgl, _jadwal, "U1", createdAt);
+        var firstResult = _sut.Resolve(_jadwal, _tgl, booking1, pasien);
+        firstResult.IsSuccess.Should().BeTrue();
+        firstResult.Value.Item2.NoUrut.Should().Be(1);
+
+        antrianMap.VoidSlot(1);
+
+        var booking2 = BookingModel.CreateLocal(PersonInfoType.Default, _tgl, _jadwal, "U1", createdAt.AddMinutes(1));
+        var secondResult = _sut.Resolve(_jadwal, _tgl, booking2, pasien);
+
+        secondResult.IsSuccess.Should().BeTrue();
+        secondResult.Value.Item2.NoUrut.Should().Be(2);
+        secondResult.Value.Item2.ReffId.Should().Be(booking2.BookingId);
+
+        var voidedSlot = antrianMap.ListMap.First(x => x.NoUrut == 1);
+        voidedSlot.ReffId.Should().Be("-");
+        voidedSlot.IsTerpakai.Should().BeTrue();
+        voidedSlot.IsFreeSlot().Should().BeFalse();
+    }
+
+    [Fact]
+    public void Resolve_WhenAllSlotsUsedOrVoided_AllocatesOverflowViaAddAutoWithoutReusingVoidedSlot()
+    {
+        var detils = new[]
+        {
+            new AntrianMapDetilModel(1, "", "", "", "AUTO", false),
+            new AntrianMapDetilModel(2, "", "", "", "AUTO", false)
+        };
+        var antrianMap = new AntrianMapModel(
+            "MAP01", _jadwal.JadwalPraktekId, _jadwal.Dokter, _jadwal.Layanan,
+            _tgl, _jadwal.JamMulai, _jadwal.JamMulai, _jadwal.AntrianPattern, 2, detils);
+
+        _antrianMapRepo.Setup(x => x.Find(_jadwal, _tgl)).Returns(MayBe.From(antrianMap));
+        var pasien = PasienModel.Default;
+        var createdAt = new DateTime(2025, 10, 1, 8, 0, 0);
+
+        var booking1 = BookingModel.CreateLocal(PersonInfoType.Default, _tgl, _jadwal, "U1", createdAt);
+        var booking2 = BookingModel.CreateLocal(PersonInfoType.Default, _tgl, _jadwal, "U1", createdAt.AddMinutes(1));
+        var booking3 = BookingModel.CreateLocal(PersonInfoType.Default, _tgl, _jadwal, "U1", createdAt.AddMinutes(2));
+
+        _sut.Resolve(_jadwal, _tgl, booking1, pasien).Value.Item2.NoUrut.Should().Be(1);
+        _sut.Resolve(_jadwal, _tgl, booking2, pasien).Value.Item2.NoUrut.Should().Be(2);
+        antrianMap.VoidSlot(1);
+
+        var thirdResult = _sut.Resolve(_jadwal, _tgl, booking3, pasien);
+
+        thirdResult.IsSuccess.Should().BeTrue();
+        thirdResult.Value.Item2.NoUrut.Should().Be(3);
+        thirdResult.Value.Item2.ReffId.Should().Be(booking3.BookingId);
+
+        var voidedSlot = antrianMap.ListMap.First(x => x.NoUrut == 1);
+        voidedSlot.ReffId.Should().Be("-");
+        voidedSlot.IsTerpakai.Should().BeTrue();
+        voidedSlot.IsFreeSlot().Should().BeFalse();
+    }
 }

@@ -141,6 +141,7 @@
     <Folder Include="AdmisiRanapContext\DigitalSignFeature" />
     <Folder Include="RadContext\" />
     <Folder Include="RadContext\RadOrderFeature\" />
+    <Folder Include="RadContext\RadOwareFeature\" />
     <Folder Include="PurchaseContext\" />
     <Folder Include="PurchaseContext\DeliveryFeature\" />
   </ItemGroup>
@@ -436,6 +437,7 @@
     <Build Include="RadContext\RadOrderFeature\BILRG_RadOrder.sql" />
     <Build Include="RadContext\RadOrderFeature\BILRG_RadOrderItem.sql" />
     <Build Include="RadContext\RadOrderFeature\BILRG_RadTarifModality.sql" />
+    <Build Include="RadContext\RadOwareFeature\BILRG_RadOwareOutboundQueue.sql" />
     <Build Include="PaymentContext\KasirFeature\BILRG_KasirShift.sql" />
     <Build Include="PaymentContext\KasirFeature\BILRG_LoketKasir.sql" />
     <Build Include="Shared\ShiftFeature\BILRG_Shift.sql" />

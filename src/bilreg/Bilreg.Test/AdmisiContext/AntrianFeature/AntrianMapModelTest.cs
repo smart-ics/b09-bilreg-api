@@ -160,12 +160,14 @@ public class AntrianMapModelTest
 			// Act
 			model.VoidSlot(5);
 
-			// Assert: detil should have been voided (flag AUTO, empty reff, not occupied)
+			// Assert: detil should have been voided (burned/non-reusable: flag AUTO, reff "-", occupied true)
 			var updated = model.ListMap.Should().ContainSingle().Which;
 			updated.Flag.Should().Be("AUTO");
-			updated.ReffId.Should().Be("");
-			updated.IsTerpakai.Should().BeFalse();
+			updated.ReffId.Should().Be("-");
+			updated.IsTerpakai.Should().BeTrue();
+			updated.IsFreeSlot().Should().BeFalse();
 			updated.PasienId.Should().Be(PasienModel.Default.ToReff().PasienId);
+			updated.PasienName.Should().Be("-");
 		}
 
 		[Fact]

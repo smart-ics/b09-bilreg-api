@@ -1,6 +1,7 @@
 using Bilreg.Application.RadContext.RadOrderFeature;
 using Bilreg.Application.RadContext.RadOrderFeature.Integration;
 using Bilreg.Application.RadContext.RadOrderFeature.UseCases;
+using Bilreg.Application.RadContext.RadOwareFeature;
 using Bilreg.Domain.RadContext.RadOrderFeature;
 using Bilreg.Domain.Shared.Helpers.CommonValueObjects;
 using Bilreg.Test.Shared;
@@ -185,5 +186,93 @@ public class RadOrderChargeCmdTest
 
         _billingMock.Verify(x => x.ChargeOrder(It.IsAny<RadOrderModel>(), It.IsAny<string>(), It.IsAny<DateTime>()), Times.Never);
         _repoMock.Verify(x => x.SaveChanges(It.IsAny<RadOrderModel>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Handle_ChargeSuccess_WhenOwareActive_EnqueuesToRadOware()
+    {
+        var queueDal = new Mock<IRadOwareQueueDal>();
+        var owareClient = new Mock<IRadOwareClient>();
+        owareClient.Setup(x => x.IsActive).Returns(true);
+
+        var order = CreateTestOrder("RDO0000000001", RadOrderStatusEnum.Requested);
+        var cmd = new RadOrderChargeCmd("RDO0000000001", "USER_CHARGE");
+
+        _repoMock.Setup(x => x.LoadEntity(It.Is<IRadOrderKey>(k => k.OrderId == "RDO0000000001")))
+            .Returns(MayBe<RadOrderModel>.Some(order));
+        _billingMock.Setup(x => x.ChargeOrder(order, "USER_CHARGE", _now))
+            .Returns("TND_RAD_999");
+
+        var sut = new RadOrderChargeHandler(
+            _repoMock.Object,
+            _billingMock.Object,
+            new TestTglJamProvider(_now),
+            queueDal.Object,
+            owareClient.Object);
+
+        var response = await sut.Handle(cmd, CancellationToken.None);
+
+        response.Success.Should().BeTrue();
+        response.BillingTindakanId.Should().Be("TND_RAD_999");
+        queueDal.Verify(x => x.Insert(It.Is<RadOwareQueueDto>(d => d.OrderId == order.OrderId)), Times.Once);
+    }
+
+    [Fact]
+    public async Task Handle_ChargeSuccess_WhenOwareInactive_DoesNotEnqueue()
+    {
+        var queueDal = new Mock<IRadOwareQueueDal>();
+        var owareClient = new Mock<IRadOwareClient>();
+        owareClient.Setup(x => x.IsActive).Returns(false);
+
+        var order = CreateTestOrder("RDO0000000001", RadOrderStatusEnum.Requested);
+        var cmd = new RadOrderChargeCmd("RDO0000000001", "USER_CHARGE");
+
+        _repoMock.Setup(x => x.LoadEntity(It.Is<IRadOrderKey>(k => k.OrderId == "RDO0000000001")))
+            .Returns(MayBe<RadOrderModel>.Some(order));
+        _billingMock.Setup(x => x.ChargeOrder(order, "USER_CHARGE", _now))
+            .Returns("TND_RAD_999");
+
+        var sut = new RadOrderChargeHandler(
+            _repoMock.Object,
+            _billingMock.Object,
+            new TestTglJamProvider(_now),
+            queueDal.Object,
+            owareClient.Object);
+
+        var response = await sut.Handle(cmd, CancellationToken.None);
+
+        response.Success.Should().BeTrue();
+        queueDal.Verify(x => x.Insert(It.IsAny<RadOwareQueueDto>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Handle_ChargeSuccess_WhenOwareEnqueueThrows_RemainsResilientAndReturnsSuccess()
+    {
+        var queueDal = new Mock<IRadOwareQueueDal>();
+        var owareClient = new Mock<IRadOwareClient>();
+        owareClient.Setup(x => x.IsActive).Returns(true);
+        queueDal.Setup(x => x.Insert(It.IsAny<RadOwareQueueDto>()))
+            .Throws(new InvalidOperationException("DB transient error"));
+
+        var order = CreateTestOrder("RDO0000000001", RadOrderStatusEnum.Requested);
+        var cmd = new RadOrderChargeCmd("RDO0000000001", "USER_CHARGE");
+
+        _repoMock.Setup(x => x.LoadEntity(It.Is<IRadOrderKey>(k => k.OrderId == "RDO0000000001")))
+            .Returns(MayBe<RadOrderModel>.Some(order));
+        _billingMock.Setup(x => x.ChargeOrder(order, "USER_CHARGE", _now))
+            .Returns("TND_RAD_999");
+
+        var sut = new RadOrderChargeHandler(
+            _repoMock.Object,
+            _billingMock.Object,
+            new TestTglJamProvider(_now),
+            queueDal.Object,
+            owareClient.Object);
+
+        var response = await sut.Handle(cmd, CancellationToken.None);
+
+        response.Success.Should().BeTrue();
+        response.BillingTindakanId.Should().Be("TND_RAD_999");
+        _repoMock.Verify(x => x.SaveChanges(order), Times.Once);
     }
 }

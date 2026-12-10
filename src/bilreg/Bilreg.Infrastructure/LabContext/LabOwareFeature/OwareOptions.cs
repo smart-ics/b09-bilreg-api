@@ -6,6 +6,7 @@ public class OwareOptions
 
     public string BaseUrl { get; set; } = string.Empty;
     public string OrderLabEndpoint { get; set; } = "/api/order/lab/bilreg";
+    public string OrderPacsEndpoint { get; set; } = "/api/order/pacs";
     public int TimeoutSeconds { get; set; } = 10;
     public int MaxRetryCount { get; set; } = 3;
     public bool WorkerEnabled { get; set; } = true;
