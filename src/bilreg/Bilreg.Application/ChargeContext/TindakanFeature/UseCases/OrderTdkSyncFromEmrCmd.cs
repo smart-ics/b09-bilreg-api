@@ -16,7 +16,7 @@ namespace Bilreg.Application.ChargeContext.TindakanFeature.UseCases;
 public record OrderTdkSyncItemInput(
     int NoUrut,
     string TarifId,
-    string TarifName,
+    string? TarifName,
     int Qty,
     string Keterangan);
 

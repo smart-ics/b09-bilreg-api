@@ -1,3 +1,5 @@
+using System.ComponentModel.DataAnnotations;
+using System.Reflection;
 using Bilreg.Application.AdmisiContext.JaminanFeature.JaminanAgg;
 using Bilreg.Application.AdmisiContext.LayananFeature;
 using Bilreg.Application.AdmisiContext.PpaFeature;
@@ -452,6 +454,112 @@ public class OrderTdkUseCasesTest
         result.CancelledCount.Should().Be(0);
         executedOrder.StatusOrder.Should().Be(StatusOrderEnum.Executed);
         _orderTdkRepoMock.Verify(x => x.SaveChanges(executedOrder), Times.Never);
+    }
+
+    [Fact]
+    public async Task SyncFromEmr_WhenTarifNameIsNullAndKeteranganFilled_InsertsUsingKeteranganAsFreeText()
+    {
+        var sut = new OrderTdkSyncFromEmrHandler(
+            _regRepoMock.Object,
+            _layananRepoMock.Object,
+            _ppaRepoMock.Object,
+            _tarifRepoMock.Object,
+            _orderTdkRepoMock.Object,
+            _tglJamProviderMock.Object);
+
+        var reg = CreateTestReg();
+        _regRepoMock.Setup(x => x.LoadEntity(It.IsAny<IRegKey>())).Returns(MayBe.From(reg));
+        _layananRepoMock.Setup(x => x.LoadEntity(It.IsAny<ILayananKey>())).Returns(MayBe.From(CreateTestLayanan()));
+        _ppaRepoMock.Setup(x => x.LoadEntity(It.IsAny<IPpaKey>())).Returns(MayBe.From(CreateTestDokter()));
+        _tarifRepoMock.Setup(x => x.LoadEntity(It.IsAny<ITarifKey>())).Returns(MayBe.From(CreateTestTarif()));
+        _orderTdkRepoMock.Setup(x => x.ListDataByChartOrder("CORD01", "RF01")).Returns(new List<OrderTdkModel>());
+
+        var cmd = new OrderTdkSyncFromEmrCmd(
+            ChartId: "CH01",
+            ChartOrderId: "CORD01",
+            ReffId: "RF01",
+            RegId: "REG01",
+            LayananId: "LYN01",
+            DokterId: "DOK01",
+            UserId: "U1",
+            Description: "Order SOAP",
+            Items: new List<OrderTdkSyncItemInput>
+            {
+                new(1, "TRF01", null, 1, "Cek rutin")
+            });
+
+        var result = await sut.Handle(cmd, CancellationToken.None);
+
+        result.InsertedCount.Should().Be(1);
+        _orderTdkRepoMock.Verify(x => x.SaveChanges(It.Is<OrderTdkModel>(o =>
+            o.Tarif.TarifId == "TRF01" &&
+            o.FreeTextOrder == "Cek rutin" &&
+            o.StatusOrder == StatusOrderEnum.Ordered)), Times.Once);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(null)]
+    public async Task SyncFromEmr_WhenTarifNameIsNullAndKeteranganEmpty_InsertsWithFallbackDash(string? keterangan)
+    {
+        var sut = new OrderTdkSyncFromEmrHandler(
+            _regRepoMock.Object,
+            _layananRepoMock.Object,
+            _ppaRepoMock.Object,
+            _tarifRepoMock.Object,
+            _orderTdkRepoMock.Object,
+            _tglJamProviderMock.Object);
+
+        var reg = CreateTestReg();
+        _regRepoMock.Setup(x => x.LoadEntity(It.IsAny<IRegKey>())).Returns(MayBe.From(reg));
+        _layananRepoMock.Setup(x => x.LoadEntity(It.IsAny<ILayananKey>())).Returns(MayBe.From(CreateTestLayanan()));
+        _ppaRepoMock.Setup(x => x.LoadEntity(It.IsAny<IPpaKey>())).Returns(MayBe.From(CreateTestDokter()));
+        _tarifRepoMock.Setup(x => x.LoadEntity(It.IsAny<ITarifKey>())).Returns(MayBe.From(CreateTestTarif()));
+        _orderTdkRepoMock.Setup(x => x.ListDataByChartOrder("CORD01", "RF01")).Returns(new List<OrderTdkModel>());
+
+        var cmd = new OrderTdkSyncFromEmrCmd(
+            ChartId: "CH01",
+            ChartOrderId: "CORD01",
+            ReffId: "RF01",
+            RegId: "REG01",
+            LayananId: "LYN01",
+            DokterId: "DOK01",
+            UserId: "U1",
+            Description: "Order SOAP",
+            Items: new List<OrderTdkSyncItemInput>
+            {
+                new(1, "TRF01", null, 1, keterangan!)
+            });
+
+        var result = await sut.Handle(cmd, CancellationToken.None);
+
+        result.InsertedCount.Should().Be(1);
+        _orderTdkRepoMock.Verify(x => x.SaveChanges(It.Is<OrderTdkModel>(o =>
+            o.Tarif.TarifId == "TRF01" &&
+            o.FreeTextOrder == "-" &&
+            o.StatusOrder == StatusOrderEnum.Ordered)), Times.Once);
+    }
+
+    [Fact]
+    public void OrderTdkSyncItemInput_WhenTarifNameIsNull_DoesNotReportRequiredValidationError()
+    {
+        var item = new OrderTdkSyncItemInput(1, "TRF01", null, 1, "Cek rutin");
+        var validationResults = new List<ValidationResult>();
+
+        var isValid = Validator.TryValidateObject(
+            item,
+            new ValidationContext(item),
+            validationResults,
+            validateAllProperties: true);
+
+        isValid.Should().BeTrue();
+        validationResults.Should().NotContain(r =>
+            r.ErrorMessage != null &&
+            r.ErrorMessage.Contains("The TarifName field is required."));
+
+        var tarifNameProp = typeof(OrderTdkSyncItemInput).GetProperty(nameof(OrderTdkSyncItemInput.TarifName))!;
+        var nullability = new NullabilityInfoContext().Create(tarifNameProp);
+        nullability.ReadState.Should().Be(NullabilityState.Nullable);
     }
 
     #endregion
