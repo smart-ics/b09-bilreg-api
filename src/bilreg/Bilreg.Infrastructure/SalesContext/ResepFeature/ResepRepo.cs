@@ -68,4 +68,25 @@ public class ResepRepo : IResepRepo
 
         return result;
     }
+
+    public IEnumerable<ResepModel> SearchActive(string query, DateOnly? date = null)
+    {
+        var dateYmd = date?.ToString("yyyy-MM-dd");
+        var listDto = _resepDal.SearchActive(query, dateYmd)?.ToList() ?? [];
+        if (listDto.Count == 0)
+            return [];
+
+        var allBrg = _resepBrgDal.ListByResepIds(listDto.Select(x => x.ResepId))
+            .GroupBy(x => x.ResepId, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.OrdinalIgnoreCase);
+
+        var result = new List<ResepModel>(listDto.Count);
+        foreach (var dto in listDto)
+        {
+            var listBrg = allBrg.TryGetValue(dto.ResepId, out var brgs) ? brgs : [];
+            result.Add(dto.ToModel(listBrg));
+        }
+
+        return result;
+    }
 }

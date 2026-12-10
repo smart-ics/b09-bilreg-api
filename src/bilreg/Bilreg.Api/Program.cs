@@ -1,5 +1,7 @@
 using Bilreg.Api.Configurations;
+using Bilreg.Api.Hubs;
 using Bilreg.Api.SignalR;
+using Microsoft.AspNetCore.Server.Kestrel.Https;
 using Scalar.AspNetCore;
 using Serilog;
 
@@ -8,6 +10,15 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Configuration
     .AddJsonFile("appsettings.json", false, true)
     .AddJsonFile($"appsettings.{builder.Environment.EnvironmentName}.json", true, true);
+
+// Disable client certificate requirement on HTTPS for development
+builder.WebHost.ConfigureKestrel(options =>
+{
+    options.ConfigureHttpsDefaults(httpsOptions =>
+    {
+        httpsOptions.ClientCertificateMode = ClientCertificateMode.NoCertificate;
+    });
+});
 
 builder.Services
     .AddDomain(builder.Configuration)
@@ -25,8 +36,16 @@ BusinessDateStartup.LogBusinessDateStatus(app);
 
 app
     .UseSerilogRequestLogging(SerilogConfiguration.SerilogRequestLoggingOption)
-    .UseMiddleware<ErrorHandlerMiddleware>()
-    .UseHttpsRedirection()
+    .UseMiddleware<ErrorHandlerMiddleware>();
+
+// Disable HTTPS redirection entirely for development to avoid mTLS issues
+// The HTTPS port still works but doesn't require client certificates now
+if (!app.Environment.IsDevelopment())
+{
+    app.UseHttpsRedirection();
+}
+
+app
     .UseRouting()
     .UseCors("corsapp")
     .UseAuthentication()
@@ -35,6 +54,8 @@ app
 app.MapControllers();
 app.MapHub<AdmissionQueueRefreshHub>(AdmissionQueueRefreshContracts.HubPath).RequireCors("corsapp");
 app.MapHub<WardCockpitHub>(WardCockpitContracts.HubPath).RequireCors("corsapp");
+app.MapHub<PharmacyQueueHub>(PharmacyQueueContracts.HubPath).RequireCors("corsapp");
+app.MapHub<RequestStokHub>(RequestStokContracts.HubPath).RequireCors("corsapp");
 
 app.UseSwagger(c => c.RouteTemplate = "openapi/{documentName}.json");
 

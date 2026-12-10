@@ -2,6 +2,7 @@ using Bilreg.Application.AccountingContext.JurnalFeature;
 using Bilreg.Application.AdmisiContext.AntrianFeature;
 using Bilreg.Application.AdmisiContext.BookingFeature;
 using Bilreg.Application.AdmisiContext.EmrAntrianOutboundFeature;
+using Bilreg.Application.AdmisiContext.JaminanFeature;
 using Bilreg.Application.AdmisiContext.RegFeature;
 using Bilreg.Application.AdmisiContext.RegFeature.UseCases;
 using Bilreg.Application.ChargeContext.TindakanFeature;
@@ -25,6 +26,7 @@ using Bilreg.Domain.Shared.Helpers.CommonValueObjects;
 using Bilreg.Infrastructure.IgdContext.IgdVisitFeature;
 using Bilreg.Test.Shared;
 using FluentAssertions;
+using Microsoft.Extensions.Logging;
 using Moq;
 using Nuna.Lib.PatternHelper;
 using Nuna.Lib.ValidationHelper;
@@ -48,6 +50,7 @@ public class RegJalanBatalHandlerTest
     private readonly Mock<IQueueNumberCompatibilityAdapter> _queueAdapter = new();
     private readonly Mock<IEmrAntrianOutboundQueueRepo> _EmrAntrianOutboundQueueRepo = new();
     private readonly Mock<IIgdVisitRepo> _igdVisitRepo = new();
+    private readonly Mock<IClinicQueueRefreshPublisher> _clinicQueueRefreshPublisher = new();
     private readonly RegJalanBatalHandler _sut;
 
     public RegJalanBatalHandlerTest()
@@ -67,7 +70,8 @@ public class RegJalanBatalHandlerTest
             _queueAdapter.Object,
             TestTglJamProvider.Instance,
             _EmrAntrianOutboundQueueRepo.Object,
-            _igdVisitRepo.Object);
+            _igdVisitRepo.Object,
+            clinicQueueRefreshPublisher: _clinicQueueRefreshPublisher.Object);
     }
 
     [Fact]
@@ -119,9 +123,179 @@ public class RegJalanBatalHandlerTest
         saved.ListEvent.Should().Contain(x =>
             x.EventName == "REGISTER_CANCELLED" && x.ReffId == reg.RegId);
         _auditRepo.Verify(x => x.SaveChanges(It.IsAny<AuditLog>()), Times.Once);
+        _clinicQueueRefreshPublisher.Verify(x => x.PublishRefreshHint("LAY01", "DR01", It.IsAny<CancellationToken>()), Times.Once);
     }
 
-    private static RegModel CreateReg(DateOnly regDate)
+    [Fact]
+    public async Task Handle_WhenWalkInVoided_PassesDashBookingIdAndResolvesGenerateIdToRegId()
+    {
+        // Arrange
+        var regDate = new DateOnly(2025, 11, 1);
+        var reg = CreateReg(regDate);
+        SetupBasicVoidMocks(reg, Enumerable.Empty<BookingView>());
+
+        var antrolService = new Mock<IAntrolJetliService>();
+        antrolService
+            .Setup(x => x.BatalPasienAsync(It.IsAny<AntrolBatalPasienRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+        var syncService = new RajalAntrolSyncService(
+            antrolService.Object,
+            Mock.Of<IGetGrupJaminanJetliService>(),
+            Mock.Of<ILogger<RajalAntrolSyncService>>());
+
+        var mockSync = new Mock<IRajalAntrolSyncService>();
+        RajalAntrolVoidContext? capturedCtx = null;
+        mockSync
+            .Setup(x => x.SyncRajalVoidedAsync(It.IsAny<RajalAntrolVoidContext>(), It.IsAny<CancellationToken>()))
+            .Callback<RajalAntrolVoidContext, CancellationToken>((ctx, _) => capturedCtx = ctx)
+            .Returns(Task.CompletedTask);
+
+        var sutWithMockSync = CreateSut(mockSync.Object);
+        await sutWithMockSync.Handle(new RegJalanBatalCmd(reg.RegId, "U1", "batal", "127.0.0.1", "test"),
+            CancellationToken.None);
+
+        capturedCtx.Should().NotBeNull();
+        capturedCtx!.BookingId.Should().Be("-");
+        capturedCtx.RegId.Should().Be(reg.RegId);
+        capturedCtx.JenisReg.Should().Be(JenisRegEnum.RegJalan);
+
+        var reg2 = CreateReg(regDate);
+        SetupBasicVoidMocks(reg2, Enumerable.Empty<BookingView>());
+        var sutWithRealSync = CreateSut(syncService);
+        await sutWithRealSync.Handle(new RegJalanBatalCmd(reg2.RegId, "U1", "batal", "127.0.0.1", "test"),
+            CancellationToken.None);
+
+        antrolService.Verify(x => x.BatalPasienAsync(
+            It.Is<AntrolBatalPasienRequest>(r => r.GenerateId == reg2.RegId && r.Keterangan == "batal"),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task Handle_WhenBookingVoided_ResolvesGenerateIdToBookingId()
+    {
+        // Arrange
+        var regDate = new DateOnly(2025, 11, 1);
+        var reg = CreateReg(regDate);
+        var booking = CreateBooking(regDate);
+        var bookingView = new BookingView(
+            booking.BookingId, regDate.ToDateTime(TimeOnly.MinValue), booking.Person,
+            reg.ToReff(), regDate, new TimeOnly(8, 0),
+            reg.Layanan, reg.Dokter, 1);
+        SetupBasicVoidMocks(reg, [bookingView]);
+        _bookingRepo.Setup(x => x.LoadEntity(It.Is<IBookingKey>(k => k.BookingId == booking.BookingId)))
+            .Returns(MayBe.From(booking));
+
+        var antrolService = new Mock<IAntrolJetliService>();
+        antrolService
+            .Setup(x => x.BatalPasienAsync(It.IsAny<AntrolBatalPasienRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+        var syncService = new RajalAntrolSyncService(
+            antrolService.Object,
+            Mock.Of<IGetGrupJaminanJetliService>(),
+            Mock.Of<ILogger<RajalAntrolSyncService>>());
+
+        var sut = CreateSut(syncService);
+
+        // Act
+        await sut.Handle(new RegJalanBatalCmd(reg.RegId, "U1", "batal booking", "127.0.0.1", "test"),
+            CancellationToken.None);
+
+        // Assert
+        antrolService.Verify(x => x.BatalPasienAsync(
+            It.Is<AntrolBatalPasienRequest>(r => r.GenerateId == booking.BookingId && r.Keterangan == "batal booking"),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task Handle_WhenNonRajalVoided_DoesNotCallBatalPasien()
+    {
+        // Arrange
+        var regDate = new DateOnly(2025, 11, 1);
+        var reg = CreateReg(regDate, JenisRegEnum.Darurat);
+        SetupBasicVoidMocks(reg, Enumerable.Empty<BookingView>());
+
+        var antrolService = new Mock<IAntrolJetliService>();
+        var syncService = new RajalAntrolSyncService(
+            antrolService.Object,
+            Mock.Of<IGetGrupJaminanJetliService>(),
+            Mock.Of<ILogger<RajalAntrolSyncService>>());
+
+        var sut = CreateSut(syncService);
+
+        // Act
+        await sut.Handle(new RegJalanBatalCmd(reg.RegId, "U1", "batal igd", "127.0.0.1", "test"),
+            CancellationToken.None);
+
+        // Assert
+        _regRepo.Verify(x => x.SaveChanges(It.IsAny<RegModel>()), Times.Once);
+        antrolService.Verify(x => x.BatalPasienAsync(It.IsAny<AntrolBatalPasienRequest>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Handle_WhenAntrolFails_DoesNotFailVoiding()
+    {
+        // Arrange
+        var regDate = new DateOnly(2025, 11, 1);
+        var reg = CreateReg(regDate);
+        SetupBasicVoidMocks(reg, Enumerable.Empty<BookingView>());
+
+        var antrolService = new Mock<IAntrolJetliService>();
+        antrolService
+            .Setup(x => x.BatalPasienAsync(It.IsAny<AntrolBatalPasienRequest>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new HttpRequestException("Jetli timeout"));
+        var syncService = new RajalAntrolSyncService(
+            antrolService.Object,
+            Mock.Of<IGetGrupJaminanJetliService>(),
+            Mock.Of<ILogger<RajalAntrolSyncService>>());
+
+        var sut = CreateSut(syncService);
+
+        // Act
+        var act = async () => await sut.Handle(
+            new RegJalanBatalCmd(reg.RegId, "U1", "batal", "127.0.0.1", "test"),
+            CancellationToken.None);
+
+        // Assert
+        await act.Should().NotThrowAsync();
+        _regRepo.Verify(x => x.SaveChanges(It.IsAny<RegModel>()), Times.Once);
+        _auditRepo.Verify(x => x.SaveChanges(It.IsAny<AuditLog>()), Times.Once);
+        antrolService.Verify(x => x.BatalPasienAsync(It.IsAny<AntrolBatalPasienRequest>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    private RegJalanBatalHandler CreateSut(IRajalAntrolSyncService? rajalAntrolSyncService = null)
+    {
+        return new RegJalanBatalHandler(
+            _regRepo.Object,
+            _regAktifRepo.Object,
+            _antrianRepo.Object,
+            _tdkRepo.Object,
+            _billingRepo.Object,
+            _antrianMapRepo.Object,
+            _trackerRepo.Object,
+            _jurnalRepo.Object,
+            _dashboard.Object,
+            _bookingRepo.Object,
+            _auditRepo.Object,
+            _queueAdapter.Object,
+            TestTglJamProvider.Instance,
+            _EmrAntrianOutboundQueueRepo.Object,
+            _igdVisitRepo.Object,
+            clinicQueueRefreshPublisher: _clinicQueueRefreshPublisher.Object,
+            rajalAntrolSyncService: rajalAntrolSyncService);
+    }
+
+    private void SetupBasicVoidMocks(RegModel reg, IEnumerable<BookingView> bookings)
+    {
+        _regRepo.Setup(x => x.LoadEntity(It.IsAny<IRegKey>())).Returns(MayBe.From(reg));
+        _bookingRepo.Setup(x => x.ListDataTglBerobat(It.IsAny<Periode>())).Returns(bookings);
+        _tdkRepo.Setup(x => x.ListData(It.IsAny<IRegKey>())).Returns(Enumerable.Empty<TindakanView>());
+        _billingRepo.Setup(x => x.ListData(It.IsAny<IRegKey>())).Returns(Enumerable.Empty<TrsBillView>());
+        _antrianRepo.Setup(x => x.ListData(It.IsAny<DateTime>())).Returns(Enumerable.Empty<AntrianView>());
+        _antrianMapRepo.Setup(x => x.ListData(It.IsAny<ILayananKey>(), It.IsAny<IPpaKey>(), reg.RegDate))
+            .Returns(Enumerable.Empty<AntrianMapHdrView>());
+    }
+
+    private static RegModel CreateReg(DateOnly regDate, JenisRegEnum jenisReg = JenisRegEnum.RegJalan)
     {
         return new RegModel(
             "RG00000001",
@@ -130,15 +304,15 @@ public class RegJalanBatalHandlerTest
             AuditInfoType.Default,
             AuditInfoType.Default,
             AuditInfoType.Default,
-            JenisRegEnum.RegJalan,
+            jenisReg,
             PasienModel.Default.ToReff(),
             TipeJaminanType.Default.ToReff(),
             PolisModel.Default.ToReff(),
             KelasType.Default.ToReff(),
             CaraMasukDkType.Default,
             RujukanType.Default.ToReff(),
-            PpaType.Default.ToReff(),
-            LayananType.Default.ToReff(),
+            (PpaType.Default with { PpaId = "DR01", PpaName = "dr. Budi" }).ToReff(),
+            (LayananType.Default with { LayananId = "LAY01", LayananName = "Poli Umum" }).ToReff(),
             KarcisType.Default.ToReff(),
             RegEligibilityType.Default,
             []);

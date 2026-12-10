@@ -73,6 +73,14 @@ public class IgdVisitController : Controller
         return Ok(new JSendOk(result));
     }
 
+    [HttpPost("{id}/triage/{noTriage:int}/void")]
+    public async Task<IActionResult> VoidTriage(string id, int noTriage, [FromBody] IgdVoidTriageBody body)
+    {
+        var cmd = new IgdVisitVoidTriageCmd(id, noTriage, body.UserId, body.VoidReason);
+        var result = await _mediator.Send(cmd);
+        return Ok(new JSendOk(result));
+    }
+
     [HttpPost("{id}/assignBed")]
     public async Task<IActionResult> AssignBed(string id, [FromBody] IgdAssignBedBody body)
     {
@@ -100,7 +108,19 @@ public class IgdVisitController : Controller
     [HttpPost("{id}/redirectRawatJalan")]
     public async Task<IActionResult> RedirectRawatJalan(string id, [FromBody] IgdRedirectRawatJalanBody body)
     {
-        var cmd = new IgdVisitRedirectRawatJalanCmd(id, body.Reason, body.UserId);
+        var cmd = new IgdVisitRedirectRawatJalanCmd(
+            IgdVisitId: id,
+            TglBerobat: body.TglBerobat,
+            LayananId: body.LayananId,
+            DokterId: body.DokterId,
+            JamMulai: body.JamMulai,
+            PasienName: body.PasienName,
+            TglLahir: body.TglLahir,
+            Gender: body.Gender,
+            NoTelp: body.NoTelp ?? "-",
+            Alamat: body.Alamat ?? "-",
+            Reason: body.Reason,
+            UserId: body.UserId);
         var result = await _mediator.Send(cmd);
         return Ok(new JSendOk(result));
     }
@@ -125,6 +145,14 @@ public class IgdVisitController : Controller
     public async Task<IActionResult> Discharge(string id, [FromBody] IgdDischargeBody body)
     {
         var cmd = new IgdVisitDischargeCmd(id, body.UserId);
+        var result = await _mediator.Send(cmd);
+        return Ok(new JSendOk(result));
+    }
+
+    [HttpPost("{id}/retry-billing")]
+    public async Task<IActionResult> RetryBilling(string id)
+    {
+        var cmd = new IgdVisitRetryBillingPostingCmd(id);
         var result = await _mediator.Send(cmd);
         return Ok(new JSendOk(result));
     }
@@ -167,6 +195,13 @@ public class IgdVisitController : Controller
         var result = await _mediator.Send(new IgdVisitListAktifQuery());
         return Ok(new JSendOk(result));
     }
+
+    [HttpGet("default-tariff-context")]
+    public async Task<IActionResult> GetDefaultTariffContext()
+    {
+        var result = await _mediator.Send(new IgdDefaultTariffContextQuery());
+        return Ok(new JSendOk(result));
+    }
 }
 
 public record IgdVisitAssignDokterBody(string DokterId, string UserId);
@@ -184,8 +219,20 @@ public record IgdVisitAssessTriageBody(
 public record IgdAssignBedBody(string BedIgdId, string UserId);
 public record IgdTransferBedBody(string TargetBedIgdId, string Reason, string? Notes, string UserId);
 public record IgdCheckOutBedBody(string UserId);
-public record IgdRedirectRawatJalanBody(string Reason, string UserId);
+public record IgdRedirectRawatJalanBody(
+    string TglBerobat,
+    string LayananId,
+    string DokterId,
+    string JamMulai,
+    string PasienName,
+    string TglLahir,
+    string Gender,
+    string? NoTelp,
+    string? Alamat,
+    string Reason,
+    string UserId);
 public record IgdAssignRegisterBody(string RegId, string UserId);
 public record IgdReplaceRegisterBody(string NewRegId, string UserId);
 public record IgdDischargeBody(string UserId);
 public record IgdVoidBody(string UserId, string VoidReason);
+public record IgdVoidTriageBody(string UserId, string VoidReason);

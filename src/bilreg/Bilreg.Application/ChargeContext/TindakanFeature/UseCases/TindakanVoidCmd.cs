@@ -1,15 +1,19 @@
 using Ardalis.GuardClauses;
 using Bilreg.Application.AccountingContext.JurnalFeature;
+using Bilreg.Application.ChargeContext.TindakanFeature;
+using Bilreg.Application.InventoryContext.PakaiBrgFeature;
 using Bilreg.Application.PaymentContext.TataRekeningFeature;
 using Bilreg.Application.PaymentContext.TrsBillingFeature;
 using Bilreg.Application.Shared.AuditLogFeature;
 using Bilreg.Application.Shared.BillingLockFeature;
+using Bilreg.Application.Shared.EmrLabelFeature;
 using Bilreg.Domain.AccountingContext.JurnalFeature;
 using Bilreg.Domain.AdmisiContext.RegFeature;
 using Bilreg.Domain.ChargeContext.TindakanFeature;
 using Bilreg.Domain.PaymentContext.TataRekeningFeature;
 using Bilreg.Domain.PaymentContext.TrsBillFeature;
 using Bilreg.Domain.Shared.AuditLogFeature;
+using Bilreg.Domain.Shared.EmrLabelFeature;
 using MediatR;
 using Nuna.Lib.TransactionHelper;
 using Nuna.Lib.ValidationHelper;
@@ -28,6 +32,10 @@ public class TindakanVoidHandler : IRequestHandler<TindakanVoidCmd>
     private readonly ITrsBillingRepo _trsBillingRepo;
     private readonly IJurnalRepo _jurnalRepo;
     private readonly IBillingLockValidationService _billingLockValidator;
+    private readonly ITindakanBarangRepo? _tindakanBarangRepo;
+    private readonly IPakaiBrgInternalService? _pakaiBrgInternalService;
+    private readonly IEmrLabelOutboundEnqueueService? _emrLabelEnqueueService;
+    private readonly ITindakanEmrLabelUpdater? _emrLabelUpdater;
     private readonly IOrderTdkRepo? _orderTdkRepo;
 
     public TindakanVoidHandler(ITindakanRepo tdkRepo,
@@ -37,6 +45,10 @@ public class TindakanVoidHandler : IRequestHandler<TindakanVoidCmd>
         ITrsBillingRepo trsBillingRepo, 
         IJurnalRepo jurnalRepo,
         IBillingLockValidationService billingLockValidator,
+        ITindakanBarangRepo? tindakanBarangRepo = null,
+        IPakaiBrgInternalService? pakaiBrgInternalService = null,
+        IEmrLabelOutboundEnqueueService? emrLabelEnqueueService = null,
+        ITindakanEmrLabelUpdater? emrLabelUpdater = null,
         IOrderTdkRepo? orderTdkRepo = null)
     {
         _tdkRepo = tdkRepo;
@@ -46,6 +58,10 @@ public class TindakanVoidHandler : IRequestHandler<TindakanVoidCmd>
         _trsBillingRepo = trsBillingRepo;
         _jurnalRepo = jurnalRepo;
         _billingLockValidator = billingLockValidator;
+        _tindakanBarangRepo = tindakanBarangRepo;
+        _pakaiBrgInternalService = pakaiBrgInternalService;
+        _emrLabelEnqueueService = emrLabelEnqueueService;
+        _emrLabelUpdater = emrLabelUpdater;
         _orderTdkRepo = orderTdkRepo;
     }
 
@@ -56,7 +72,17 @@ public class TindakanVoidHandler : IRequestHandler<TindakanVoidCmd>
         ITrsBillingRepo trsBillingRepo, 
         IJurnalRepo jurnalRepo,
         IBillingLockValidationService billingLockValidator)
-        : this(tdkRepo, tataRekeningRepo, auditRepo, tglJamProvider, trsBillingRepo, jurnalRepo, billingLockValidator, null)
+        : this(tdkRepo, tataRekeningRepo, auditRepo, tglJamProvider, trsBillingRepo, jurnalRepo, billingLockValidator, null, null, null, null, null)
+    {
+    }
+
+    public TindakanVoidHandler(ITindakanRepo tdkRepo,
+        ITataRekeningRepo tataRekeningRepo,
+        IAuditRepo auditRepo, 
+        ITglJamProvider tglJamProvider, 
+        ITrsBillingRepo trsBillingRepo, 
+        IJurnalRepo jurnalRepo)
+        : this(tdkRepo, tataRekeningRepo, auditRepo, tglJamProvider, trsBillingRepo, jurnalRepo, new NullBillingLockValidationService(), null, null, null, null, null)
     {
     }
 
@@ -65,7 +91,7 @@ public class TindakanVoidHandler : IRequestHandler<TindakanVoidCmd>
         ITrsBillingRepo trsBillingRepo, 
         IJurnalRepo jurnalRepo,
         ITataRekeningRepo tataRekeningRepo)
-        : this(tdkRepo, tataRekeningRepo, auditRepo, tglJamProvider, trsBillingRepo, jurnalRepo, new NullBillingLockValidationService(), null)
+        : this(tdkRepo, tataRekeningRepo, auditRepo, tglJamProvider, trsBillingRepo, jurnalRepo, new NullBillingLockValidationService(), null, null, null, null, null)
     {
     }
 
@@ -113,7 +139,6 @@ public class TindakanVoidHandler : IRequestHandler<TindakanVoidCmd>
             {
                 tataRekening.EnsureCanDeleteBill();
             }
-            _tataRekeningRepo.SaveChanges(tataRekening);
         }
 
         _tdkRepo.SaveChanges(tdk);
@@ -161,8 +186,66 @@ public class TindakanVoidHandler : IRequestHandler<TindakanVoidCmd>
             }
         }
 
+        // Cascading void for BOM items, stock, and bills
+        if (_tindakanBarangRepo != null)
+        {
+            var bomItems = _tindakanBarangRepo.ListByTindakanId(tdk.TindakanId)
+                .Where(x => !x.IsVoid)
+                .ToList();
+            if (bomItems.Count > 0)
+            {
+                // 1. Void unique PakaiBrgId
+                if (_pakaiBrgInternalService != null)
+                {
+                    var uniquePakaiIds = bomItems
+                        .Select(x => x.PakaiBrgId)
+                        .Where(id => !string.IsNullOrWhiteSpace(id))
+                        .Distinct()
+                        .ToList();
+
+                    foreach (var pakaiId in uniquePakaiIds)
+                    {
+                        await _pakaiBrgInternalService.VoidFromTindakan(
+                            new PakaiBrgVoidFromTindakanCommand(pakaiId, request.UserId, request.VoidReason),
+                            cancellationToken);
+                    }
+                }
+
+                // 3. Delete barang TrsBilling & Jurnal
+                foreach (var item in bomItems.Where(x => !string.IsNullOrWhiteSpace(x.TrsBillingId)))
+                {
+                    if (tataRekening != null)
+                    {
+                        try { tataRekening.DeleteBill(item.TrsBillingId); } catch { /* ignore if not present in list */ }
+                    }
+                    _trsBillingRepo.DeleteEntity(TrsBillType.Key(item.TrsBillingId));
+                    _jurnalRepo.DeleteEntity(JurnalType.Key(item.TrsBillingId));
+                }
+
+                // 4. Mark BILRG_TindakanBarang void
+                _tindakanBarangRepo.MarkVoid(tdk.TindakanId, request.UserId);
+            }
+        }
+
+        if (tataRekening != null)
+        {
+            _tataRekeningRepo.SaveChanges(tataRekening);
+        }
         var audit = CreateAudit(tdk, snapshotJson, request);
         _auditRepo.SaveChanges(audit);
+
+        if (_emrLabelEnqueueService != null)
+        {
+            var emrLabelId = _emrLabelUpdater?.GetEmrLabelId(tdk.TindakanId);
+            _emrLabelEnqueueService.CancelOrEnqueueDelete(
+                tdk.Reg.RegId,
+                tdk.TindakanId,
+                EmrLabelTypeEnum.MedicalProcedure.ToCode(),
+                TindakanEmrLabelDeliveredHandler.SOURCE_CONTEXT,
+                emrLabelId,
+                occurredAt);
+        }
+
         trans.Complete();
     }
     

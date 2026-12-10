@@ -1,5 +1,7 @@
+using System.Data;
 using System.Data.SqlClient;
 using Bilreg.Infrastructure.Shared.Helpers;
+using Dapper;
 using Microsoft.Extensions.Options;
 using Nuna.Lib.DataAccessHelper;
 
@@ -7,7 +9,11 @@ namespace Bilreg.Infrastructure.AdmisiContext.JadwalPraktekFeature;
 
 public interface IJadwalFoDal :
     IListData<JadwalFoDto>
-{ }
+{
+    string GetJamMulaiFromReal(string dokterId, int fnHari, string jamMulaiReal);
+    string GetJamMulaiReal(string dokterId, int fnHari, string jamMulai, string layananId = "");
+}
+
 public class JadwalFoDal : IJadwalFoDal
 {
     private readonly DatabaseOptions _opt;
@@ -15,6 +21,49 @@ public class JadwalFoDal : IJadwalFoDal
     public JadwalFoDal(IOptions<DatabaseOptions> opt)
     {
         _opt = opt.Value;
+    }
+
+    public string GetJamMulaiFromReal(string dokterId, int fnHari, string jamMulaiReal)
+    {
+        const string sql = """
+            SELECT TOP 1 fs_jam_mulai 
+            FROM ta_jadwal_dokter 
+            WHERE fs_kd_dokter = @dokterId 
+              AND fn_hari = @fnHari 
+              AND (fs_jam_mulai_real = @jamMulaiReal OR fs_jam_mulai = @jamMulaiReal)
+            """;
+
+        var dp = new DynamicParameters();
+        dp.AddParam("@dokterId", dokterId, SqlDbType.VarChar);
+        dp.AddParam("@fnHari", fnHari, SqlDbType.Int);
+        dp.AddParam("@jamMulaiReal", jamMulaiReal, SqlDbType.VarChar);
+
+        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
+        var result = conn.ExecuteScalar<string>(sql, dp);
+        return result?.Trim() ?? string.Empty;
+    }
+
+    public string GetJamMulaiReal(string dokterId, int fnHari, string jamMulai, string layananId = "")
+    {
+        const string sql = """
+            SELECT TOP 1 fs_jam_mulai_real
+            FROM ta_jadwal_dokter
+            WHERE fs_kd_dokter = @dokterId
+              AND fn_hari = @fnHari
+              AND fs_jam_mulai = @jamMulai
+              AND NULLIF(LTRIM(RTRIM(ISNULL(fs_jam_mulai_real, ''))), '') IS NOT NULL
+            ORDER BY CASE WHEN fs_kd_layanan = @layananId THEN 0 ELSE 1 END
+            """;
+
+        var dp = new DynamicParameters();
+        dp.AddParam("@dokterId", dokterId, SqlDbType.VarChar);
+        dp.AddParam("@fnHari", fnHari, SqlDbType.Int);
+        dp.AddParam("@jamMulai", jamMulai, SqlDbType.VarChar);
+        dp.AddParam("@layananId", layananId, SqlDbType.VarChar);
+
+        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
+        var result = conn.ExecuteScalar<string>(sql, dp);
+        return result?.Trim() ?? string.Empty;
     }
 
     public IEnumerable<JadwalFoDto> ListData()

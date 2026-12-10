@@ -23,6 +23,7 @@ using Bilreg.Domain.Shared.Helpers.CommonValueObjects;
 using Bilreg.Test.Shared;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nuna.Lib.PatternHelper;
@@ -172,8 +173,8 @@ public class LabEmrOrderIntegrationVerificationTest
             });
 
         // Setup Billing Integration
-        _billingIntegrationMock.Setup(b => b.ChargeOrder(It.IsAny<LabOrderModel>(), It.IsAny<string>(), It.IsAny<DateTime>()))
-            .Returns((LabOrderModel o, string user, DateTime at) => "TDK-" + o.OrderNo);
+        _billingIntegrationMock.Setup(b => b.ChargeOrder(It.IsAny<LabOrderModel>(), It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<string?>()))
+            .Returns((LabOrderModel o, string user, DateTime at, string? layananLabId) => "TDK-" + o.OrderNo);
 
         // Setup OWARE Integration
         _owareIntegrationMock.Setup(o => o.Send(It.IsAny<string>()))
@@ -197,7 +198,8 @@ public class LabEmrOrderIntegrationVerificationTest
             _labOrderRepoMock.Object,
             _billingIntegrationMock.Object,
             _tglJamProvider,
-            _queueRepoMock.Object);
+            _queueRepoMock.Object,
+            labOptions: Options.Create(new LabOptions { LayananLabId = "4LB01" }));
 
         _cancelHandler = new LabOrderCancelHandler(
             _labOrderRepoMock.Object,

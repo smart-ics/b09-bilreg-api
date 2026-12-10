@@ -18,8 +18,10 @@ public class BedReadinessCorrectionDal : IBedReadinessCorrectionDal
 {
     private readonly DatabaseOptions _opt;
 
-    public BedReadinessCorrectionDal(IOptions<DatabaseOptions> opt) =>
+    public BedReadinessCorrectionDal(IOptions<DatabaseOptions> opt)
+    {
         _opt = opt.Value;
+    }
 
     public void Insert(IEnumerable<BedReadinessCorrectionDto> listModel)
     {
@@ -27,14 +29,21 @@ public class BedReadinessCorrectionDal : IBedReadinessCorrectionDal
         if (rows.Count == 0)
             return;
 
+        const string sql = """
+            INSERT INTO BILRG_RnaBedReadinessCorrection (
+                CorrectionId, BedId, OriginalTransactionId,
+                ReplacementTransactionId, ActorId, Reason,
+                OccurredAt, RecordedAt, RequestId,
+                CrtUser, CrtDate, UpdUser, UpdDate, VodUser, VodDate
+            ) VALUES (
+                @CorrectionId, @BedId, @OriginalTransactionId,
+                @ReplacementTransactionId, @ActorId, @Reason,
+                @OccurredAt, @RecordedAt, @RequestId,
+                @CrtUser, @CrtDate, @UpdUser, @UpdDate, @VodUser, @VodDate
+            );
+            """;
         using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
-        using var bcp = new SqlBulkCopy(conn);
-        conn.Open();
-        foreach (var name in Columns)
-            bcp.AddMap(name, name);
-        bcp.BatchSize = rows.Count;
-        bcp.DestinationTableName = "BILRG_RnaBedReadinessCorrection";
-        bcp.WriteToServer(rows.AsDataTable());
+        conn.Execute(sql, rows);
     }
 
     public IEnumerable<BedReadinessCorrectionDto> ListData(

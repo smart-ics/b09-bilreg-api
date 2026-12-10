@@ -91,4 +91,10 @@ public class JadwalPraktekRepo : IJadwalPraktekRepo
             x.GroupSpesialisId, x.GroupSpesialisName, x.RuangName, x.PrefixAntrian))?.ToList()??[];
         listDto.ForEach(x => _dal.Insert(x));
     }
+
+    public string GetJamMulaiFromReal(string dokterId, int fnHari, string jamMulaiReal)
+        => _jadwalFoDal.GetJamMulaiFromReal(dokterId, fnHari, jamMulaiReal);
+
+    public string GetJamMulaiReal(string dokterId, int fnHari, string jamMulai, string layananId = "")
+        => _jadwalFoDal.GetJamMulaiReal(dokterId, fnHari, jamMulai, layananId);
 }

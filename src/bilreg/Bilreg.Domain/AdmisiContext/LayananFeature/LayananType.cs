@@ -1,4 +1,4 @@
-﻿using Ardalis.GuardClauses;
+using Ardalis.GuardClauses;
 using Bilreg.Domain.AccountingContext.UnitFeature;
 using Nuna.Lib.AutoNumberHelper;
 
@@ -49,6 +49,8 @@ public record LayananType : ILayananKey
     public InstalasiDkType InstalasiDk { get; init; }
     public UnitReff UnitPcc { get; init; }
     public PoliBpjsReff PoliBpjs { get; init;  }
+    public string DokterId { get; init; } = string.Empty;
+    public string DokterName { get; init; } = string.Empty;
     
     #endregion
     
@@ -60,6 +62,9 @@ public interface ILayananKey
     string LayananId {get;}
 }
 
-public record LayananReff(string LayananId, string LayananName) : ILayananKey;
+public record LayananReff(string LayananId, string LayananName) : ILayananKey
+{
+    public static LayananReff Default => new("-", "-");
+}
 
 public record PoliBpjsReff(string PoliBpjsId, string PoliBpjsName);

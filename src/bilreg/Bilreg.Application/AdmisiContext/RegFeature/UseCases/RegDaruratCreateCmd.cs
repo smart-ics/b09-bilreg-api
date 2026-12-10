@@ -301,7 +301,7 @@ public class RegDaruratCreateHandler : IRequestHandler<RegDaruratCreateCmd, RegD
     private void AddAntrianEmr(RegModel reg)
     {
         var payload = new AddAntrianEmrByRegCommand(
-            reg.RegId, "-", 
+            reg.RegId, string.Empty, 
             reg.Pasien.PasienId,
             reg.Pasien.PasienName,
             reg.Layanan.LayananId,
