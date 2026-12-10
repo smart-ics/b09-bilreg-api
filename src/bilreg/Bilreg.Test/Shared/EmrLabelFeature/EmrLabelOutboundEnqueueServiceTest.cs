@@ -163,4 +163,258 @@ public class EmrLabelOutboundEnqueueServiceTest
 
         act.Should().Throw<ArgumentException>();
     }
+
+    [Theory]
+    [InlineData("", null)]
+    [InlineData("   ", "")]
+    [InlineData("", "   ")]
+    [InlineData("-", null)]
+    [InlineData("-", "")]
+    [InlineData(" - ", "   ")]
+    public void CancelOrEnqueueDelete_WhenRegIdAndEmrLabelIdEmpty_IsNoOp(string regId, string? emrLabelId)
+    {
+        CreateSut().CancelOrEnqueueDelete(
+            regId,
+            "TU0000000001",
+            "09",
+            "Igd.Tindakan",
+            emrLabelId);
+
+        _queueRepo.Verify(x => x.FindPendingOrFailedByReff(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+        _queueRepo.Verify(x => x.DeleteEntity(It.IsAny<IEmrLabelOutboundQueueKey>()), Times.Never);
+        _queueRepo.Verify(x => x.SaveChanges(It.IsAny<EmrLabelOutboundQueueModel>()), Times.Never);
+    }
+
+    [Theory]
+    [InlineData(EmrLabelQueueStatusEnum.Pending)]
+    [InlineData(EmrLabelQueueStatusEnum.Failed)]
+    public void CancelOrEnqueueDelete_WhenPendingOrFailedPostExistsAndEmrLabelIdEmpty_DeletesPostWithoutEnqueueingDelete(
+        EmrLabelQueueStatusEnum status)
+    {
+        var existingPost = EmrLabelOutboundQueueModel.Rehydrate(
+            "ELQ000000010",
+            "RG00000001",
+            "TU0000000001",
+            "09",
+            "Charge.Tindakan",
+            EmrLabelOutboundQueueModel.DefaultTargetEndpoint,
+            "{\"v\":1}",
+            status,
+            status == EmrLabelQueueStatusEnum.Failed ? 1 : 0,
+            status == EmrLabelQueueStatusEnum.Failed ? "HTTP 500" : string.Empty,
+            new DateTime(2026, 12, 3, 9, 0, 0),
+            new DateTime(3000, 1, 1),
+            new DateTime(3000, 1, 1));
+
+        _queueRepo
+            .Setup(x => x.FindPendingOrFailedByReff("TU0000000001", "09"))
+            .Returns(MayBe.From(existingPost));
+
+        CreateSut().CancelOrEnqueueDelete(
+            "RG00000001",
+            "TU0000000001",
+            "09",
+            "Charge.Tindakan",
+            null);
+
+        _queueRepo.Verify(x => x.DeleteEntity(existingPost), Times.Once);
+        _queueRepo.Verify(x => x.SaveChanges(It.IsAny<EmrLabelOutboundQueueModel>()), Times.Never);
+    }
+
+    [Fact]
+    public void CancelOrEnqueueDelete_WhenPendingPostExistsAndEmrLabelIdProvided_DeletesPostAndEnqueuesDelete()
+    {
+        var existingPost = EmrLabelOutboundQueueModel.Rehydrate(
+            "ELQ000000011",
+            "RG00000001",
+            "TU0000000001",
+            "09",
+            "Charge.Tindakan",
+            EmrLabelOutboundQueueModel.DefaultTargetEndpoint,
+            "{\"v\":2}",
+            EmrLabelQueueStatusEnum.Pending,
+            0,
+            string.Empty,
+            new DateTime(2026, 12, 3, 9, 0, 0),
+            new DateTime(3000, 1, 1),
+            new DateTime(3000, 1, 1));
+
+        _queueRepo
+            .Setup(x => x.FindPendingOrFailedByReff("TU0000000001", "09"))
+            .Returns(MayBe.From(existingPost));
+
+        EmrLabelOutboundQueueModel? saved = null;
+        _queueRepo
+            .Setup(x => x.SaveChanges(It.IsAny<EmrLabelOutboundQueueModel>()))
+            .Callback<EmrLabelOutboundQueueModel>(q => saved = q);
+
+        CreateSut().CancelOrEnqueueDelete(
+            "RG00000001",
+            "TU0000000001",
+            "09",
+            "Charge.Tindakan",
+            "LBL000123");
+
+        _queueRepo.Verify(x => x.DeleteEntity(existingPost), Times.Once);
+        saved.Should().NotBeNull();
+        saved!.IsDeleteOperation.Should().BeTrue();
+        saved.TargetEndpoint.Should().Be("DELETE api/Label/LBL000123");
+        saved.PayloadJson.Should().Be("{}");
+    }
+
+    [Fact]
+    public void CancelOrEnqueueDelete_WhenDeleteRowAlreadyExistsAndEmrLabelIdProvided_CoalescesAndUpdatesTargetEndpoint()
+    {
+        var existingDelete = EmrLabelOutboundQueueModel.Rehydrate(
+            "ELQ000000012",
+            "RG00000001",
+            "TU0000000001",
+            "09",
+            "Charge.Tindakan",
+            "DELETE api/Label/RG00000001/TU0000000001",
+            "{}",
+            EmrLabelQueueStatusEnum.Failed,
+            2,
+            "HTTP 500",
+            new DateTime(2026, 12, 3, 9, 0, 0),
+            new DateTime(2026, 12, 3, 9, 5, 0),
+            new DateTime(2026, 12, 3, 9, 5, 0));
+
+        _queueRepo
+            .Setup(x => x.FindPendingOrFailedByReff("TU0000000001", "09"))
+            .Returns(MayBe.From(existingDelete));
+
+        CreateSut().CancelOrEnqueueDelete(
+            "RG00000001",
+            "TU0000000001",
+            "09",
+            "Charge.Tindakan",
+            "LBL000999");
+
+        existingDelete.TargetEndpoint.Should().Be("DELETE api/Label/LBL000999");
+        existingDelete.Status.Should().Be(EmrLabelQueueStatusEnum.Pending);
+        existingDelete.RetryCount.Should().Be(0);
+        _queueRepo.Verify(x => x.SaveChanges(existingDelete), Times.Once);
+        _queueRepo.Verify(x => x.DeleteEntity(It.IsAny<IEmrLabelOutboundQueueKey>()), Times.Never);
+    }
+
+    [Fact]
+    public void CancelOrEnqueueDelete_WhenDeleteRowAlreadyExistsAndEmrLabelIdEmpty_CoalescesWithoutDuplicate()
+    {
+        var existingDelete = EmrLabelOutboundQueueModel.Rehydrate(
+            "ELQ000000013",
+            "RG00000001",
+            "TU0000000001",
+            "09",
+            "Charge.Tindakan",
+            "DELETE api/Label/RG00000001/TU0000000001",
+            "{}",
+            EmrLabelQueueStatusEnum.Pending,
+            0,
+            string.Empty,
+            new DateTime(2026, 12, 3, 9, 0, 0),
+            new DateTime(3000, 1, 1),
+            new DateTime(3000, 1, 1));
+
+        _queueRepo
+            .Setup(x => x.FindPendingOrFailedByReff("TU0000000001", "09"))
+            .Returns(MayBe.From(existingDelete));
+
+        CreateSut().CancelOrEnqueueDelete(
+            "RG00000001",
+            "TU0000000001",
+            "09",
+            "Charge.Tindakan",
+            null);
+
+        _queueRepo.Verify(x => x.SaveChanges(It.IsAny<EmrLabelOutboundQueueModel>()), Times.Never);
+        _queueRepo.Verify(x => x.DeleteEntity(It.IsAny<IEmrLabelOutboundQueueKey>()), Times.Never);
+    }
+
+    [Fact]
+    public void CancelOrEnqueueDelete_WhenNoExistingRowAndEmrLabelIdProvided_EnqueuesDeleteByLabelId()
+    {
+        _queueRepo
+            .Setup(x => x.FindPendingOrFailedByReff("TU0000000001", "09"))
+            .Returns(MayBe<EmrLabelOutboundQueueModel>.None);
+
+        EmrLabelOutboundQueueModel? saved = null;
+        _queueRepo
+            .Setup(x => x.SaveChanges(It.IsAny<EmrLabelOutboundQueueModel>()))
+            .Callback<EmrLabelOutboundQueueModel>(q => saved = q);
+
+        var createdAt = new DateTime(2026, 12, 9, 10, 0, 0);
+        CreateSut().CancelOrEnqueueDelete(
+            "RG00000001",
+            "TU0000000001",
+            "09",
+            "Charge.Tindakan",
+            "LBL01JTEST",
+            createdAt);
+
+        saved.Should().NotBeNull();
+        saved!.RegId.Should().Be("RG00000001");
+        saved.ReffId.Should().Be("TU0000000001");
+        saved.LabelTypeId.Should().Be("09");
+        saved.SourceContext.Should().Be("Charge.Tindakan");
+        saved.TargetEndpoint.Should().Be("DELETE api/Label/LBL01JTEST");
+        saved.ResolveEffectiveEndpoint().Should().Be("api/Label/LBL01JTEST");
+        saved.IsDeleteOperation.Should().BeTrue();
+        saved.PayloadJson.Should().Be("{}");
+        saved.Status.Should().Be(EmrLabelQueueStatusEnum.Pending);
+        saved.CreatedAt.Should().Be(createdAt);
+    }
+
+    [Fact]
+    public void CancelOrEnqueueDelete_WhenNoExistingRowAndEmrLabelIdEmpty_EnqueuesFallbackDeleteByRegIdAndReffId()
+    {
+        _queueRepo
+            .Setup(x => x.FindPendingOrFailedByReff("TU0000000001", "09"))
+            .Returns(MayBe<EmrLabelOutboundQueueModel>.None);
+
+        EmrLabelOutboundQueueModel? saved = null;
+        _queueRepo
+            .Setup(x => x.SaveChanges(It.IsAny<EmrLabelOutboundQueueModel>()))
+            .Callback<EmrLabelOutboundQueueModel>(q => saved = q);
+
+        CreateSut().CancelOrEnqueueDelete(
+            "RG00000001",
+            "TU0000000001",
+            "09",
+            "Charge.Tindakan",
+            null);
+
+        saved.Should().NotBeNull();
+        saved!.TargetEndpoint.Should().Be("DELETE api/Label/RG00000001/TU0000000001");
+        saved.ResolveEffectiveEndpoint().Should().Be("api/Label/RG00000001/TU0000000001");
+        saved.IsDeleteOperation.Should().BeTrue();
+        saved.PayloadJson.Should().Be("{}");
+    }
+
+    [Fact]
+    public void CancelOrEnqueueDelete_WhenRegIdIsSentinelAndEmrLabelIdProvided_EnqueuesDeleteByLabelId()
+    {
+        _queueRepo
+            .Setup(x => x.FindPendingOrFailedByReff("TU0000000001", "09"))
+            .Returns(MayBe<EmrLabelOutboundQueueModel>.None);
+
+        EmrLabelOutboundQueueModel? saved = null;
+        _queueRepo
+            .Setup(x => x.SaveChanges(It.IsAny<EmrLabelOutboundQueueModel>()))
+            .Callback<EmrLabelOutboundQueueModel>(q => saved = q);
+
+        CreateSut().CancelOrEnqueueDelete(
+            "-",
+            "TU0000000001",
+            "09",
+            "Igd.Tindakan",
+            "LBL01JTEST");
+
+        saved.Should().NotBeNull();
+        saved!.RegId.Should().Be("-");
+        saved.TargetEndpoint.Should().Be("DELETE api/Label/LBL01JTEST");
+        saved.ResolveEffectiveEndpoint().Should().Be("api/Label/LBL01JTEST");
+        saved.IsDeleteOperation.Should().BeTrue();
+        saved.PayloadJson.Should().Be("{}");
+    }
 }

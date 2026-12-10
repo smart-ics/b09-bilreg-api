@@ -175,6 +175,94 @@ public class MutasiBrgDalTest
     }
 
     [Fact]
+    public void FindActiveDraftIdByOrderMutasi_ShouldReturnLatestDraftOrNull()
+    {
+        using var trans = TransHelper.NewScope();
+        var dispatched = FakerData("MT2600101A", state: MutasiBrgStateEnum.Dispatched) with
+        {
+            OrderMutasiId = "OM_LOOKUP_1",
+            CrtDate = new DateTime(2026, 11, 10, 12, 0, 0)
+        };
+        var olderDraft = FakerData("MT2600102A", state: MutasiBrgStateEnum.Draft) with
+        {
+            OrderMutasiId = "OM_LOOKUP_1",
+            CrtDate = new DateTime(2026, 11, 10, 9, 0, 0)
+        };
+        var latestDraft = FakerData("MT2600103A", state: MutasiBrgStateEnum.Draft) with
+        {
+            OrderMutasiId = "OM_LOOKUP_1",
+            CrtDate = new DateTime(2026, 11, 10, 10, 0, 0)
+        };
+        var cancelledOther = FakerData("MT2600104A", state: MutasiBrgStateEnum.Cancelled) with
+        {
+            OrderMutasiId = "OM_LOOKUP_2"
+        };
+
+        _sut.Insert(dispatched);
+        _sut.Insert(olderDraft);
+        _sut.Insert(latestDraft);
+        _sut.Insert(cancelledOther);
+
+        _sut.FindActiveDraftIdByOrderMutasi("OM_LOOKUP_1").Should().Be("MT2600103A");
+        _sut.FindActiveDraftIdByOrderMutasi("OM_LOOKUP_2").Should().BeNull();
+        _sut.FindActiveDraftIdByOrderMutasi("").Should().BeNull();
+        _sut.FindActiveDraftIdByOrderMutasi("-").Should().BeNull();
+    }
+
+    [Fact]
+    public void FindActiveDraftIdByOrderMutasi_WithExplicitTransaction_ShouldReadUncommittedWithinTrans()
+    {
+        using var transScope = TransHelper.NewScope();
+        using var conn = new SqlConnection(ConnStringHelper.Get(ConnStringHelper.GetTestEnv().Value));
+        conn.Open();
+        using var sqlTrans = conn.BeginTransaction();
+
+        var draft = FakerData("MT2600105A", state: MutasiBrgStateEnum.Draft) with
+        {
+            OrderMutasiId = "OM_LOOKUP_TX"
+        };
+        _sut.Insert(draft, conn, sqlTrans);
+
+        var actual = _sut.FindActiveDraftIdByOrderMutasi("OM_LOOKUP_TX", conn, sqlTrans);
+        actual.Should().Be("MT2600105A");
+
+        sqlTrans.Rollback();
+    }
+
+    [Fact]
+    public void ListActiveDraftIdsByOrderMutasiIds_ShouldReturnLatestDraftPerOrderMutasi()
+    {
+        using var trans = TransHelper.NewScope();
+        _sut.Insert(FakerData("MT2600111A", state: MutasiBrgStateEnum.Draft) with
+        {
+            OrderMutasiId = "OM_BATCH_1",
+            CrtDate = new DateTime(2026, 11, 10, 8, 0, 0)
+        });
+        _sut.Insert(FakerData("MT2600112A", state: MutasiBrgStateEnum.Draft) with
+        {
+            OrderMutasiId = "OM_BATCH_1",
+            CrtDate = new DateTime(2026, 11, 10, 9, 0, 0)
+        });
+        _sut.Insert(FakerData("MT2600113A", state: MutasiBrgStateEnum.Dispatched) with
+        {
+            OrderMutasiId = "OM_BATCH_2"
+        });
+        _sut.Insert(FakerData("MT2600114A", state: MutasiBrgStateEnum.Draft) with
+        {
+            OrderMutasiId = "OM_BATCH_3"
+        });
+
+        var result = _sut.ListActiveDraftIdsByOrderMutasiIds(["OM_BATCH_1", "OM_BATCH_2", "OM_BATCH_3", "-", ""]);
+
+        result.Should().HaveCount(2);
+        result["OM_BATCH_1"].Should().Be("MT2600112A");
+        result["OM_BATCH_3"].Should().Be("MT2600114A");
+        result.ContainsKey("OM_BATCH_2").Should().BeFalse();
+
+        _sut.ListActiveDraftIdsByOrderMutasiIds([]).Should().BeEmpty();
+    }
+
+    [Fact]
     public void MutasiBrgDto_FromModel_ToModel_Roundtrip()
     {
         var model = MutasiBrgModel.Create(

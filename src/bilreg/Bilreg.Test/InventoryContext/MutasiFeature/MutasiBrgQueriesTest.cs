@@ -15,6 +15,7 @@ namespace Bilreg.Test.InventoryContext.MutasiFeature;
 public class MutasiBrgQueriesTest
 {
     private readonly Mock<IMutasiBrgRepo> _mutasiBrgRepoMock = new();
+    private readonly Mock<IOrderMutasiRepo> _orderMutasiRepoMock = new();
 
     private static MutasiBrgModel CreateSampleModel(
         string id = "MT2600001A",
@@ -287,6 +288,160 @@ public class MutasiBrgQueriesTest
         resultItems.Should().HaveCount(2);
         resultItems[0].ExpiredDate.Should().BeEmpty();
         resultItems[1].ExpiredDate.Should().Be("2029-04-01");
+    }
+
+    [Fact]
+    public async Task GetQuery_GivenDraftLinkedToApprovedOrderMutasi_EnrichesOrderFulfillmentFields()
+    {
+        // ARRANGE
+        var model = CreateSampleModel("MT2600001A");
+        _mutasiBrgRepoMock
+            .Setup(x => x.LoadEntity(It.Is<IMutasiBrgKey>(k => k.MutasiBrgId == "MT2600001A")))
+            .Returns(MayBe.From(model));
+
+        var orderItems = new List<OrderMutasiItemModel>
+        {
+            new(1, new BrgReff("B001", "Obat Paracetamol 1"), 20m, new SatuanType("S001", "Tablet"), qtyTerpenuhi: 0m),
+            new(2, new BrgReff("B002", "Obat Paracetamol 2"), 50m, new SatuanType("S002", "Tablet"), qtyTerpenuhi: 0m)
+        };
+        var order = new OrderMutasiModel(
+            "OM202611001",
+            new DateTime(2026, 11, 10, 8, 0, 0),
+            OrderMutasiStateEnum.Approved,
+            new LayananReff("L02", "Depo Farmasi Rawat Inap"),
+            new LayananReff("L01", "Gudang Farmasi Sentral"),
+            ApprovalType.Default,
+            ApprovalType.Default,
+            "Permintaan rutin",
+            AuditTrailType.Default,
+            orderItems);
+
+        _orderMutasiRepoMock
+            .Setup(x => x.LoadEntity(It.Is<IOrderMutasiKey>(k => k.OrderMutasiId == "OM202611001")))
+            .Returns(MayBe.From(order));
+
+        var handler = new MutasiBrgGetHandler(_mutasiBrgRepoMock.Object, _orderMutasiRepoMock.Object);
+        var query = new MutasiBrgGetQuery("MT2600001A");
+
+        // ACT
+        var result = await handler.Handle(query, CancellationToken.None);
+
+        // ASSERT
+        var items = result.ListItem.ToList();
+        items.Should().HaveCount(2);
+
+        items[0].QtyOrder.Should().Be(20m);
+        items[0].QtyTerpenuhi.Should().Be(0m);
+        items[0].SisaBackorder.Should().Be(20m);
+
+        items[1].QtyOrder.Should().Be(50m);
+        items[1].QtyTerpenuhi.Should().Be(0m);
+        items[1].SisaBackorder.Should().Be(50m);
+    }
+
+    [Fact]
+    public async Task GetQuery_GivenDraftLinkedToPartiallyFulfilledOrderMutasi_EnrichesRemainingBackorder()
+    {
+        // ARRANGE
+        var model = CreateSampleModel("MT2600002A", itemCount: 1);
+        _mutasiBrgRepoMock
+            .Setup(x => x.LoadEntity(It.Is<IMutasiBrgKey>(k => k.MutasiBrgId == "MT2600002A")))
+            .Returns(MayBe.From(model));
+
+        var orderItems = new List<OrderMutasiItemModel>
+        {
+            new(1, new BrgReff("B001", "Obat Paracetamol 1"), 20m, new SatuanType("S001", "Tablet"), qtyTerpenuhi: 15m)
+        };
+        var order = new OrderMutasiModel(
+            "OM202611001",
+            new DateTime(2026, 11, 10, 8, 0, 0),
+            OrderMutasiStateEnum.PartiallyFulfilled,
+            new LayananReff("L02", "Depo Farmasi Rawat Inap"),
+            new LayananReff("L01", "Gudang Farmasi Sentral"),
+            ApprovalType.Default,
+            ApprovalType.Default,
+            "Permintaan parsial",
+            AuditTrailType.Default,
+            orderItems);
+
+        _orderMutasiRepoMock
+            .Setup(x => x.LoadEntity(It.Is<IOrderMutasiKey>(k => k.OrderMutasiId == "OM202611001")))
+            .Returns(MayBe.From(order));
+
+        var handler = new MutasiBrgGetHandler(_mutasiBrgRepoMock.Object, _orderMutasiRepoMock.Object);
+        var query = new MutasiBrgGetQuery("MT2600002A");
+
+        // ACT
+        var result = await handler.Handle(query, CancellationToken.None);
+
+        // ASSERT
+        var item = result.ListItem.Should().ContainSingle().Subject;
+        item.QtyOrder.Should().Be(20m);
+        item.QtyTerpenuhi.Should().Be(15m);
+        item.SisaBackorder.Should().Be(5m);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("-")]
+    public async Task GetQuery_GivenDirectMutationWithoutOrderMutasiId_ReturnsNullOrderFulfillmentFields(string orderMutasiId)
+    {
+        // ARRANGE
+        var items = new List<MutasiBrgItemModel>
+        {
+            new(1, new BrgReff("B001", "Obat Paracetamol 1"), "BATCH1", "2027-12-31", 10m, new SatuanType("S001", "Tablet"))
+        };
+        var model = new MutasiBrgModel(
+            "MT2600003A",
+            new DateTime(2026, 11, 10, 9, 15, 30),
+            MutasiBrgStateEnum.Draft,
+            new LayananReff("L01", "Gudang Farmasi Sentral"),
+            new LayananReff("L02", "Depo Farmasi Rawat Inap"),
+            orderMutasiId,
+            "Mutasi langsung",
+            "USR01",
+            AuditTrailType.Default,
+            items);
+
+        _mutasiBrgRepoMock
+            .Setup(x => x.LoadEntity(It.Is<IMutasiBrgKey>(k => k.MutasiBrgId == "MT2600003A")))
+            .Returns(MayBe.From(model));
+
+        var handler = new MutasiBrgGetHandler(_mutasiBrgRepoMock.Object, _orderMutasiRepoMock.Object);
+        var query = new MutasiBrgGetQuery("MT2600003A");
+
+        // ACT
+        var result = await handler.Handle(query, CancellationToken.None);
+
+        // ASSERT
+        var item = result.ListItem.Should().ContainSingle().Subject;
+        item.QtyOrder.Should().BeNull();
+        item.QtyTerpenuhi.Should().BeNull();
+        item.SisaBackorder.Should().BeNull();
+        _orderMutasiRepoMock.Verify(x => x.LoadEntity(It.IsAny<IOrderMutasiKey>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task GetQuery_GivenLegacyOneArgConstructor_RemainsBackwardCompatible()
+    {
+        // ARRANGE
+        var model = CreateSampleModel("MT2600004A", itemCount: 1);
+        _mutasiBrgRepoMock
+            .Setup(x => x.LoadEntity(It.Is<IMutasiBrgKey>(k => k.MutasiBrgId == "MT2600004A")))
+            .Returns(MayBe.From(model));
+
+        var handler = new MutasiBrgGetHandler(_mutasiBrgRepoMock.Object);
+        var query = new MutasiBrgGetQuery("MT2600004A");
+
+        // ACT
+        var result = await handler.Handle(query, CancellationToken.None);
+
+        // ASSERT
+        var item = result.ListItem.Should().ContainSingle().Subject;
+        item.QtyKirim.Should().Be(15m);
+        item.QtyOrder.Should().BeNull();
+        item.QtyTerpenuhi.Should().BeNull();
+        item.SisaBackorder.Should().BeNull();
     }
     #endregion
 

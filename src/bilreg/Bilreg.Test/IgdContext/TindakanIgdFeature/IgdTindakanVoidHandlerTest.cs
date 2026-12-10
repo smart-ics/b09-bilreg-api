@@ -5,12 +5,14 @@ using Bilreg.Application.IgdContext.TindakanIgdFeature.UseCases;
 using Bilreg.Application.PaymentContext.TrsBillingFeature;
 using Bilreg.Application.Shared.AuditLogFeature;
 using Bilreg.Application.Shared.BillingLockFeature;
+using Bilreg.Application.Shared.EmrLabelFeature;
 using Bilreg.Domain.AdmisiContext.PpaFeature;
 using Bilreg.Domain.AdmisiContext.RegFeature;
 using Bilreg.Domain.IgdContext.IgdVisitFeature;
 using Bilreg.Domain.IgdContext.TindakanIgdFeature;
 using Bilreg.Domain.PaymentContext.TrsBillFeature;
 using Bilreg.Domain.Shared.AuditLogFeature;
+using Bilreg.Domain.Shared.EmrLabelFeature;
 using Bilreg.Domain.Shared.Helpers.CommonValueObjects;
 using FluentAssertions;
 using Moq;
@@ -274,5 +276,132 @@ public class IgdTindakanVoidHandlerTest
         _trsBillingRepo.Verify(b => b.DeleteEntity(It.Is<ITrsBillingKey>(k => k.TrsBillingId == "TTDK001")), Times.Once);
         _trsBillingRepo.Verify(b => b.DeleteEntity(It.Is<ITrsBillingKey>(k => k.TrsBillingId == "TKI001-B01")), Times.Once);
         _trsBillingRepo.Verify(b => b.DeleteEntity(It.Is<ITrsBillingKey>(k => k.TrsBillingId == "TKI001-B02")), Times.Once);
+    }
+
+    [Fact]
+    public async Task Handle_RegisteredTindakan_ReadsEmrLabelIdBeforeDelete_AndCallsCancelOrEnqueueDelete()
+    {
+        var tdk = BuildTindakan(tindakanId: "TKI001", regId: "REG001");
+        var visit = BuildVisit();
+        var callOrder = new List<string>();
+
+        _tindakanRepo.Setup(r => r.LoadEntity(It.IsAny<ITindakanIgdKey>())).Returns(MayBe.From(tdk));
+        _visitRepo.Setup(r => r.LoadEntity(It.IsAny<IIgdVisitKey>())).Returns(MayBe.From(visit));
+
+        var enqueueService = new Mock<IEmrLabelOutboundEnqueueService>();
+        var updater = new Mock<ITindakanIgdEmrLabelUpdater>();
+        updater.Setup(u => u.GetEmrLabelId("TKI001"))
+            .Callback(() => callOrder.Add("GetEmrLabelId"))
+            .Returns("LBL-IGD-99");
+        _tindakanRepo.Setup(r => r.DeleteEntity(tdk))
+            .Callback(() => callOrder.Add("DeleteEntity"));
+        enqueueService.Setup(s => s.CancelOrEnqueueDelete(
+                "REG001",
+                "TKI001",
+                EmrLabelTypeEnum.MedicalProcedure.ToCode(),
+                TindakanIgdEmrLabelDeliveredHandler.SOURCE_CONTEXT,
+                "LBL-IGD-99",
+                new DateTime(2026, 1, 1, 10, 0, 0)))
+            .Callback(() => callOrder.Add("CancelOrEnqueueDelete"));
+
+        var sut = new IgdTindakanVoidHandler(
+            _tindakanRepo.Object,
+            _auditRepo.Object,
+            _visitRepo.Object,
+            new TestTglJamProvider(new DateTime(2026, 1, 1, 10, 0, 0)),
+            _billingLockValidator.Object,
+            _trsBillingRepo.Object,
+            _igdStockService.Object,
+            enqueueService.Object,
+            updater.Object);
+
+        var cmd = new IgdTindakanVoidCmd("TKI001", "U1", "Salah input", "127.0.0.1", "TestAgent");
+        await sut.Handle(cmd, CancellationToken.None);
+
+        callOrder.Should().ContainInOrder("GetEmrLabelId", "DeleteEntity", "CancelOrEnqueueDelete");
+        enqueueService.Verify(s => s.CancelOrEnqueueDelete(
+            "REG001",
+            "TKI001",
+            EmrLabelTypeEnum.MedicalProcedure.ToCode(),
+            TindakanIgdEmrLabelDeliveredHandler.SOURCE_CONTEXT,
+            "LBL-IGD-99",
+            new DateTime(2026, 1, 1, 10, 0, 0)), Times.Once);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("-")]
+    public async Task Handle_PreRegTindakan_DoesNotCallCancelOrEnqueueDelete(string regId)
+    {
+        var tdk = BuildTindakan(tindakanId: "TKI002", regId: regId);
+        var visit = BuildVisit(regId: regId);
+
+        _tindakanRepo.Setup(r => r.LoadEntity(It.IsAny<ITindakanIgdKey>())).Returns(MayBe.From(tdk));
+        _visitRepo.Setup(r => r.LoadEntity(It.IsAny<IIgdVisitKey>())).Returns(MayBe.From(visit));
+
+        var enqueueService = new Mock<IEmrLabelOutboundEnqueueService>();
+        var updater = new Mock<ITindakanIgdEmrLabelUpdater>();
+
+        var sut = new IgdTindakanVoidHandler(
+            _tindakanRepo.Object,
+            _auditRepo.Object,
+            _visitRepo.Object,
+            new TestTglJamProvider(new DateTime(2026, 1, 1, 10, 0, 0)),
+            _billingLockValidator.Object,
+            _trsBillingRepo.Object,
+            _igdStockService.Object,
+            enqueueService.Object,
+            updater.Object);
+
+        var cmd = new IgdTindakanVoidCmd("TKI002", "U1", "Salah input", "127.0.0.1", "TestAgent");
+        await sut.Handle(cmd, CancellationToken.None);
+
+        updater.Verify(u => u.GetEmrLabelId(It.IsAny<string>()), Times.Never);
+        enqueueService.Verify(s => s.CancelOrEnqueueDelete(
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+            It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<DateTime>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Handle_RegisteredBarang_DoesNotCallCancelOrEnqueueDelete()
+    {
+        var audit = new AuditInfoType("U1", new DateTime(2026, 1, 1, 8, 30, 0));
+        var brg = new TindakanIgdModel(
+            tindakanIgdId: "TKI003",
+            igdVisitId: "IGV0001",
+            regId: "REG001",
+            reffId: "BRG001",
+            descriptions: "Spuit 3cc",
+            qty: 1,
+            aktifitas: ActivityTindakanIgd.Barang,
+            ppa: PpaType.Default.ToReff(),
+            audit: audit);
+        var visit = BuildVisit();
+
+        _tindakanRepo.Setup(r => r.LoadEntity(It.IsAny<ITindakanIgdKey>())).Returns(MayBe.From(brg));
+        _visitRepo.Setup(r => r.LoadEntity(It.IsAny<IIgdVisitKey>())).Returns(MayBe.From(visit));
+
+        var enqueueService = new Mock<IEmrLabelOutboundEnqueueService>();
+        var updater = new Mock<ITindakanIgdEmrLabelUpdater>();
+
+        var sut = new IgdTindakanVoidHandler(
+            _tindakanRepo.Object,
+            _auditRepo.Object,
+            _visitRepo.Object,
+            new TestTglJamProvider(new DateTime(2026, 1, 1, 10, 0, 0)),
+            _billingLockValidator.Object,
+            _trsBillingRepo.Object,
+            _igdStockService.Object,
+            enqueueService.Object,
+            updater.Object);
+
+        var cmd = new IgdTindakanVoidCmd("TKI003", "U1", "Salah input", "127.0.0.1", "TestAgent");
+        await sut.Handle(cmd, CancellationToken.None);
+
+        updater.Verify(u => u.GetEmrLabelId(It.IsAny<string>()), Times.Never);
+        enqueueService.Verify(s => s.CancelOrEnqueueDelete(
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+            It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<DateTime>()), Times.Never);
     }
 }

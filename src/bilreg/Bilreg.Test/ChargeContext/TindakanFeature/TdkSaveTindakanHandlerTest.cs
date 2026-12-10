@@ -10,6 +10,7 @@ using Bilreg.Application.ChargeContext.TindakanFeature;
 using Bilreg.Application.ChargeContext.TindakanFeature.UseCases;
 using Bilreg.Application.InventoryContext.PakaiBrgFeature;
 using Bilreg.Application.PaymentContext.TrsBillingFeature;
+using Bilreg.Application.Shared;
 using Bilreg.Application.Shared.BillingLockFeature;
 using Bilreg.Application.Shared.EmrLabelFeature;
 using Bilreg.Domain.AccountingContext.JurnalFeature;
@@ -728,6 +729,112 @@ public class TdkSaveTindakanHandlerTest
                 It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
                 It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<DateTime>()),
             Times.Never);
+    }
+
+    [Fact]
+    public async Task GivenCurrentUserContextWithUserName_WhenSaveExistingTindakan_ThenUsesActorUserNameForLabelAndKeepsModifUserId()
+    {
+        // Arrange
+        SetupBasicMasterData(nilaiTarifKomp: 50000m);
+        const string existingTdkId = "TDK-EXISTING-02";
+        var existingTdk = CreateTindakan(existingTdkId, "REG-01", qty: 1);
+        _tindakanRepoMock.Setup(x => x.LoadEntity(It.Is<ITindakanKey>(k => k.TindakanId == existingTdkId)))
+            .Returns(MayBe.From(existingTdk));
+
+        TindakanModel? savedTindakan = null;
+        _tindakanRepoMock.Setup(x => x.SaveChanges(It.IsAny<TindakanModel>()))
+            .Callback<TindakanModel>(t => savedTindakan = t);
+
+        var enqueueMock = new Mock<IEmrLabelOutboundEnqueueService>();
+        var payloadBuilderMock = new Mock<ITindakanEmrLabelPayloadBuilder>();
+        var currentUserMock = new Mock<ICurrentUserContext>();
+        currentUserMock.Setup(x => x.TryGetActorUserName()).Returns("dr.budi");
+        payloadBuilderMock
+            .Setup(x => x.BuildJson(It.IsAny<TindakanModel>(), "dr.budi"))
+            .Returns("{\"labelTypeId\":\"09\"}");
+
+        var sut = new TdkSaveTindakanHandler(
+            _tindakanRepoMock.Object,
+            _regRepoMock.Object,
+            _layananRepoMock.Object,
+            _nilaiTarifRepoMock.Object,
+            _komponenRepoMock.Object,
+            _ppaRepoMock.Object,
+            _tarifRepoMock.Object,
+            _jaminanRepoMock.Object,
+            _addBillAppServiceMock.Object,
+            _mapJaminanJkRepoMock.Object,
+            _jurnalRepoMock.Object,
+            _tglJamProviderMock.Object,
+            new NullBillingLockValidationService(),
+            emrLabelEnqueueService: enqueueMock.Object,
+            emrLabelPayloadBuilder: payloadBuilderMock.Object,
+            currentUserContext: currentUserMock.Object);
+
+        var cmd = new TdkSaveTindakanCmd(
+            existingTdkId, "REG-01", "LYN-01", "NT-01", "PEG-002",
+            [new TdkSaveTindakanPpaCmd("KOMP-01", "PPA-01")], 2);
+
+        // Act
+        var result = await sut.Handle(cmd, CancellationToken.None);
+
+        // Assert
+        result.TindakanId.Should().Be(existingTdkId);
+        savedTindakan.Should().NotBeNull();
+        savedTindakan!.AuditTrail.Modified.UserId.Should().Be("PEG-002");
+        payloadBuilderMock.Verify(
+            x => x.BuildJson(It.Is<TindakanModel>(t => t.TindakanId == existingTdkId), "dr.budi"),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task GivenCurrentUserContextReturnsNull_WhenSaveTindakan_ThenFallsBackToRequestUserIdForLabel()
+    {
+        // Arrange
+        SetupBasicMasterData(nilaiTarifKomp: 50000m);
+        const string existingTdkId = "TDK-EXISTING-03";
+        var existingTdk = CreateTindakan(existingTdkId, "REG-01", qty: 1);
+        _tindakanRepoMock.Setup(x => x.LoadEntity(It.Is<ITindakanKey>(k => k.TindakanId == existingTdkId)))
+            .Returns(MayBe.From(existingTdk));
+
+        var enqueueMock = new Mock<IEmrLabelOutboundEnqueueService>();
+        var payloadBuilderMock = new Mock<ITindakanEmrLabelPayloadBuilder>();
+        var currentUserMock = new Mock<ICurrentUserContext>();
+        currentUserMock.Setup(x => x.TryGetActorUserName()).Returns((string?)null);
+        payloadBuilderMock
+            .Setup(x => x.BuildJson(It.IsAny<TindakanModel>(), "PEG-002"))
+            .Returns("{\"labelTypeId\":\"09\"}");
+
+        var sut = new TdkSaveTindakanHandler(
+            _tindakanRepoMock.Object,
+            _regRepoMock.Object,
+            _layananRepoMock.Object,
+            _nilaiTarifRepoMock.Object,
+            _komponenRepoMock.Object,
+            _ppaRepoMock.Object,
+            _tarifRepoMock.Object,
+            _jaminanRepoMock.Object,
+            _addBillAppServiceMock.Object,
+            _mapJaminanJkRepoMock.Object,
+            _jurnalRepoMock.Object,
+            _tglJamProviderMock.Object,
+            new NullBillingLockValidationService(),
+            emrLabelEnqueueService: enqueueMock.Object,
+            emrLabelPayloadBuilder: payloadBuilderMock.Object,
+            currentUserContext: currentUserMock.Object);
+
+        var cmd = new TdkSaveTindakanCmd(
+            existingTdkId, "REG-01", "LYN-01", "NT-01", "PEG-002",
+            [new TdkSaveTindakanPpaCmd("KOMP-01", "PPA-01")], 2);
+
+        // Act
+        var result = await sut.Handle(cmd, CancellationToken.None);
+
+        // Assert
+        result.TindakanId.Should().Be(existingTdkId);
+        payloadBuilderMock.Verify(
+            x => x.BuildJson(It.Is<TindakanModel>(t => t.TindakanId == existingTdkId), "PEG-002"),
+            Times.Once);
     }
 
     private static TindakanModel CreateTindakan(string tindakanId, string regId, int qty = 1) =>

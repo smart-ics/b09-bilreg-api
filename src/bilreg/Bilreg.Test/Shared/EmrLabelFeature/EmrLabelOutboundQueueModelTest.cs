@@ -218,6 +218,28 @@ public class EmrLabelOutboundQueueModelTest
         key.QueueId.Should().Be("ELQ000000001");
     }
 
+    [Theory]
+    [InlineData("DELETE api/Label/LBL001", true, "api/Label/LBL001")]
+    [InlineData("delete api/Label/RG001/TU001", true, "api/Label/RG001/TU001")]
+    [InlineData("api/Label/genLabelFromBilreg", false, "api/Label/genLabelFromBilreg")]
+    public void IsDeleteOperation_And_ResolveEffectiveEndpoint_WorkAsExpected(
+        string targetEndpoint,
+        bool expectedIsDelete,
+        string expectedEffectiveEndpoint)
+    {
+        var queue = EmrLabelOutboundQueueModel.Create(
+            "RG00000001",
+            "TU0000000001",
+            "09",
+            "Charge.Tindakan",
+            "{}",
+            targetEndpoint: targetEndpoint);
+
+        EmrLabelOutboundQueueModel.DeleteEndpointPrefix.Should().Be("DELETE ");
+        queue.IsDeleteOperation.Should().Be(expectedIsDelete);
+        queue.ResolveEffectiveEndpoint().Should().Be(expectedEffectiveEndpoint);
+    }
+
     private static EmrLabelOutboundQueueModel CreateSample()
         => EmrLabelOutboundQueueModel.Create(
             "RG00000001",

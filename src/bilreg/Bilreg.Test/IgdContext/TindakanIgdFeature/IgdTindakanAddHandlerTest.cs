@@ -4,6 +4,8 @@ using Bilreg.Application.IgdContext;
 using Bilreg.Application.IgdContext.IgdVisitFeature;
 using Bilreg.Application.IgdContext.TindakanIgdFeature;
 using Bilreg.Application.IgdContext.TindakanIgdFeature.UseCases;
+using Bilreg.Application.Shared;
+using Bilreg.Application.Shared.EmrLabelFeature;
 using Bilreg.Domain.AdmisiContext.LayananFeature;
 using Bilreg.Domain.AdmisiContext.PpaFeature;
 using Bilreg.Domain.AdmisiContext.RegFeature;
@@ -11,6 +13,7 @@ using Bilreg.Domain.AdmisiContext.RujukanFeature;
 using Bilreg.Domain.IgdContext.IgdVisitFeature;
 using Bilreg.Domain.IgdContext.TindakanIgdFeature;
 using Bilreg.Domain.PasienContext.PasienFeature;
+using Bilreg.Domain.Shared.EmrLabelFeature;
 using Bilreg.Domain.Shared.Helpers.CommonValueObjects;
 using Bilreg.Test.Shared;
 using FluentAssertions;
@@ -456,5 +459,143 @@ public class IgdTindakanAddHandlerTest
 
         _tindakanRepo.Verify(r => r.SaveChanges(It.IsAny<TindakanIgdModel>()), Times.Never);
         _visitRepo.Verify(r => r.SaveChanges(It.IsAny<IgdVisitModel>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Handle_PreRegistration_DoesNotEnqueueEmrLabel()
+    {
+        var visit = CreateTestVisit(withReg: false);
+        _visitRepo.Setup(r => r.LoadEntity(It.Is<IIgdVisitKey>(k => k.IgdVisitId == IgdVisitId)))
+            .Returns(MayBe.From(visit));
+        _ppaRepo.Setup(r => r.LoadEntity(It.IsAny<IPpaKey>())).Returns(MayBe.From(TestDokter()));
+
+        var enqueueService = new Mock<IEmrLabelOutboundEnqueueService>();
+        var payloadBuilder = new Mock<ITindakanIgdEmrLabelPayloadBuilder>();
+        var currentUser = new Mock<ICurrentUserContext>();
+        currentUser.Setup(c => c.TryGetActorUserName()).Returns("dr.budi");
+
+        var sut = new IgdTindakanAddHandler(
+            _visitRepo.Object, _tindakanRepo.Object, _ppaRepo.Object,
+            TestTglJamProvider.Instance, _regRepo.Object, _billingOrchestrator.Object,
+            _igdStockService.Object, _igdVisitOptions,
+            enqueueService.Object, payloadBuilder.Object, currentUser.Object);
+
+        var cmd = new IgdTindakanAddCmd(IgdVisitId, PetugasMedisId, "TDK001", "Injeksi", 1, (int)ActivityTindakanIgd.Tindakan, UserId);
+        await sut.Handle(cmd, CancellationToken.None);
+
+        payloadBuilder.Verify(b => b.BuildJson(It.IsAny<TindakanIgdModel>(), It.IsAny<string>()), Times.Never);
+        enqueueService.Verify(s => s.EnqueueOrUpdate(
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+            It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<DateTime>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Handle_RegisteredTindakan_EnqueuesEmrLabel_WithActorUserName()
+    {
+        var visit = CreateTestVisit(withReg: true);
+        var reg = CreateTestReg();
+        _visitRepo.Setup(r => r.LoadEntity(It.Is<IIgdVisitKey>(k => k.IgdVisitId == IgdVisitId)))
+            .Returns(MayBe.From(visit));
+        _regRepo.Setup(r => r.LoadEntity(It.Is<IRegKey>(k => k.RegId == RegId)))
+            .Returns(MayBe.From(reg));
+        _ppaRepo.Setup(r => r.LoadEntity(It.IsAny<IPpaKey>())).Returns(MayBe.From(TestDokter()));
+        _billingOrchestrator.Setup(o => o.PostTindakanAsync(visit, reg, It.IsAny<TindakanIgdModel>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+
+        var enqueueService = new Mock<IEmrLabelOutboundEnqueueService>();
+        var payloadBuilder = new Mock<ITindakanIgdEmrLabelPayloadBuilder>();
+        payloadBuilder.Setup(b => b.BuildJson(It.IsAny<TindakanIgdModel>(), "dr.budi"))
+            .Returns("{\"ok\":true}");
+        var currentUser = new Mock<ICurrentUserContext>();
+        currentUser.Setup(c => c.TryGetActorUserName()).Returns("dr.budi");
+
+        var sut = new IgdTindakanAddHandler(
+            _visitRepo.Object, _tindakanRepo.Object, _ppaRepo.Object,
+            TestTglJamProvider.Instance, _regRepo.Object, _billingOrchestrator.Object,
+            _igdStockService.Object, _igdVisitOptions,
+            enqueueService.Object, payloadBuilder.Object, currentUser.Object);
+
+        var cmd = new IgdTindakanAddCmd(IgdVisitId, PetugasMedisId, "TDK001", "Injeksi", 1, (int)ActivityTindakanIgd.Tindakan, UserId);
+        var result = await sut.Handle(cmd, CancellationToken.None);
+
+        payloadBuilder.Verify(b => b.BuildJson(
+            It.Is<TindakanIgdModel>(t => t.TindakanIgdId == result.TindakanIgdId),
+            "dr.budi"), Times.Once);
+        enqueueService.Verify(s => s.EnqueueOrUpdate(
+            RegId,
+            result.TindakanIgdId,
+            EmrLabelTypeEnum.MedicalProcedure.ToCode(),
+            TindakanIgdEmrLabelDeliveredHandler.SOURCE_CONTEXT,
+            "{\"ok\":true}",
+            null,
+            TestTglJamProvider.Instance.Now), Times.Once);
+    }
+
+    [Fact]
+    public async Task Handle_RegisteredTindakan_WhenActorUserNameNull_FallsBackToRequestUserId()
+    {
+        var visit = CreateTestVisit(withReg: true);
+        var reg = CreateTestReg();
+        _visitRepo.Setup(r => r.LoadEntity(It.Is<IIgdVisitKey>(k => k.IgdVisitId == IgdVisitId)))
+            .Returns(MayBe.From(visit));
+        _regRepo.Setup(r => r.LoadEntity(It.Is<IRegKey>(k => k.RegId == RegId)))
+            .Returns(MayBe.From(reg));
+        _ppaRepo.Setup(r => r.LoadEntity(It.IsAny<IPpaKey>())).Returns(MayBe.From(TestDokter()));
+        _billingOrchestrator.Setup(o => o.PostTindakanAsync(visit, reg, It.IsAny<TindakanIgdModel>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+
+        var enqueueService = new Mock<IEmrLabelOutboundEnqueueService>();
+        var payloadBuilder = new Mock<ITindakanIgdEmrLabelPayloadBuilder>();
+        payloadBuilder.Setup(b => b.BuildJson(It.IsAny<TindakanIgdModel>(), UserId))
+            .Returns("{\"fallback\":true}");
+        var currentUser = new Mock<ICurrentUserContext>();
+        currentUser.Setup(c => c.TryGetActorUserName()).Returns((string?)null);
+
+        var sut = new IgdTindakanAddHandler(
+            _visitRepo.Object, _tindakanRepo.Object, _ppaRepo.Object,
+            TestTglJamProvider.Instance, _regRepo.Object, _billingOrchestrator.Object,
+            _igdStockService.Object, _igdVisitOptions,
+            enqueueService.Object, payloadBuilder.Object, currentUser.Object);
+
+        var cmd = new IgdTindakanAddCmd(IgdVisitId, PetugasMedisId, "TDK001", "Injeksi", 1, (int)ActivityTindakanIgd.Tindakan, UserId);
+        await sut.Handle(cmd, CancellationToken.None);
+
+        payloadBuilder.Verify(b => b.BuildJson(It.IsAny<TindakanIgdModel>(), UserId), Times.Once);
+        enqueueService.Verify(s => s.EnqueueOrUpdate(
+            RegId, It.IsAny<string>(), EmrLabelTypeEnum.MedicalProcedure.ToCode(),
+            TindakanIgdEmrLabelDeliveredHandler.SOURCE_CONTEXT,
+            "{\"fallback\":true}", null, It.IsAny<DateTime>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task Handle_RegisteredBarang_DoesNotEnqueueEmrLabel()
+    {
+        var visit = CreateTestVisit(withReg: true);
+        var reg = CreateTestReg();
+        _visitRepo.Setup(r => r.LoadEntity(It.Is<IIgdVisitKey>(k => k.IgdVisitId == IgdVisitId)))
+            .Returns(MayBe.From(visit));
+        _regRepo.Setup(r => r.LoadEntity(It.Is<IRegKey>(k => k.RegId == RegId)))
+            .Returns(MayBe.From(reg));
+        _billingOrchestrator.Setup(o => o.PostTindakanAsync(visit, reg, It.IsAny<TindakanIgdModel>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+
+        var enqueueService = new Mock<IEmrLabelOutboundEnqueueService>();
+        var payloadBuilder = new Mock<ITindakanIgdEmrLabelPayloadBuilder>();
+        var currentUser = new Mock<ICurrentUserContext>();
+        currentUser.Setup(c => c.TryGetActorUserName()).Returns("dr.budi");
+
+        var sut = new IgdTindakanAddHandler(
+            _visitRepo.Object, _tindakanRepo.Object, _ppaRepo.Object,
+            TestTglJamProvider.Instance, _regRepo.Object, _billingOrchestrator.Object,
+            _igdStockService.Object, _igdVisitOptions,
+            enqueueService.Object, payloadBuilder.Object, currentUser.Object);
+
+        var cmd = new IgdTindakanAddCmd(IgdVisitId, "", "BRG001", "SPUIT 3CC", 2, (int)ActivityTindakanIgd.Barang, UserId);
+        await sut.Handle(cmd, CancellationToken.None);
+
+        payloadBuilder.Verify(b => b.BuildJson(It.IsAny<TindakanIgdModel>(), It.IsAny<string>()), Times.Never);
+        enqueueService.Verify(s => s.EnqueueOrUpdate(
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+            It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<DateTime>()), Times.Never);
     }
 }

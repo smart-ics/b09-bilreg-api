@@ -1,8 +1,12 @@
+using Bilreg.Application.RadContext.RadJadwalFeature;
 using Bilreg.Application.RadContext.RadOrderFeature;
 using Bilreg.Application.RadContext.RadOrderFeature.UseCases;
+using Bilreg.Domain.RadContext.RadJadwalFeature;
 using Bilreg.Domain.RadContext.RadOrderFeature;
+using Bilreg.Domain.Shared.Helpers.CommonValueObjects;
 using FluentAssertions;
 using Moq;
+using Nuna.Lib.PatternHelper;
 using Xunit;
 
 namespace Bilreg.Test.RadContext.RadOrderFeature;
@@ -54,6 +58,111 @@ public class RadOrderQueriesTest
             result.Should().NotBeNull();
             result!.Header.Should().Be(header);
             result.Items.Should().BeEquivalentTo(items);
+            result.ActiveSchedule.Should().BeNull();
+        }
+
+        [Fact]
+        public async Task Handle_OrderFoundWithActiveSchedule_ReturnsDetailWithActiveSchedule()
+        {
+            // Arrange
+            var header = new RadOrderDto
+            {
+                OrderId = "RDO2611000001",
+                OrderNo = "RAD26110001",
+                Modality = "CR",
+                RadOrderStatus = (int)RadOrderStatusEnum.Scheduled,
+                RegId = "REG001",
+                PatientName = "Pasien Uji"
+            };
+            var items = new List<RadOrderItemDto>
+            {
+                new("RDO2611000001", 1, "TRF01", "Thorax AP", "CR", (int)RadUrgencyEnum.Rutin)
+            };
+            var patient = new PatientSnapshotType(
+                "REG001",
+                "MR0001",
+                "Pasien Uji",
+                new DateTime(1990, 1, 1),
+                "L",
+                36);
+            var activeJadwal = RadJadwalModel.Create(
+                orderId: "RDO2611000001",
+                orderNo: "RAD26110001",
+                patient: patient,
+                modality: RadModalityEnum.CR,
+                scheduleNo: "SCH26110001",
+                equipmentId: "EQ-CR01",
+                equipmentName: "CR Room 1",
+                roomId: "RM-CR01",
+                roomName: "Ruang CR 1",
+                scheduleDate: new DateOnly(2026, 11, 27),
+                startTime: new TimeOnly(10, 0),
+                durationMinutes: 15,
+                audit: new AuditInfoType("TECH1", new DateTime(2026, 11, 24, 9, 0, 0)),
+                jadwalRadId: "JAD0000000001");
+
+            var jadwalRepoMock = new Mock<IRadJadwalRepo>();
+            jadwalRepoMock.Setup(x => x.LoadActiveByOrderId("RDO2611000001"))
+                .Returns(MayBe.From(activeJadwal));
+
+            _orderDalMock.Setup(x => x.GetData(It.Is<IRadOrderKey>(k => k.OrderId == "RDO2611000001")))
+                .Returns(header);
+            _itemDalMock.Setup(x => x.ListData(It.Is<IRadOrderKey>(k => k.OrderId == "RDO2611000001")))
+                .Returns(items);
+
+            var sut = new RadOrderGetHandler(_orderDalMock.Object, _itemDalMock.Object, jadwalRepoMock.Object);
+
+            // Act
+            var result = await sut.Handle(new RadOrderGetQuery("RDO2611000001"), CancellationToken.None);
+
+            // Assert
+            result.Should().NotBeNull();
+            result!.Header.Should().Be(header);
+            result.Items.Should().BeEquivalentTo(items);
+            result.ActiveSchedule.Should().NotBeNull();
+            result.ActiveSchedule!.JadwalRadId.Should().Be("JAD0000000001");
+            result.ActiveSchedule.ScheduleNo.Should().Be("SCH26110001");
+            result.ActiveSchedule.OrderId.Should().Be("RDO2611000001");
+            result.ActiveSchedule.EquipmentId.Should().Be("EQ-CR01");
+            jadwalRepoMock.Verify(x => x.LoadActiveByOrderId("RDO2611000001"), Times.Once);
+        }
+
+        [Fact]
+        public async Task Handle_OrderFoundWithoutActiveSchedule_ReturnsDetailWithNullActiveSchedule()
+        {
+            // Arrange
+            var header = new RadOrderDto
+            {
+                OrderId = "RDO2611000002",
+                OrderNo = "RAD26110002",
+                Modality = "CR",
+                RadOrderStatus = (int)RadOrderStatusEnum.Requested,
+                RegId = "REG002",
+                PatientName = "Pasien Uji 2"
+            };
+            var items = new List<RadOrderItemDto>
+            {
+                new("RDO2611000002", 1, "TRF01", "Thorax AP", "CR", (int)RadUrgencyEnum.Rutin)
+            };
+
+            var jadwalRepoMock = new Mock<IRadJadwalRepo>();
+            jadwalRepoMock.Setup(x => x.LoadActiveByOrderId("RDO2611000002"))
+                .Returns(MayBe<RadJadwalModel>.None);
+
+            _orderDalMock.Setup(x => x.GetData(It.Is<IRadOrderKey>(k => k.OrderId == "RDO2611000002")))
+                .Returns(header);
+            _itemDalMock.Setup(x => x.ListData(It.Is<IRadOrderKey>(k => k.OrderId == "RDO2611000002")))
+                .Returns(items);
+
+            var sut = new RadOrderGetHandler(_orderDalMock.Object, _itemDalMock.Object, jadwalRepoMock.Object);
+
+            // Act
+            var result = await sut.Handle(new RadOrderGetQuery("RDO2611000002"), CancellationToken.None);
+
+            // Assert
+            result.Should().NotBeNull();
+            result!.ActiveSchedule.Should().BeNull();
+            jadwalRepoMock.Verify(x => x.LoadActiveByOrderId("RDO2611000002"), Times.Once);
         }
 
         [Fact]
@@ -117,7 +226,8 @@ public class RadOrderQueriesTest
 
             var worklist = new List<RadOrderWorklistView>
             {
-                new("RDO001", "RAD001", testDate, "CR", 1, 1, "MR01", "Pasien A", "dr. Budi", "Poli Penyakit Dalam", 2, true),
+                new("RDO001", "RAD001", testDate, "CR", 1, 1, "MR01", "Pasien A", "dr. Budi", "Poli Penyakit Dalam", 2, true,
+                    RegId: "REG001", OrderSource: 1, BillingTindakanId: "TND001", BillingLastError: ""),
                 new("RDO002", "RAD002", testDate, "CR", 1, 0, "MR02", "Pasien B", "dr. Siti", "Poli Bedah", 1, false)
             };
 
@@ -127,10 +237,18 @@ public class RadOrderQueriesTest
             var query = new RadOrderWorklistQuery(testDate, modality, status);
 
             // Act
-            var result = await _sut.Handle(query, CancellationToken.None);
+            var result = (await _sut.Handle(query, CancellationToken.None)).ToList();
 
             // Assert
             result.Should().BeEquivalentTo(worklist);
+            result[0].RegId.Should().Be("REG001");
+            result[0].OrderSource.Should().Be(1);
+            result[0].BillingTindakanId.Should().Be("TND001");
+            result[0].BillingLastError.Should().BeEmpty();
+            result[1].RegId.Should().BeEmpty();
+            result[1].OrderSource.Should().Be(0);
+            result[1].BillingTindakanId.Should().BeEmpty();
+            result[1].BillingLastError.Should().BeEmpty();
             _orderDalMock.Verify(x => x.GetWorklist(testDate, modality, status), Times.Once);
         }
 

@@ -146,12 +146,14 @@ public class RadOrderCreateFromEmrHandler : IRequestHandler<RadOrderCreateFromEm
         var hasRecent = _radOrderDal.HasRecentOrder(patientId, request.Modality, tarifIds, 24);
         if (hasRecent && !request.AllowDuplicateConfirmation)
         {
+            var recentOrderNos = _radOrderDal.ListRecentOrderNos(patientId, request.Modality, tarifIds, 24);
             var tarifNames = resolved.Items.Select(x => x.TarifName).Distinct();
             throw new DuplicateRadOrderWarningException(
                 patientId,
                 request.Modality,
                 tarifIds,
-                $"EX-06: RAD_DUPLICATE_ORDER_WARNING - Peringatan duplikasi pemeriksaan radiologi dalam 24 jam terakhir untuk pasien '{patientId}' pada modalitas '{request.Modality}'. Tindakan: {string.Join(", ", tarifNames)}. Konfirmasikan sebelum melanjutkan.");
+                $"EX-06: RAD_DUPLICATE_ORDER_WARNING - Peringatan duplikasi pemeriksaan radiologi dalam 24 jam terakhir untuk pasien '{patientId}' pada modalitas '{request.Modality}'. Tindakan: {string.Join(", ", tarifNames)}. Konfirmasikan sebelum melanjutkan.",
+                existingOrderNos: recentOrderNos);
         }
 
         // 6. Generate sequence unik:

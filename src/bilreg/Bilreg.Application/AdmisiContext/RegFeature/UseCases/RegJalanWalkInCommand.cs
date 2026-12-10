@@ -44,7 +44,10 @@ public record RegJalanWalkInCommand(string PasienId, string UserId,
     string LayananId, string JamPraktek, string KarcisId, string PesertaJaminanId,
     string? AdmissionAntrianId = null,
     int? AdmissionNoUrut = null,
-    string? AdmissionExpectedRowVersion = null)
+    string? AdmissionExpectedRowVersion = null,
+    int? JenisKunjungan = null,
+    string? NoRujukanBpjs = null,
+    string? NoKartuBpjs = null)
     : IRequest<RegJalanCreateResponse>, ILayananKey, ICaraMasukDkKey, IPasienKey,
         ITipeJaminanKey, IKarcisKey
 {
@@ -105,6 +108,7 @@ public class RegJalanCreateHandler : IRequestHandler<RegJalanWalkInCommand, RegJ
     private readonly IRegistrationOutcomeOperationRepo? _registrationOutcomeRepo;
     private readonly IAdmissionQueueRefreshPublisher? _admissionQueueRefreshPublisher;
     private readonly IClinicQueueRefreshPublisher _clinicQueueRefreshPublisher;
+    private readonly IRajalAntrolSyncService _rajalAntrolSyncService;
 
     public RegJalanCreateHandler(
         //  reg support
@@ -149,7 +153,8 @@ public class RegJalanCreateHandler : IRequestHandler<RegJalanWalkInCommand, RegJ
         IBookingRepo bookingRepo,
         IRegistrationOutcomeOperationRepo? registrationOutcomeRepo = null,
         IAdmissionQueueRefreshPublisher? admissionQueueRefreshPublisher = null,
-        IClinicQueueRefreshPublisher? clinicQueueRefreshPublisher = null)
+        IClinicQueueRefreshPublisher? clinicQueueRefreshPublisher = null,
+        IRajalAntrolSyncService? rajalAntrolSyncService = null)
     {
         //      reg-support
         _pasienRepo = pasienRepo;
@@ -194,6 +199,7 @@ public class RegJalanCreateHandler : IRequestHandler<RegJalanWalkInCommand, RegJ
         _registrationOutcomeRepo = registrationOutcomeRepo;
         _admissionQueueRefreshPublisher = admissionQueueRefreshPublisher;
         _clinicQueueRefreshPublisher = clinicQueueRefreshPublisher ?? new NullClinicQueueRefreshPublisher();
+        _rajalAntrolSyncService = rajalAntrolSyncService ?? new NullRajalAntrolSyncService();
     }
 
     public async Task<RegJalanCreateResponse> Handle(RegJalanWalkInCommand request, CancellationToken cancellationToken)
@@ -382,6 +388,22 @@ public class RegJalanCreateHandler : IRequestHandler<RegJalanWalkInCommand, RegJ
             await _admissionQueueRefreshPublisher.PublishAsync(admissionContext.LoketKey, cancellationToken);
 
         await _clinicQueueRefreshPublisher.PublishRefreshHint(layanan.LayananId, dokter.PpaId, cancellationToken);
+
+        await _rajalAntrolSyncService.SyncWalkInRegisteredAsync(
+            new RajalAntrolWalkInContext(
+                reg,
+                pasien,
+                tipeJaminan,
+                polis,
+                dokter,
+                schedule.LegacyJadwal.JamMulai,
+                response.QueueLabel,
+                occurredAt,
+                request.PesertaJaminanId,
+                request.JenisKunjungan,
+                request.NoRujukanBpjs,
+                request.NoKartuBpjs),
+            cancellationToken);
 
         return response;
         

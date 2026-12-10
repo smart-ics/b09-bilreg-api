@@ -16,6 +16,30 @@ public sealed class HttpCurrentUserContext(IHttpContextAccessor httpContextAcces
         return userId;
     }
 
+    public string? TryGetActorUserName()
+    {
+        var user = httpContextAccessor.HttpContext?.User;
+        if (user?.Identity?.IsAuthenticated != true)
+            return null;
+
+        var candidates = new[]
+        {
+            user.FindFirstValue(ClaimTypes.Name),
+            user.Identity?.Name
+        };
+
+        foreach (var candidate in candidates)
+        {
+            if (!string.IsNullOrWhiteSpace(candidate) &&
+                !string.Equals(candidate.Trim(), DefaultSystemTokenSubject, StringComparison.OrdinalIgnoreCase))
+            {
+                return candidate.Trim();
+            }
+        }
+
+        return null;
+    }
+
     public IReadOnlyList<string> GetRoles()
     {
         var user = httpContextAccessor.HttpContext?.User;

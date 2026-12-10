@@ -124,6 +124,41 @@ public class RadOrderDal : IRadOrderTableDal
         return count.HasValue && count.Value > 0;
     }
 
+    public IReadOnlyList<string> ListRecentOrderNos(string patientId, string modality, IEnumerable<string> tarifIds, int windowHours)
+    {
+        if (string.IsNullOrWhiteSpace(patientId))
+            return [];
+
+        var tarifList = tarifIds?.Where(x => !string.IsNullOrWhiteSpace(x)).ToList() ?? [];
+        if (tarifList.Count == 0)
+            return [];
+
+        var since = DateTime.Now.AddHours(-Math.Abs(windowHours));
+        const string sql = """
+            SELECT DISTINCT aa.OrderNo
+            FROM BILRG_RadOrder aa
+            INNER JOIN BILRG_RadOrderItem bb ON aa.OrderId = bb.OrderId
+            WHERE aa.PatientId = @PatientId
+              AND aa.Modality = @Modality
+              AND aa.RadOrderStatus <> @CancelledStatus
+              AND aa.VodDate = @VodSentinel
+              AND aa.CrtDate >= @Since
+              AND bb.TarifId IN @TarifIds
+            ORDER BY aa.OrderNo
+            """;
+
+        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
+        return (conn.Query<string>(sql, new
+        {
+            PatientId = patientId,
+            Modality = modality,
+            CancelledStatus = (int)RadOrderStatusEnum.Cancelled,
+            VodSentinel = VoidSentinel,
+            Since = since,
+            TarifIds = tarifList
+        }) ?? Enumerable.Empty<string>()).ToList();
+    }
+
     public IEnumerable<RadOrderWorklistView> GetWorklist(DateTime date, string modality, int? status = null)
     {
         var sql = """
@@ -139,7 +174,11 @@ public class RadOrderDal : IRadOrderTableDal
                 aa.DokterPengorderName,
                 aa.LayananPengorderName,
                 ISNULL((SELECT COUNT(1) FROM BILRG_RadOrderItem bb WHERE bb.OrderId = aa.OrderId), 0) AS ItemCount,
-                CASE WHEN aa.Urgency = 1 THEN CAST(1 AS BIT) ELSE CAST(0 AS BIT) END AS IsCito
+                CASE WHEN aa.Urgency = 1 THEN CAST(1 AS BIT) ELSE CAST(0 AS BIT) END AS IsCito,
+                aa.RegId,
+                aa.OrderSource,
+                aa.BillingTindakanId,
+                aa.BillingLastError
             FROM BILRG_RadOrder aa
             WHERE aa.VodDate = @VodSentinel
               AND aa.CrtDate >= @DateStart AND aa.CrtDate < @DateEnd

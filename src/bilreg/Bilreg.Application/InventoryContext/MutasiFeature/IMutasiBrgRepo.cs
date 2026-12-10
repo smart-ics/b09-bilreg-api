@@ -16,6 +16,8 @@ public interface IMutasiBrgRepo :
     IEnumerable<MutasiBrgHeaderView> ListInTransit(string layananTujuanId);
     MayBe<MutasiBrgModel> LoadEntityForUpdate(IMutasiBrgKey key, IDbConnection conn, IDbTransaction trans);
     void SaveChanges(MutasiBrgModel model, IDbConnection conn, IDbTransaction trans);
+    string? FindActiveDraftIdByOrderMutasi(string orderMutasiId, IDbConnection? conn = null, IDbTransaction? trans = null);
+    IReadOnlyDictionary<string, string> ListActiveDraftIdsByOrderMutasiIds(IEnumerable<string> orderMutasiIds);
 }
 
 public record MutasiBrgHeaderView(

@@ -8,6 +8,7 @@ using Bilreg.Application.BrgContext.BrgFeature;
 using Bilreg.Application.ChargeContext.TarifFeature;
 using Bilreg.Application.InventoryContext.PakaiBrgFeature;
 using Bilreg.Application.PaymentContext.TrsBillingFeature;
+using Bilreg.Application.Shared;
 using Bilreg.Application.Shared.BillingLockFeature;
 using Bilreg.Application.Shared.EmrLabelFeature;
 using Bilreg.Domain.AccountingContext.JurnalFeature;
@@ -74,6 +75,7 @@ public class TdkSaveTindakanHandler : IRequestHandler<TdkSaveTindakanCmd, TdkSav
     private readonly IGroupRekRepo? _groupRekRepo;
     private readonly IEmrLabelOutboundEnqueueService? _emrLabelEnqueueService;
     private readonly ITindakanEmrLabelPayloadBuilder? _emrLabelPayloadBuilder;
+    private readonly ICurrentUserContext? _currentUserContext;
 
     public TdkSaveTindakanHandler(ITindakanRepo tindakanRepo,
         IRegRepo regRepo, ILayananRepo layananRepo, INilaiTarifRepo nilaiTarifRepo,
@@ -91,7 +93,8 @@ public class TdkSaveTindakanHandler : IRequestHandler<TdkSaveTindakanCmd, TdkSav
         IBrgRepo? brgRepo = null,
         IGroupRekRepo? groupRekRepo = null,
         IEmrLabelOutboundEnqueueService? emrLabelEnqueueService = null,
-        ITindakanEmrLabelPayloadBuilder? emrLabelPayloadBuilder = null)
+        ITindakanEmrLabelPayloadBuilder? emrLabelPayloadBuilder = null,
+        ICurrentUserContext? currentUserContext = null)
     {
         _tindakanRepo = tindakanRepo;
         _regRepo = regRepo;
@@ -114,6 +117,7 @@ public class TdkSaveTindakanHandler : IRequestHandler<TdkSaveTindakanCmd, TdkSav
         _groupRekRepo = groupRekRepo;
         _emrLabelEnqueueService = emrLabelEnqueueService;
         _emrLabelPayloadBuilder = emrLabelPayloadBuilder;
+        _currentUserContext = currentUserContext;
     }
 
     public TdkSaveTindakanHandler(ITindakanRepo tindakanRepo,
@@ -125,7 +129,7 @@ public class TdkSaveTindakanHandler : IRequestHandler<TdkSaveTindakanCmd, TdkSav
         IJurnalRepo jurnalRepo,
         ITglJamProvider tglJamProvider,
         IBillingLockValidationService billingLockValidator)
-        : this(tindakanRepo, regRepo, layananRepo, nilaiTarifRepo, komponenRepo, ppaRepo, tarifRepo, jaminanRepo, addBillAppService, mapJaminanJkRepo, jurnalRepo, tglJamProvider, billingLockValidator, null, null, null, null, null, null, null, null)
+        : this(tindakanRepo, regRepo, layananRepo, nilaiTarifRepo, komponenRepo, ppaRepo, tarifRepo, jaminanRepo, addBillAppService, mapJaminanJkRepo, jurnalRepo, tglJamProvider, billingLockValidator, null, null, null, null, null, null, null, null, null)
     {
     }
 
@@ -141,7 +145,7 @@ public class TdkSaveTindakanHandler : IRequestHandler<TdkSaveTindakanCmd, TdkSav
         IMapJaminanJkRepo mapJaminanJkRepo,
         IJurnalRepo jurnalRepo,
         ITglJamProvider tglJamProvider)
-        : this(tindakanRepo, regRepo, layananRepo, nilaiTarifRepo, komponenRepo, ppaRepo, tarifRepo, jaminanRepo, addBillAppService, mapJaminanJkRepo, jurnalRepo, tglJamProvider, new NullBillingLockValidationService(), null, null, null, null, null, null, null, null)
+        : this(tindakanRepo, regRepo, layananRepo, nilaiTarifRepo, komponenRepo, ppaRepo, tarifRepo, jaminanRepo, addBillAppService, mapJaminanJkRepo, jurnalRepo, tglJamProvider, new NullBillingLockValidationService(), null, null, null, null, null, null, null, null, null)
     {
     }
 
@@ -312,7 +316,8 @@ public class TdkSaveTindakanHandler : IRequestHandler<TdkSaveTindakanCmd, TdkSav
 
         if (_emrLabelEnqueueService != null && _emrLabelPayloadBuilder != null)
         {
-            var labelPayloadJson = _emrLabelPayloadBuilder.BuildJson(tdk, request.UserId);
+            var labelUserName = _currentUserContext?.TryGetActorUserName() ?? request.UserId;
+            var labelPayloadJson = _emrLabelPayloadBuilder.BuildJson(tdk, labelUserName);
             _emrLabelEnqueueService.EnqueueOrUpdate(
                 regId: tdk.Reg.RegId,
                 reffId: tdk.TindakanId,

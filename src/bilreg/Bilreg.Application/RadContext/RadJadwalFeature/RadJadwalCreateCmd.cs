@@ -79,9 +79,19 @@ public class RadJadwalCreateHandler : IRequestHandler<RadJadwalCreateCmd, RadJad
         if (order.AuditTrail.IsVoided || order.RadOrderStatus == RadOrderStatusEnum.Cancelled)
             throw new InvalidOperationException($"Order radiologi '{request.OrderId}' sudah dibatalkan atau void.");
 
-        if (order.RadOrderStatus != RadOrderStatusEnum.Requested)
+        if (order.RadOrderStatus != RadOrderStatusEnum.Requested
+            && order.RadOrderStatus != RadOrderStatusEnum.Charged)
             throw new InvalidOperationException(
-                $"Order radiologi '{request.OrderId}' berstatus {order.RadOrderStatus}; penjadwalan hanya diizinkan untuk status Requested.");
+                $"Order radiologi '{request.OrderId}' berstatus {order.RadOrderStatus}; penjadwalan hanya diizinkan untuk status Requested atau Charged.");
+
+        var existingActiveJadwal = _radJadwalRepo.LoadActiveByOrderId(order.OrderId)
+            .Match(
+                onSome: x => x,
+                onNone: () => null as RadJadwalModel);
+
+        if (existingActiveJadwal is not null)
+            throw new InvalidOperationException(
+                $"Order radiologi '{request.OrderId}' sudah memiliki jadwal aktif ({existingActiveJadwal.ScheduleNo}).");
 
         var equipment = RadJadwalCommandSupport.ValidateActiveMatchingEquipment(
             _radEquipmentDal,
@@ -131,7 +141,10 @@ public class RadJadwalCreateHandler : IRequestHandler<RadJadwalCreateCmd, RadJad
             labRequirements: request.LabRequirements,
             safetyChecklist: request.SafetyChecklist);
 
-        order.Schedule(request.UserId, now);
+        if (order.RadOrderStatus == RadOrderStatusEnum.Requested)
+            order.Schedule(request.UserId, now);
+        else
+            order.AuditTrail.Modif(request.UserId, now);
 
         using (var trans = TransHelper.NewScope())
         {

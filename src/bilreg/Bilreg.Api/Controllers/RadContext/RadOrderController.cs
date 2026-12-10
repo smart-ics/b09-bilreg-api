@@ -40,6 +40,18 @@ public class RadOrderController : ControllerBase
         }
     }
 
+    [HttpPut("{id}")]
+    public async Task<IActionResult> Update(string id, [FromBody] UpdateRadOrderRequest req)
+    {
+        var response = await _mediator.Send(new RadOrderUpdateCmd(
+            id,
+            req.UserId,
+            req.Items,
+            req.Urgency,
+            req.ClinicalNote));
+        return Ok(new JSendOk(response));
+    }
+
     [HttpPost("{id}/cancel")]
     public async Task<IActionResult> Cancel(string id, [FromBody] CancelRadOrderRequest req)
     {
@@ -88,6 +100,11 @@ public class RadOrderController : ControllerBase
     }
 }
 
+public record UpdateRadOrderRequest(
+    string UserId,
+    List<RadOrderItemInputDto> Items,
+    int Urgency = 0,
+    string ClinicalNote = "");
 public record CancelRadOrderRequest(string UserId, string Reason);
 public record ChargeRadOrderRequest(string UserId, string OrderId = "");
 

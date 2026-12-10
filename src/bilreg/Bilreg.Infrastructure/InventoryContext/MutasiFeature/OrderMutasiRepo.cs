@@ -65,6 +65,18 @@ public class OrderMutasiRepo : IOrderMutasiRepo
         return MayBe.From(model!);
     }
 
+    public MayBe<OrderMutasiModel> LoadEntityForUpdate(IOrderMutasiKey key, IDbConnection conn, IDbTransaction trans)
+    {
+        var orderMutasi = _orderMutasiDal.GetDataForUpdate(key, conn, trans);
+        if (orderMutasi is null)
+            return MayBe<OrderMutasiModel>.None;
+
+        var listItemDto = _orderMutasiItemDal.ListData(key, conn, trans)?.ToList() ?? [];
+        var listItem = listItemDto.Select(x => x.ToModel());
+        var model = orderMutasi.ToModel(listItem);
+        return MayBe.From(model);
+    }
+
     public void SaveChanges(OrderMutasiModel model)
     {
         var dto = OrderMutasiDto.FromModel(model);

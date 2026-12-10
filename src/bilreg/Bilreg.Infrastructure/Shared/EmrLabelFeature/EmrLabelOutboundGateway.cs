@@ -1,3 +1,4 @@
+using System.Net;
 using System.Text.Json;
 using Bilreg.Application.Shared.EmrLabelFeature;
 using Bilreg.Domain.Shared.EmrLabelFeature;
@@ -51,6 +52,38 @@ public class EmrLabelOutboundGateway : IEmrLabelOutboundGateway
 
             var labelId = TryExtractLabelId(response.Content);
             return new EmrLabelGatewayResult(true, null, labelId);
+        }
+        catch (Exception ex)
+        {
+            return new EmrLabelGatewayResult(false, $"EMR label gateway gagal: {ex.Message}");
+        }
+    }
+
+    public async Task<EmrLabelGatewayResult> Delete(
+        string targetEndpoint,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(_options.BaseApiUrl))
+                return new EmrLabelGatewayResult(false, "Konfigurasi Emr:BaseApiUrl belum diisi.");
+
+            if (string.IsNullOrWhiteSpace(targetEndpoint))
+                return new EmrLabelGatewayResult(false, "Target endpoint DELETE EMR label kosong.");
+
+            var effectiveEndpoint = targetEndpoint.Trim().TrimStart('/');
+            var baseUrl = $"{_options.BaseApiUrl.Trim().TrimEnd('/')}/";
+            var client = _restClientFactory.Create(baseUrl);
+            var restRequest = new RestRequest(effectiveEndpoint, Method.Delete);
+            restRequest.Timeout = TimeSpan.FromSeconds(DefaultTimeoutSeconds);
+
+            var response = await client.ExecuteAsync(restRequest, cancellationToken);
+            if (response.StatusCode is HttpStatusCode.OK
+                or HttpStatusCode.NoContent
+                or HttpStatusCode.NotFound)
+                return new EmrLabelGatewayResult(true, null, null);
+
+            return new EmrLabelGatewayResult(false, DescribeHttpFailure(response));
         }
         catch (Exception ex)
         {
