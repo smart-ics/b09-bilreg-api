@@ -65,7 +65,7 @@ Responsibilities:
 |---|---|
 | `ReserveForBooking` / `ReserveForRegistration` | legacy map picks `NoUrut` (default authority); returns `ReservedQueueNumber` |
 | `ProjectIntoQueueSession` | `AntrianModel.AddEntry(reserved.NoUrut, …)` with uniqueness guard |
-| `Release` | void legacy slot; does not delete Tracker evidence (BR-TRK-009c) |
+| `Release` | void legacy slot as burned / non-reusable (`ReffId = "-"`, `IsTerpakai = true`) for legacy FO desktop compatibility; does not delete Tracker evidence (BR-TRK-009c) |
 | `ProjectSourceReffForRegistration` | update map `ReffId` Booking→Reg on reg-by-booking |
 | `AcceptExternalNumber` | Hidok exception: queue session only, no map projection |
 
