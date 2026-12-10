@@ -753,4 +753,31 @@ public class PenjualanDalTest
         total.Should().Be(1);
         mockItemDal.Verify(x => x.ListData(It.IsAny<IPenjualanKey>(), null, null), Times.Never);
     }
+
+    [Fact]
+    public void PenjualanRepo_LoadEntity_SharesSingleSqlConnectionBetweenDalCalls()
+    {
+        var mockDal = new Mock<IPenjualanDal>();
+        var mockItemDal = new Mock<IPenjualanItemDal>();
+        var key = PenjualanModel.Key("DUTST0001A");
+        var dto = CreateFakerDto("DUTST0001A");
+        var items = CreateFakerItems("DUTST0001A");
+
+        SqlConnection? dalConn = null;
+        SqlConnection? itemDalConn = null;
+
+        mockDal.Setup(x => x.GetData(key, It.IsAny<SqlConnection?>(), null))
+            .Callback<IPenjualanKey, SqlConnection?, SqlTransaction?>((_, c, _) => dalConn = c)
+            .Returns(dto);
+        mockItemDal.Setup(x => x.ListData(key, It.IsAny<SqlConnection?>(), null))
+            .Callback<IPenjualanKey, SqlConnection?, SqlTransaction?>((_, c, _) => itemDalConn = c)
+            .Returns(items);
+
+        var sut = new PenjualanRepo(mockDal.Object, mockItemDal.Object, ConnStringHelper.GetTestEnv());
+        var result = sut.LoadEntity(key);
+
+        result.HasValue.Should().BeTrue();
+        dalConn.Should().NotBeNull();
+        itemDalConn.Should().BeSameAs(dalConn);
+    }
 }
