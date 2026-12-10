@@ -3,10 +3,12 @@ using Bilreg.Application.IgdContext.IgdVisitFeature;
 using Bilreg.Application.PaymentContext.TrsBillingFeature;
 using Bilreg.Application.Shared.AuditLogFeature;
 using Bilreg.Application.Shared.BillingLockFeature;
+using Bilreg.Application.Shared.EmrLabelFeature;
 using Bilreg.Domain.IgdContext.IgdVisitFeature;
 using Bilreg.Domain.IgdContext.TindakanIgdFeature;
 using Bilreg.Domain.PaymentContext.TrsBillFeature;
 using Bilreg.Domain.Shared.AuditLogFeature;
+using Bilreg.Domain.Shared.EmrLabelFeature;
 using Bilreg.Domain.Shared.Helpers.CommonValueObjects;
 using MediatR;
 using Nuna.Lib.TransactionHelper;
@@ -26,6 +28,8 @@ public class IgdTindakanVoidHandler : IRequestHandler<IgdTindakanVoidCmd>
     private readonly IBillingLockValidationService _billingLockValidator;
     private readonly ITrsBillingRepo _trsBillingRepo;
     private readonly IIgdStockService _igdStockService;
+    private readonly IEmrLabelOutboundEnqueueService? _emrLabelEnqueueService;
+    private readonly ITindakanIgdEmrLabelUpdater? _emrLabelUpdater;
 
     public IgdTindakanVoidHandler(
         ITindakanIgdRepo tindakanIgdRepo,
@@ -34,7 +38,9 @@ public class IgdTindakanVoidHandler : IRequestHandler<IgdTindakanVoidCmd>
         ITglJamProvider tglJamProvider,
         IBillingLockValidationService billingLockValidator,
         ITrsBillingRepo trsBillingRepo,
-        IIgdStockService igdStockService)
+        IIgdStockService igdStockService,
+        IEmrLabelOutboundEnqueueService? emrLabelEnqueueService = null,
+        ITindakanIgdEmrLabelUpdater? emrLabelUpdater = null)
     {
         _tindakanIgdRepo = tindakanIgdRepo;
         _auditRepo = auditRepo;
@@ -43,6 +49,8 @@ public class IgdTindakanVoidHandler : IRequestHandler<IgdTindakanVoidCmd>
         _billingLockValidator = billingLockValidator;
         _trsBillingRepo = trsBillingRepo;
         _igdStockService = igdStockService;
+        _emrLabelEnqueueService = emrLabelEnqueueService;
+        _emrLabelUpdater = emrLabelUpdater;
     }
 
     public IgdTindakanVoidHandler(
@@ -145,9 +153,28 @@ public class IgdTindakanVoidHandler : IRequestHandler<IgdTindakanVoidCmd>
                 }
             }
 
+            var shouldDeleteEmrLabel = _emrLabelEnqueueService != null
+                && tdk.Aktifitas == ActivityTindakanIgd.Tindakan
+                && !string.IsNullOrWhiteSpace(tdk.RegId)
+                && tdk.RegId.Trim() != "-";
+            var emrLabelId = shouldDeleteEmrLabel
+                ? _emrLabelUpdater?.GetEmrLabelId(tdk.TindakanIgdId)
+                : null;
+
             // mark barang void & void tdk
             _tindakanIgdRepo.MarkBarangVoid(tdk);
             _tindakanIgdRepo.DeleteEntity(tdk);
+
+            if (shouldDeleteEmrLabel)
+            {
+                _emrLabelEnqueueService!.CancelOrEnqueueDelete(
+                    tdk.RegId,
+                    tdk.TindakanIgdId,
+                    EmrLabelTypeEnum.MedicalProcedure.ToCode(),
+                    TindakanIgdEmrLabelDeliveredHandler.SOURCE_CONTEXT,
+                    emrLabelId,
+                    auditVoid.Timestamp);
+            }
             // auditLog
             var audit = CreateAudit(tdk, snapshotJson, request);
             _auditRepo.SaveChanges(audit);

@@ -84,32 +84,8 @@ public class MutasiBrgCreateDraftHandler : IRequestHandler<MutasiBrgCreateDraftC
             throw new KeyNotFoundException($"LayananTujuanId '{request.LayananTujuanId}' not found");
         var tujuan = tujuanMaybe.Value;
 
-        // 3. Validate OrderMutasi if provided
+        // 3. Persist draft (create new or update existing) atomically with OrderMutasi row-lock
         var orderMutasiId = request.OrderMutasiId?.Trim() ?? string.Empty;
-        if (!string.IsNullOrWhiteSpace(orderMutasiId) && orderMutasiId != "-")
-        {
-            var orderMaybe = _orderMutasiRepo.LoadEntity(OrderMutasiModel.Key(orderMutasiId));
-            if (!orderMaybe.HasValue)
-                throw new KeyNotFoundException($"OrderMutasi '{orderMutasiId}' not found");
-
-            var order = orderMaybe.Value;
-            if (order.State is not (OrderMutasiStateEnum.Approved or OrderMutasiStateEnum.PartiallyFulfilled))
-                throw new InvalidOperationException($"OrderMutasi '{orderMutasiId}' is not in Approved or PartiallyFulfilled state (Current: {order.State})");
-
-            if (!string.IsNullOrWhiteSpace(order.LayananTujuan.LayananId) && order.LayananTujuan.LayananId != "-"
-                && !order.LayananTujuan.LayananId.Equals(request.LayananAsalId.Trim(), StringComparison.OrdinalIgnoreCase))
-            {
-                throw new InvalidOperationException($"LayananAsal '{request.LayananAsalId}' does not match OrderMutasi destination '{order.LayananTujuan.LayananId}'");
-            }
-
-            if (!string.IsNullOrWhiteSpace(order.LayananOrder.LayananId) && order.LayananOrder.LayananId != "-"
-                && !order.LayananOrder.LayananId.Equals(request.LayananTujuanId.Trim(), StringComparison.OrdinalIgnoreCase))
-            {
-                throw new InvalidOperationException($"LayananTujuan '{request.LayananTujuanId}' does not match OrderMutasi requester '{order.LayananOrder.LayananId}'");
-            }
-        }
-
-        // 4. Persist draft (create new or update existing) atomically
         MutasiBrgModel? savedModel = null;
         if (_sqlDatabase is not null)
         {
@@ -135,6 +111,47 @@ public class MutasiBrgCreateDraftHandler : IRequestHandler<MutasiBrgCreateDraftC
         IDbTransaction? trans,
         bool useTransaction)
     {
+        var mutasiBrgId = request.MutasiBrgId?.Trim() ?? string.Empty;
+
+        // Lock and validate OrderMutasi inside atomic block if provided
+        if (!string.IsNullOrWhiteSpace(orderMutasiId) && orderMutasiId != "-")
+        {
+            var orderKey = OrderMutasiModel.Key(orderMutasiId);
+            var orderMaybe = useTransaction
+                ? _orderMutasiRepo.LoadEntityForUpdate(orderKey, conn!, trans!)
+                : _orderMutasiRepo.LoadEntity(orderKey);
+
+            if (!orderMaybe.HasValue)
+                throw new KeyNotFoundException($"OrderMutasi '{orderMutasiId}' not found");
+
+            var order = orderMaybe.Value;
+            if (order.State is not (OrderMutasiStateEnum.Approved or OrderMutasiStateEnum.PartiallyFulfilled))
+                throw new InvalidOperationException($"OrderMutasi '{orderMutasiId}' is not in Approved or PartiallyFulfilled state (Current: {order.State})");
+
+            if (!string.IsNullOrWhiteSpace(order.LayananTujuan.LayananId) && order.LayananTujuan.LayananId != "-"
+                && !order.LayananTujuan.LayananId.Equals(request.LayananAsalId.Trim(), StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException($"LayananAsal '{request.LayananAsalId}' does not match OrderMutasi destination '{order.LayananTujuan.LayananId}'");
+            }
+
+            if (!string.IsNullOrWhiteSpace(order.LayananOrder.LayananId) && order.LayananOrder.LayananId != "-"
+                && !order.LayananOrder.LayananId.Equals(request.LayananTujuanId.Trim(), StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException($"LayananTujuan '{request.LayananTujuanId}' does not match OrderMutasi requester '{order.LayananOrder.LayananId}'");
+            }
+
+            if (string.IsNullOrWhiteSpace(mutasiBrgId))
+            {
+                var existingDraftId = useTransaction
+                    ? _mutasiBrgRepo.FindActiveDraftIdByOrderMutasi(orderMutasiId, conn, trans)
+                    : _mutasiBrgRepo.FindActiveDraftIdByOrderMutasi(orderMutasiId);
+
+                if (!string.IsNullOrWhiteSpace(existingDraftId))
+                    throw new InvalidOperationException(
+                        $"OrderMutasi '{orderMutasiId}' sudah memiliki draf mutasi aktif '{existingDraftId}'. Lanjutkan draf tersebut sebelum membuat draf baru.");
+            }
+        }
+
         var validatedItems = request.Items is { Count: > 0 }
             ? ValidateAndCreateItems(request.Items, asal.LayananId)
             : [];
@@ -147,7 +164,6 @@ public class MutasiBrgCreateDraftHandler : IRequestHandler<MutasiBrgCreateDraftC
                 validatedItems.Select(x => (x.Brg.BrgId, x.BatchNo, x.ExpiredDate, x.QtyKirim)));
         }
 
-        var mutasiBrgId = request.MutasiBrgId?.Trim() ?? string.Empty;
         MutasiBrgModel model;
 
         if (!string.IsNullOrWhiteSpace(mutasiBrgId))

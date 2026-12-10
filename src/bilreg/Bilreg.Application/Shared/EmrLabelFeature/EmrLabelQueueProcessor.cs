@@ -45,7 +45,9 @@ public class EmrLabelQueueProcessor
         EmrLabelGatewayResult sendResult;
         try
         {
-            sendResult = await _gateway.Send(queue.TargetEndpoint, queue.PayloadJson, cancellationToken);
+            sendResult = queue.IsDeleteOperation
+                ? await _gateway.Delete(queue.ResolveEffectiveEndpoint(), cancellationToken)
+                : await _gateway.Send(queue.TargetEndpoint, queue.PayloadJson, cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -59,6 +61,26 @@ public class EmrLabelQueueProcessor
         var technicalNow = DateTime.Now;
         if (sendResult.Success)
         {
+            if (queue.IsDeleteOperation)
+            {
+                using (var trans = TransHelper.NewScope())
+                {
+                    _queueRepo.DeleteEntity(queue);
+                    trans.Complete();
+                }
+
+                _logger.LogInformation(
+                    "EmrLabelQueueProcessor deleted EMR label for queue {QueueId} (SourceContext: {SourceContext}, RegId: {RegId}, ReffId: {ReffId}, LabelTypeId: {LabelTypeId}, TargetEndpoint: {TargetEndpoint})",
+                    queue.QueueId,
+                    queue.SourceContext,
+                    queue.RegId,
+                    queue.ReffId,
+                    queue.LabelTypeId,
+                    queue.TargetEndpoint);
+
+                return new EmrLabelProcessItemResult(queue.QueueId, true, null, null);
+            }
+
             try
             {
                 var deliveredEvent = new EmrLabelDeliveredEvent(

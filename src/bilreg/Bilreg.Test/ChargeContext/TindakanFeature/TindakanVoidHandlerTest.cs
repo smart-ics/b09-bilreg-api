@@ -6,6 +6,7 @@ using Bilreg.Application.PaymentContext.TataRekeningFeature;
 using Bilreg.Application.PaymentContext.TrsBillingFeature;
 using Bilreg.Application.Shared.AuditLogFeature;
 using Bilreg.Application.Shared.BillingLockFeature;
+using Bilreg.Application.Shared.EmrLabelFeature;
 using Bilreg.Domain.AccountingContext.JurnalFeature;
 using Bilreg.Domain.AdmisiContext.LayananFeature;
 using Bilreg.Domain.AdmisiContext.RegFeature;
@@ -392,5 +393,99 @@ public class TindakanVoidHandlerTest
         _trsBillingRepoMock.Verify(x => x.DeleteEntity(It.Is<ITrsBillingKey>(k => k.TrsBillingId == tindakanId)), Times.Once);
         _jurnalRepoMock.Verify(x => x.DeleteEntity(It.Is<IJurnalKey>(k => k.JurnalId == tindakanId)), Times.Once);
         _auditRepoMock.Verify(x => x.SaveChanges(It.IsAny<AuditLog>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task GivenEmrLabelDependenciesInjected_WhenVoidSucceeds_ThenCallsCancelOrEnqueueDeleteAndKeepsVoidUserAsUserId()
+    {
+        // Arrange
+        const string tindakanId = "TDK-01";
+        const string regId = "REG-01";
+        var cmd = new TindakanVoidCmd(tindakanId, "USER-01", "Salah input", "127.0.0.1", "TestAgent");
+        var tindakan = CreateTindakan(tindakanId, regId);
+        var bill = TataRekeningTestDataBuilder.CreateBill(tindakanId, regId, 50000m);
+        var tataRekening = TataRekeningTestDataBuilder.Hydrate(regId, TataRekeningStatusEnum.Opened, bill);
+
+        var enqueueMock = new Mock<IEmrLabelOutboundEnqueueService>();
+        var updaterMock = new Mock<ITindakanEmrLabelUpdater>();
+        updaterMock.Setup(x => x.GetEmrLabelId(tindakanId)).Returns("LBL-001");
+
+        var sut = new TindakanVoidHandler(
+            _tdkRepoMock.Object,
+            _tataRekeningRepoMock.Object,
+            _auditRepoMock.Object,
+            _tglJamProviderMock.Object,
+            _trsBillingRepoMock.Object,
+            _jurnalRepoMock.Object,
+            new NullBillingLockValidationService(),
+            emrLabelEnqueueService: enqueueMock.Object,
+            emrLabelUpdater: updaterMock.Object);
+
+        _tdkRepoMock.Setup(x => x.LoadEntity(cmd))
+            .Returns(MayBe.From(tindakan));
+        _tataRekeningRepoMock.Setup(x => x.LoadEntity(It.Is<IRegKey>(k => k.RegId == regId)))
+            .Returns(MayBe.From(tataRekening));
+
+        // Act
+        await sut.Handle(cmd, CancellationToken.None);
+
+        // Assert
+        tindakan.AuditTrail.Voided.UserId.Should().Be("USER-01");
+        updaterMock.Verify(x => x.GetEmrLabelId(tindakanId), Times.Once);
+        enqueueMock.Verify(
+            x => x.CancelOrEnqueueDelete(
+                regId,
+                tindakanId,
+                "09",
+                "Charge.Tindakan",
+                "LBL-001",
+                new DateTime(2026, 10, 16, 10, 0, 0)),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task GivenEmrLabelIdIsNull_WhenVoidSucceeds_ThenCallsCancelOrEnqueueDeleteWithNullEmrLabelId()
+    {
+        // Arrange
+        const string tindakanId = "TDK-01";
+        const string regId = "REG-01";
+        var cmd = new TindakanVoidCmd(tindakanId, "USER-01", "Salah input", "127.0.0.1", "TestAgent");
+        var tindakan = CreateTindakan(tindakanId, regId);
+        var bill = TataRekeningTestDataBuilder.CreateBill(tindakanId, regId, 50000m);
+        var tataRekening = TataRekeningTestDataBuilder.Hydrate(regId, TataRekeningStatusEnum.Opened, bill);
+
+        var enqueueMock = new Mock<IEmrLabelOutboundEnqueueService>();
+        var updaterMock = new Mock<ITindakanEmrLabelUpdater>();
+        updaterMock.Setup(x => x.GetEmrLabelId(tindakanId)).Returns((string?)null);
+
+        var sut = new TindakanVoidHandler(
+            _tdkRepoMock.Object,
+            _tataRekeningRepoMock.Object,
+            _auditRepoMock.Object,
+            _tglJamProviderMock.Object,
+            _trsBillingRepoMock.Object,
+            _jurnalRepoMock.Object,
+            new NullBillingLockValidationService(),
+            emrLabelEnqueueService: enqueueMock.Object,
+            emrLabelUpdater: updaterMock.Object);
+
+        _tdkRepoMock.Setup(x => x.LoadEntity(cmd))
+            .Returns(MayBe.From(tindakan));
+        _tataRekeningRepoMock.Setup(x => x.LoadEntity(It.Is<IRegKey>(k => k.RegId == regId)))
+            .Returns(MayBe.From(tataRekening));
+
+        // Act
+        await sut.Handle(cmd, CancellationToken.None);
+
+        // Assert
+        enqueueMock.Verify(
+            x => x.CancelOrEnqueueDelete(
+                regId,
+                tindakanId,
+                "09",
+                "Charge.Tindakan",
+                null,
+                new DateTime(2026, 10, 16, 10, 0, 0)),
+            Times.Once);
     }
 }
