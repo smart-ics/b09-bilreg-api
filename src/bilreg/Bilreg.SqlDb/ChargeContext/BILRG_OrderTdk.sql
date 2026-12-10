@@ -13,7 +13,13 @@
 
     TarifId        VARCHAR(10) NOT NULL CONSTRAINT DF_BILRG_OrderTdk_TarifId DEFAULT(''),
     TarifName      VARCHAR(60) NOT NULL CONSTRAINT DF_BILRG_OrderTdk_TarifName DEFAULT(''),
-    FreeTextOrder  VARCHAR(128) NOT NULL CONSTRAINT DF_BILRG_OrderTdk_FreeTextOrder DEFAULT(''),
+    Qty            INT NOT NULL CONSTRAINT DF_BILRG_OrderTdk_Qty DEFAULT(1),
+    FreeTextOrder  VARCHAR(255) NOT NULL CONSTRAINT DF_BILRG_OrderTdk_FreeTextOrder DEFAULT(''),
+
+    ChartId        VARCHAR(20) NOT NULL CONSTRAINT DF_BILRG_OrderTdk_ChartId DEFAULT(''),
+    ChartOrderId   VARCHAR(20) NOT NULL CONSTRAINT DF_BILRG_OrderTdk_ChartOrderId DEFAULT(''),
+    ReffId         VARCHAR(20) NOT NULL CONSTRAINT DF_BILRG_OrderTdk_ReffId DEFAULT(''),
+    NoUrut         INT NOT NULL CONSTRAINT DF_BILRG_OrderTdk_NoUrut DEFAULT(0),
 
     StatusOrder    INT NOT NULL CONSTRAINT DF_BILRG_OrderTdk_StatusOrder DEFAULT(0),
 

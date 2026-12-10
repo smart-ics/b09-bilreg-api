@@ -28,6 +28,7 @@ public class TindakanVoidHandler : IRequestHandler<TindakanVoidCmd>
     private readonly ITrsBillingRepo _trsBillingRepo;
     private readonly IJurnalRepo _jurnalRepo;
     private readonly IBillingLockValidationService _billingLockValidator;
+    private readonly IOrderTdkRepo? _orderTdkRepo;
 
     public TindakanVoidHandler(ITindakanRepo tdkRepo,
         ITataRekeningRepo tataRekeningRepo,
@@ -35,7 +36,8 @@ public class TindakanVoidHandler : IRequestHandler<TindakanVoidCmd>
         ITglJamProvider tglJamProvider, 
         ITrsBillingRepo trsBillingRepo, 
         IJurnalRepo jurnalRepo,
-        IBillingLockValidationService billingLockValidator)
+        IBillingLockValidationService billingLockValidator,
+        IOrderTdkRepo? orderTdkRepo = null)
     {
         _tdkRepo = tdkRepo;
         _tataRekeningRepo = tataRekeningRepo;
@@ -44,6 +46,18 @@ public class TindakanVoidHandler : IRequestHandler<TindakanVoidCmd>
         _trsBillingRepo = trsBillingRepo;
         _jurnalRepo = jurnalRepo;
         _billingLockValidator = billingLockValidator;
+        _orderTdkRepo = orderTdkRepo;
+    }
+
+    public TindakanVoidHandler(ITindakanRepo tdkRepo,
+        ITataRekeningRepo tataRekeningRepo,
+        IAuditRepo auditRepo, 
+        ITglJamProvider tglJamProvider, 
+        ITrsBillingRepo trsBillingRepo, 
+        IJurnalRepo jurnalRepo,
+        IBillingLockValidationService billingLockValidator)
+        : this(tdkRepo, tataRekeningRepo, auditRepo, tglJamProvider, trsBillingRepo, jurnalRepo, billingLockValidator, null)
+    {
     }
 
     public TindakanVoidHandler(ITindakanRepo tdkRepo,
@@ -51,7 +65,7 @@ public class TindakanVoidHandler : IRequestHandler<TindakanVoidCmd>
         ITrsBillingRepo trsBillingRepo, 
         IJurnalRepo jurnalRepo,
         ITataRekeningRepo tataRekeningRepo)
-        : this(tdkRepo, tataRekeningRepo, auditRepo, tglJamProvider, trsBillingRepo, jurnalRepo, new NullBillingLockValidationService())
+        : this(tdkRepo, tataRekeningRepo, auditRepo, tglJamProvider, trsBillingRepo, jurnalRepo, new NullBillingLockValidationService(), null)
     {
     }
 
@@ -113,6 +127,38 @@ public class TindakanVoidHandler : IRequestHandler<TindakanVoidCmd>
         if (!string.Equals(billIdToDelete, tdk.TindakanId, StringComparison.OrdinalIgnoreCase))
         {
             _jurnalRepo.DeleteEntity(JurnalType.Key(tdk.TindakanId));
+        }
+
+        if (_orderTdkRepo != null && !string.IsNullOrWhiteSpace(tdk.OrderTindakanId) && tdk.OrderTindakanId != "-")
+        {
+            var orderOpt = _orderTdkRepo.LoadEntity(OrderTdkModel.Key(tdk.OrderTindakanId));
+            if (orderOpt.HasValue)
+            {
+                var order = orderOpt.Value;
+                if (order.StatusOrder == StatusOrderEnum.Executed)
+                {
+                    order.Reopen(request.UserId, occurredAt);
+                    _orderTdkRepo.SaveChanges(order);
+                }
+
+                if (!string.IsNullOrWhiteSpace(order.ReffId))
+                {
+                    var peerOrders = _orderTdkRepo.ListDataByChartOrder(order.ChartOrderId, order.ReffId)?.ToList() ?? [];
+                    var remainingExecuted = peerOrders.FirstOrDefault(x => x.StatusOrder == StatusOrderEnum.Executed && x.OrderTdkId != order.OrderTdkId);
+
+                    if (remainingExecuted is null)
+                    {
+                        _orderTdkRepo.DeleteChartOrderImple(order.ChartId, order.ReffId);
+                    }
+                    else
+                    {
+                        // Update ImpleID ke TindakanId lain yang masih Executed
+                        var remainingTdk = _tdkRepo.ListData(order.Reg)?.FirstOrDefault(x => x.OrderTdkId == remainingExecuted.OrderTdkId);
+                        var remainingTdkId = remainingTdk?.TindakanId ?? string.Empty;
+                        _orderTdkRepo.UpsertChartOrderImple(order.ChartId, order.ReffId, remainingTdkId);
+                    }
+                }
+            }
         }
 
         var audit = CreateAudit(tdk, snapshotJson, request);

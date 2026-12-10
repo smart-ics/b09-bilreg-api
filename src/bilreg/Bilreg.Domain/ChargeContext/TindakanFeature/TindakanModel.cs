@@ -289,7 +289,7 @@ public record TindakanModel : ITindakanKey
     #region PROPERTIES
     public string TindakanId { get; init; }
     public DateTime TindakanDate { get; init; }
-    public string OrderTindakanId { get; init; }
+    public string OrderTindakanId { get; private set; }
     public RegReff Reg { get; init; }
     public string PakaiBedId { get; init; }
     public LayananReff Layanan { get; init; }
@@ -306,6 +306,11 @@ public record TindakanModel : ITindakanKey
     #endregion
 
     #region BEHAVIOR
+    public void SetOrderTdkReff(string orderTdkId, DateTime orderTdkDate = default)
+    {
+        OrderTindakanId = orderTdkId ?? string.Empty;
+    }
+
     public void Void(string userId, DateTime voidedAt = default)
     {
         AuditTrail.Batal(userId, voidedAt);

@@ -263,4 +263,112 @@ public class TindakanControllerTest
         jsend.status.Should().Be("FAIL");
         jsend.data.ToString().Should().Contain("Billing sudah lunas");
     }
+
+    [Fact]
+    public async Task CreateByOrder_DelegatesToTdkCreateTindakanByOrderReq_ReturnsOk()
+    {
+        // Arrange
+        var req = new TdkCreateTindakanByOrderReq("REG001", "LAY01", ["ORD01", "ORD02"], "user1");
+        var expectedResponse = new TdkCreateTindakanByOrderResponse(["TDK01", "TDK02"]);
+
+        TdkCreateTindakanByOrderReq? captured = null;
+        _mediatorMock
+            .Setup(x => x.Send(It.IsAny<TdkCreateTindakanByOrderReq>(), It.IsAny<CancellationToken>()))
+            .Callback<IRequest<TdkCreateTindakanByOrderResponse>, CancellationToken>((c, _) => captured = (TdkCreateTindakanByOrderReq)c)
+            .ReturnsAsync(expectedResponse);
+
+        // Act
+        var result = await _sut.CreateByOrder(req);
+
+        // Assert
+        var okResult = result.Should().BeOfType<OkObjectResult>().Subject;
+        var jsend = okResult.Value.Should().BeOfType<JSendOk>().Subject;
+        jsend.data.Should().Be(expectedResponse);
+
+        captured.Should().NotBeNull();
+        captured!.RegId.Should().Be("REG001");
+        captured.LayananId.Should().Be("LAY01");
+        captured.ListOrderTdkId.Should().ContainInOrder("ORD01", "ORD02");
+    }
+
+    [Fact]
+    public async Task SyncOrderFromEmr_DelegatesToOrderTdkSyncFromEmrCmd_ReturnsOk()
+    {
+        // Arrange
+        var cmd = new OrderTdkSyncFromEmrCmd("CH01", "CO01", "KP01", "REG01", "LAY01", "DOC01", "user1", "Order notes", []);
+        var expectedResponse = new OrderTdkSyncFromEmrResponse(1, 0, 0, 0, ["ORD01"]);
+
+        _mediatorMock
+            .Setup(x => x.Send(It.IsAny<OrderTdkSyncFromEmrCmd>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(expectedResponse);
+
+        // Act
+        var result = await _sut.SyncOrderFromEmr(cmd);
+
+        // Assert
+        var okResult = result.Should().BeOfType<OkObjectResult>().Subject;
+        var jsend = okResult.Value.Should().BeOfType<JSendOk>().Subject;
+        jsend.data.Should().Be(expectedResponse);
+    }
+
+    [Fact]
+    public async Task CancelOrderByEmr_DelegatesToOrderTdkCancelByEmrCmd_ReturnsOk()
+    {
+        // Arrange
+        var cmd = new OrderTdkCancelByEmrCmd("CO01", "KP01", "user1");
+        var expectedResponse = new OrderTdkCancelByEmrResponse(1, 0, ["ORD01"]);
+
+        _mediatorMock
+            .Setup(x => x.Send(It.IsAny<OrderTdkCancelByEmrCmd>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(expectedResponse);
+
+        // Act
+        var result = await _sut.CancelOrderByEmr(cmd);
+
+        // Assert
+        var okResult = result.Should().BeOfType<OkObjectResult>().Subject;
+        var jsend = okResult.Value.Should().BeOfType<JSendOk>().Subject;
+        jsend.data.Should().Be(expectedResponse);
+    }
+
+    [Fact]
+    public async Task ListOrder_DelegatesToOrderTdkListQuery_ReturnsOk()
+    {
+        // Arrange
+        var listResponse = new List<OrderTdkListResponse>
+        {
+            new("ORD01", "2026-10-16 10:00:00", "CH01", "CO01", "KP01", 1, "DOC01", "dr. Budi", "LAY01", "Poli Umum", "TRF01", "Tindakan A", 1, "Ket", 0, "Ordered", "", "NT01")
+        };
+
+        _mediatorMock
+            .Setup(x => x.Send(It.Is<OrderTdkListQuery>(q => q.RegId == "REG001" && q.LayananId == "LAY01"), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(listResponse);
+
+        // Act
+        var result = await _sut.ListOrder("REG001", "LAY01");
+
+        // Assert
+        var okResult = result.Should().BeOfType<OkObjectResult>().Subject;
+        var jsend = okResult.Value.Should().BeOfType<JSendOk>().Subject;
+        jsend.data.Should().Be(listResponse);
+    }
+
+    [Fact]
+    public async Task CancelOrder_DelegatesToOrderTdkCancelCmd_ReturnsOk()
+    {
+        // Arrange
+        var req = new OrderTdkCancelRequest("ORD01", "user1");
+
+        _mediatorMock
+            .Setup(x => x.Send(It.Is<OrderTdkCancelCmd>(c => c.OrderTdkId == "ORD01" && c.UserId == "user1"), It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
+
+        // Act
+        var result = await _sut.CancelOrder(req);
+
+        // Assert
+        var okResult = result.Should().BeOfType<OkObjectResult>().Subject;
+        var jsend = okResult.Value.Should().BeOfType<JSendOk>().Subject;
+        jsend.data.Should().Be("Done");
+    }
 }

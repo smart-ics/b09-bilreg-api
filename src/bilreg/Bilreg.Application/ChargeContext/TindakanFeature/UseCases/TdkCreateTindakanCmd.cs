@@ -29,12 +29,20 @@ public record TdkCreateTindakanCmd(string RegId,
     IEnumerable<TdkCreateTindakanPpaCmd> ListPpa,
     string PakaiBedId = "", int Qty = 1,
     bool IsDiskonDokter = false,
-    IEnumerable<TdkCreateTindakanKomponenDiskonCmd>? ListKomponenDiskon = null) 
+    IEnumerable<TdkCreateTindakanKomponenDiskonCmd>? ListKomponenDiskon = null,
+    string OrderTdkId = "") 
     : IRequest<TindakanCreateRespose>, IRegKey, ILayananKey, INilaiTarifKey
 {
     public TdkCreateTindakanCmd(string regId, string layananId, string nilaiTarifId, string userId,
         IEnumerable<TdkCreateTindakanPpaCmd> listPpa, int qty, bool isDiskonDokter = false)
-        : this(regId, layananId, nilaiTarifId, userId, listPpa, "", qty, isDiskonDokter, null)
+        : this(regId, layananId, nilaiTarifId, userId, listPpa, "", qty, isDiskonDokter, null, "")
+    {
+    }
+
+    public TdkCreateTindakanCmd(string regId, string layananId, string nilaiTarifId, string userId,
+        IEnumerable<TdkCreateTindakanPpaCmd> listPpa, string pakaiBedId, int qty, bool isDiskonDokter,
+        IEnumerable<TdkCreateTindakanKomponenDiskonCmd>? listKomponenDiskon)
+        : this(regId, layananId, nilaiTarifId, userId, listPpa, pakaiBedId, qty, isDiskonDokter, listKomponenDiskon, "")
     {
     }
 }
@@ -60,6 +68,8 @@ public class TindakanCreateHandler : IRequestHandler<TdkCreateTindakanCmd, Tinda
     private readonly IJurnalRepo _jurnalRepo;
     private readonly ITglJamProvider _tglJamProvider;
     private readonly IBillingLockValidationService _billingLockValidator;
+    private readonly IOrderTdkRepo? _orderTdkRepo;
+
     public TindakanCreateHandler(ITindakanRepo tindakanRepo,
         IRegRepo regRepo, ILayananRepo layananRepo, INilaiTarifRepo nilaiTarifRepo,
         IKomponenRepo komponenRepo, IPpaRepo ppaRepo,
@@ -69,7 +79,8 @@ public class TindakanCreateHandler : IRequestHandler<TdkCreateTindakanCmd, Tinda
         IMapJaminanJkRepo mapJaminanJkRepo, 
         IJurnalRepo jurnalRepo,
         ITglJamProvider tglJamProvider,
-        IBillingLockValidationService billingLockValidator)
+        IBillingLockValidationService billingLockValidator,
+        IOrderTdkRepo? orderTdkRepo = null)
     {
         _tindakanRepo = tindakanRepo;
         _regRepo = regRepo;
@@ -85,6 +96,21 @@ public class TindakanCreateHandler : IRequestHandler<TdkCreateTindakanCmd, Tinda
         _jurnalRepo = jurnalRepo;
         _tglJamProvider = tglJamProvider;
         _billingLockValidator = billingLockValidator;
+        _orderTdkRepo = orderTdkRepo;
+    }
+
+    public TindakanCreateHandler(ITindakanRepo tindakanRepo,
+        IRegRepo regRepo, ILayananRepo layananRepo, INilaiTarifRepo nilaiTarifRepo,
+        IKomponenRepo komponenRepo, IPpaRepo ppaRepo,
+        ITarifRepo tarifRepo, IJaminanRepo jaminanRepo,
+        ITrsBillingRepo? trsBillingRepo,
+        IAddBillAppService addBillAppService, 
+        IMapJaminanJkRepo mapJaminanJkRepo, 
+        IJurnalRepo jurnalRepo,
+        ITglJamProvider tglJamProvider,
+        IBillingLockValidationService billingLockValidator)
+        : this(tindakanRepo, regRepo, layananRepo, nilaiTarifRepo, komponenRepo, ppaRepo, tarifRepo, jaminanRepo, trsBillingRepo, addBillAppService, mapJaminanJkRepo, jurnalRepo, tglJamProvider, billingLockValidator, null)
+    {
     }
 
     public TindakanCreateHandler(ITindakanRepo tindakanRepo,
@@ -95,7 +121,7 @@ public class TindakanCreateHandler : IRequestHandler<TdkCreateTindakanCmd, Tinda
         IMapJaminanJkRepo mapJaminanJkRepo, 
         IJurnalRepo jurnalRepo,
         ITglJamProvider tglJamProvider)
-        : this(tindakanRepo, regRepo, layananRepo, nilaiTarifRepo, komponenRepo, ppaRepo, tarifRepo, jaminanRepo, null, addBillAppService, mapJaminanJkRepo, jurnalRepo, tglJamProvider, new NullBillingLockValidationService())
+        : this(tindakanRepo, regRepo, layananRepo, nilaiTarifRepo, komponenRepo, ppaRepo, tarifRepo, jaminanRepo, null, addBillAppService, mapJaminanJkRepo, jurnalRepo, tglJamProvider, new NullBillingLockValidationService(), null)
     {
     }
 
@@ -149,6 +175,25 @@ public class TindakanCreateHandler : IRequestHandler<TdkCreateTindakanCmd, Tinda
         var diskonMap = request.ListKomponenDiskon?.ToDictionary(x => x.KomponenId, x => x.Diskon);
         var tindakan = TindakanModel.Create(reg, layanan, nilaiTarif, listPpa, request.UserId, occurredAt, request.PakaiBedId, qty, request.IsDiskonDokter, diskonMap);
 
+        OrderTdkModel? orderTdk = null;
+        if (!string.IsNullOrWhiteSpace(request.OrderTdkId))
+        {
+            if (_orderTdkRepo is null)
+                throw new InvalidOperationException("IOrderTdkRepo is not configured for order execution");
+
+            orderTdk = _orderTdkRepo.LoadEntity(OrderTdkModel.Key(request.OrderTdkId))
+                .Match(
+                    onSome: x => x,
+                    onNone: () => throw new KeyNotFoundException($"Order Tindakan {request.OrderTdkId} not found")
+                );
+
+            if (orderTdk.StatusOrder != StatusOrderEnum.Ordered)
+                throw new InvalidOperationException($"Hanya order berstatus Ordered yang dapat dieksekusi. Status saat ini: {orderTdk.StatusOrder}");
+
+            tindakan.SetOrderTdkReff(orderTdk.OrderTdkId, orderTdk.OrderTdkDate);
+            orderTdk.Execute(request.UserId, occurredAt);
+        }
+
         //  WRITE
         using var trans = TransHelper.NewScope();
         var trsBilling = _addBillAppService.FromTindakan(tindakan, reg, tarif, jaminan, listKomp, occurredAt);
@@ -164,6 +209,16 @@ public class TindakanCreateHandler : IRequestHandler<TdkCreateTindakanCmd, Tinda
             _trsBillingRepo.SaveChanges(trsBilling);
         }
         _jurnalRepo.SaveChanges(jurnal);
+
+        if (orderTdk != null && _orderTdkRepo != null)
+        {
+            _orderTdkRepo.SaveChanges(orderTdk);
+            if (!string.IsNullOrWhiteSpace(orderTdk.ReffId))
+            {
+                _orderTdkRepo.UpsertChartOrderImple(orderTdk.ChartId, orderTdk.ReffId, tindakan.TindakanId);
+            }
+        }
+
         trans.Complete();
 
         //  RESPONSE

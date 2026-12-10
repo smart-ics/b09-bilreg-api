@@ -34,6 +34,11 @@ public class OrderTdkModelTests
         result.DokterOrder.Should().BeEquivalentTo(dokter.ToReff());
         result.Layanan.Should().BeEquivalentTo(layanan.ToReff());
         result.Tarif.Should().BeEquivalentTo(tarif.ToReff());
+        result.Qty.Should().Be(1);
+        result.ChartId.Should().BeEmpty();
+        result.ChartOrderId.Should().BeEmpty();
+        result.ReffId.Should().BeEmpty();
+        result.NoUrut.Should().Be(0);
         result.StatusOrder.Should().Be(StatusOrderEnum.Ordered);
         result.AuditTrail.Created.UserId.Should().Be(TestUserId);
     }
@@ -55,6 +60,7 @@ public class OrderTdkModelTests
         result.OrderTdkId.Should().NotBeEmpty();
         result.FreeTextOrder.Should().Be(freeTextOrder);
         result.Tarif.Should().BeEquivalentTo(TarifType.Default.ToReff());
+        result.Qty.Should().Be(1);
     }
 
     [Fact]
@@ -73,6 +79,7 @@ public class OrderTdkModelTests
         result.Should().NotBeNull();
         result.Pasien.Should().BeEquivalentTo(reg.Pasien);
         result.Reg.Should().BeEquivalentTo(reg.ToReff());
+        result.Qty.Should().Be(1);
     }
 
     [Fact]
@@ -91,6 +98,7 @@ public class OrderTdkModelTests
         result.Should().NotBeNull();
         result.FreeTextOrder.Should().Be(freeTextOrder);
         result.Pasien.Should().BeEquivalentTo(reg.Pasien);
+        result.Qty.Should().Be(1);
     }
 
     [Fact]
@@ -163,6 +171,123 @@ public class OrderTdkModelTests
         result.OrderTdkId.Should().Be(orderTdk.OrderTdkId);
         result.OrderDate.Should().Be(orderTdk.OrderTdkDate);
         result.Tindakan.Should().BeEquivalentTo(orderTdk.Tarif);
+    }
+
+    [Fact]
+    public void UT10_GivenValidParameters_WhenCreateFromEmr_ThenModelIsProperlyInitialized()
+    {
+        // Arrange
+        var reg = CreateTestRegModel();
+        var dokter = CreateTestPpaType();
+        var layanan = CreateTestLayananType();
+        var tarif = CreateTestTarifType();
+
+        // Act
+        var result = OrderTdkModel.CreateFromEmr(
+            reg, dokter, layanan, tarif,
+            qty: 3,
+            keterangan: "Injeksi 3x sehari",
+            chartId: "CHART01",
+            chartOrderId: "CORD01",
+            reffId: "KP01",
+            noUrut: 1,
+            userId: TestUserId,
+            orderedAt: TestDateTime);
+
+        // Assert
+        result.Should().NotBeNull();
+        result.OrderTdkId.Should().NotBeEmpty();
+        result.OrderTdkDate.Should().Be(TestDateTime);
+        result.Pasien.Should().BeEquivalentTo(reg.Pasien);
+        result.Reg.Should().BeEquivalentTo(reg.ToReff());
+        result.DokterOrder.Should().BeEquivalentTo(dokter.ToReff());
+        result.Layanan.Should().BeEquivalentTo(layanan.ToReff());
+        result.Tarif.Should().BeEquivalentTo(tarif.ToReff());
+        result.Qty.Should().Be(3);
+        result.FreeTextOrder.Should().Be("Injeksi 3x sehari");
+        result.ChartId.Should().Be("CHART01");
+        result.ChartOrderId.Should().Be("CORD01");
+        result.ReffId.Should().Be("KP01");
+        result.NoUrut.Should().Be(1);
+        result.StatusOrder.Should().Be(StatusOrderEnum.Ordered);
+        result.AuditTrail.Created.UserId.Should().Be(TestUserId);
+    }
+
+    [Fact]
+    public void UT11_GivenOrderedModel_WhenUpdateFromEmr_ThenAttributesUpdated()
+    {
+        // Arrange
+        var orderTdk = OrderTdkModel.Default;
+
+        // Act
+        orderTdk.UpdateFromEmr(qty: 5, keterangan: "Updated note", userId: TestUserId, updatedAt: TestDateTime);
+
+        // Assert
+        orderTdk.Qty.Should().Be(5);
+        orderTdk.FreeTextOrder.Should().Be("Updated note");
+        orderTdk.AuditTrail.Modified.UserId.Should().Be(TestUserId);
+        orderTdk.AuditTrail.Modified.Timestamp.Should().Be(TestDateTime);
+    }
+
+    [Fact]
+    public void UT12_GivenExecutedModel_WhenUpdateFromEmr_ThenThrowsInvalidOperationException()
+    {
+        // Arrange
+        var orderTdk = OrderTdkModel.Default;
+        orderTdk.Execute(TestUserId);
+
+        // Act & Assert
+        Assert.Throws<InvalidOperationException>(() => orderTdk.UpdateFromEmr(qty: 2, keterangan: "Note", userId: TestUserId));
+    }
+
+    [Fact]
+    public void UT13_GivenExecutedModel_WhenExecuteAgain_ThenThrowsInvalidOperationException()
+    {
+        // Arrange
+        var orderTdk = OrderTdkModel.Default;
+        orderTdk.Execute(TestUserId);
+
+        // Act & Assert
+        Assert.Throws<InvalidOperationException>(() => orderTdk.Execute(TestUserId));
+    }
+
+    [Fact]
+    public void UT14_GivenExecutedModel_WhenReopen_ThenStatusReturnsToOrdered()
+    {
+        // Arrange
+        var orderTdk = OrderTdkModel.Default;
+        orderTdk.Execute(TestUserId);
+        orderTdk.StatusOrder.Should().Be(StatusOrderEnum.Executed);
+
+        // Act
+        orderTdk.Reopen("REOPEN_USER", TestDateTime);
+
+        // Assert
+        orderTdk.StatusOrder.Should().Be(StatusOrderEnum.Ordered);
+        orderTdk.AuditTrail.Modified.UserId.Should().Be("REOPEN_USER");
+        orderTdk.AuditTrail.Modified.Timestamp.Should().Be(TestDateTime);
+    }
+
+    [Fact]
+    public void UT15_GivenOrderedModel_WhenReopen_ThenThrowsInvalidOperationException()
+    {
+        // Arrange
+        var orderTdk = OrderTdkModel.Default;
+        orderTdk.StatusOrder.Should().Be(StatusOrderEnum.Ordered);
+
+        // Act & Assert
+        Assert.Throws<InvalidOperationException>(() => orderTdk.Reopen(TestUserId));
+    }
+
+    [Fact]
+    public void UT16_GivenExecutedModel_WhenCancel_ThenThrowsInvalidOperationException()
+    {
+        // Arrange
+        var orderTdk = OrderTdkModel.Default;
+        orderTdk.Execute(TestUserId);
+
+        // Act & Assert
+        Assert.Throws<InvalidOperationException>(() => orderTdk.Cancel(TestUserId));
     }
 
     private static PasienModel CreateTestPasienModel()

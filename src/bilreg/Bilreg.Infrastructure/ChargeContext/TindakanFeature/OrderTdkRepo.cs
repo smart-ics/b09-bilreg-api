@@ -1,5 +1,5 @@
 ﻿using Bilreg.Application.ChargeContext.TindakanFeature;
-using Bilreg.Domain.AdmisiContext.LayananFeature;
+using Bilreg.Domain.AdmisiContext.RegFeature;
 using Bilreg.Domain.ChargeContext.TindakanFeature;
 using Bilreg.Domain.PasienContext.PasienFeature;
 using Nuna.Lib.PatternHelper;
@@ -40,5 +40,29 @@ public class OrderTdkRepo : IOrderTdkRepo
         var listDto = _orderTdkDal.ListData(pasienKey)?.ToList() ?? [];
         var result = listDto.Select(x => x.ToModel());
         return result;
+    }
+
+    public IEnumerable<OrderTdkModel> ListData(IRegKey regKey)
+    {
+        var listDto = _orderTdkDal.ListData(regKey)?.ToList() ?? [];
+        var result = listDto.Select(x => x.ToModel());
+        return result;
+    }
+
+    public IEnumerable<OrderTdkModel> ListDataByChartOrder(string chartOrderId, string reffId)
+    {
+        var listDto = _orderTdkDal.ListDataByChartOrder(chartOrderId, reffId)?.ToList() ?? [];
+        var result = listDto.Select(x => x.ToModel());
+        return result;
+    }
+
+    public void UpsertChartOrderImple(string chartId, string reffId, string impleId)
+    {
+        _orderTdkDal.UpsertChartOrderImple(chartId, reffId, impleId);
+    }
+
+    public void DeleteChartOrderImple(string chartId, string reffId)
+    {
+        _orderTdkDal.DeleteChartOrderImple(chartId, reffId);
     }
 }
