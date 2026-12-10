@@ -38,7 +38,7 @@ public class IgdVisitReAssessTriageHandler : IRequestHandler<IgdVisitReAssessTri
 {
     private readonly IIgdVisitRepo _igdVisitRepo;
     private readonly IPpaRepo _ppaRepo;
-    private readonly ITriageMethodEngineResolver _engineResolver;
+    private readonly ITriageEvaluationService _triageEvaluationService;
     private readonly ITglJamProvider _tglJamProvider;
     private readonly IIgdVisitSmassTaskRepo _smassTaskRepo;
     private readonly ISmassAssessmentGateway _smassGateway;
@@ -48,7 +48,7 @@ public class IgdVisitReAssessTriageHandler : IRequestHandler<IgdVisitReAssessTri
 
     public IgdVisitReAssessTriageHandler(IIgdVisitRepo igdVisitRepo,
         IPpaRepo ppaRepo,
-        ITriageMethodEngineResolver engineResolver,
+        ITriageEvaluationService triageEvaluationService,
         ITglJamProvider tglJamProvider,
         IIgdVisitSmassTaskRepo smassTaskRepo,
         ISmassAssessmentGateway smassGateway,
@@ -58,7 +58,7 @@ public class IgdVisitReAssessTriageHandler : IRequestHandler<IgdVisitReAssessTri
     {
         _igdVisitRepo = igdVisitRepo;
         _ppaRepo = ppaRepo;
-        _engineResolver = engineResolver;
+        _triageEvaluationService = triageEvaluationService;
         _tglJamProvider = tglJamProvider;
         _smassTaskRepo = smassTaskRepo;
         _smassGateway = smassGateway;
@@ -108,8 +108,11 @@ public class IgdVisitReAssessTriageHandler : IRequestHandler<IgdVisitReAssessTri
             request.GcsEyeScore,
             request.GcsMotorScore,
             request.GcsVoiceScore);
-        var engine = _engineResolver.Resolve(TriageMethodEnum.Ats);
-        var triageResult = engine.Calculate(assessment, audit.Timestamp);
+        var triageResult = await _triageEvaluationService.Evaluate(
+            assessment,
+            vitalSign,
+            audit.Timestamp,
+            cancellationToken);
 
         visit.AssessTriage(
             assessment: assessment,

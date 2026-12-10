@@ -42,12 +42,33 @@ public class IgdVisitAssessTriageHandlerTest
     private const string DoctorUserId = "DK01";
     private const string NurseUserId = "PR01";
 
+    public IgdVisitAssessTriageHandlerTest()
+    {
+        _smassGateway
+            .Setup(g => g.EvaluateIgdTriage(It.IsAny<SmassEvaluateIgdTriageRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SmassEvaluateIgdTriageResult(
+                Success: false,
+                TriageScore: 0,
+                AtsLevel: null,
+                TriageColor: null,
+                AirwaysComponentScore: 0,
+                BreathingComponentScore: 0,
+                CirculationComponentScore: 0,
+                GcsComponentScore: 0,
+                ErrorMessage: "Default mock fallback"));
+    }
+
     private IgdVisitAssessTriageHandler CreateSut()
     {
+        var evaluationService = new TriageEvaluationService(
+            _smassGateway.Object,
+            _engineResolver,
+            Options.Create(_options));
+
         return new IgdVisitAssessTriageHandler(
             _visitRepo.Object,
             _ppaRepo.Object,
-            _engineResolver,
+            evaluationService,
             _tglJamProvider,
             _smassTaskRepo.Object,
             _smassGateway.Object,
@@ -255,11 +276,11 @@ public class IgdVisitAssessTriageHandlerTest
 
         // Assert
         response.Should().NotBeNull();
-        response.TriageColor.Should().Be("YELLOW");
-        response.TriageLevel.Should().Be("ATS3");
+        response.TriageColor.Should().Be("RED");
+        response.TriageLevel.Should().Be("ATS1");
 
         visit.HasTriage.Should().BeTrue();
-        visit.TriageColor.Should().Be(TriageColorEnum.Yellow);
+        visit.TriageColor.Should().Be(TriageColorEnum.Red);
         visit.Triage.IsManualOverrideBlack.Should().BeFalse();
         visit.Triage.OverrideByUserId.Should().Be("-");
         visit.Triage.OverrideReason.Should().Be("-");
@@ -312,8 +333,8 @@ public class IgdVisitAssessTriageHandlerTest
         var response = await sut.Handle(cmd, CancellationToken.None);
 
         // Assert
-        response.TriageLevel.Should().Be("ATS3");
-        response.TriageColor.Should().Be("YELLOW");
+        response.TriageLevel.Should().Be("ATS1");
+        response.TriageColor.Should().Be("RED");
         visit.Triage.Sistole.Should().Be(120);
         visit.Triage.Diastole.Should().Be(80);
         visit.Triage.HeartRate.Should().Be(88);
@@ -450,5 +471,107 @@ public class IgdVisitAssessTriageHandlerTest
         await act.Should().ThrowAsync<ArgumentException>()
             .WithMessage("*Diastole*Sistole*");
         _visitRepo.Verify(r => r.SaveChanges(It.IsAny<IgdVisitModel>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Handle_WhenSmassIntegrationEnabledAndEvaluateSucceeds_UsesSmassResult()
+    {
+        // Arrange
+        _options.EnableSmassIntegration = true;
+        var visit = CreateTestVisit();
+        _visitRepo.Setup(r => r.LoadEntity(It.Is<IIgdVisitKey>(k => k.IgdVisitId == IgdVisitId)))
+            .Returns(MayBe.From(visit));
+
+        _smassGateway.Setup(g => g.EvaluateIgdTriage(It.IsAny<SmassEvaluateIgdTriageRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SmassEvaluateIgdTriageResult(
+                Success: true,
+                TriageScore: 3,
+                AtsLevel: "ATS2",
+                TriageColor: "YELLOW",
+                AirwaysComponentScore: 1,
+                BreathingComponentScore: 3,
+                CirculationComponentScore: 2,
+                GcsComponentScore: 1,
+                ErrorMessage: null));
+
+        _smassTaskRepo.Setup(r => r.LoadEntity(It.IsAny<IIgdVisitSmassTaskKey>()))
+            .Returns(MayBe<IgdVisitSmassTaskModel>.None);
+        _regRepo.Setup(r => r.LoadEntity(It.IsAny<Bilreg.Domain.AdmisiContext.RegFeature.IRegKey>()))
+            .Returns(MayBe<Bilreg.Domain.AdmisiContext.RegFeature.RegModel>.None);
+
+        var cmd = new IgdVisitAssessTriageCmd(
+            IgdVisitId: IgdVisitId,
+            AirwaysScore: 0,
+            BreathingScore: 2,
+            BloodCirculationScore: 1,
+            GcsEyeScore: 4,
+            GcsMotorScore: 6,
+            GcsVoiceScore: 5,
+            IsManualOverrideBlack: false,
+            OverrideReason: "",
+            Notes: "Evaluasi via SMASS",
+            UserId: NurseUserId);
+
+        var sut = CreateSut();
+
+        // Act
+        var response = await sut.Handle(cmd, CancellationToken.None);
+
+        // Assert
+        response.TriageLevel.Should().Be("ATS2");
+        response.TriageColor.Should().Be("YELLOW");
+        _smassGateway.Verify(g => g.EvaluateIgdTriage(It.IsAny<SmassEvaluateIgdTriageRequest>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task Handle_WhenSmassEnabledAndManualOverrideBlackByDoctor_PreservesBlackColor()
+    {
+        // Arrange
+        _options.EnableSmassIntegration = true;
+        var doctor = CreateDoctorPpa();
+        _ppaRepo.Setup(r => r.LoadEntity(It.Is<IPpaKey>(k => k.PpaId == DoctorUserId)))
+            .Returns(MayBe.From(doctor));
+
+        var visit = CreateTestVisit();
+        _visitRepo.Setup(r => r.LoadEntity(It.Is<IIgdVisitKey>(k => k.IgdVisitId == IgdVisitId)))
+            .Returns(MayBe.From(visit));
+
+        _smassGateway.Setup(g => g.EvaluateIgdTriage(It.IsAny<SmassEvaluateIgdTriageRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SmassEvaluateIgdTriageResult(
+                Success: true,
+                TriageScore: 4,
+                AtsLevel: "ATS1",
+                TriageColor: "RED",
+                AirwaysComponentScore: 4,
+                BreathingComponentScore: 4,
+                CirculationComponentScore: 4,
+                GcsComponentScore: 4,
+                ErrorMessage: null));
+
+        _smassTaskRepo.Setup(r => r.LoadEntity(It.IsAny<IIgdVisitSmassTaskKey>()))
+            .Returns(MayBe<IgdVisitSmassTaskModel>.None);
+
+        var cmd = new IgdVisitAssessTriageCmd(
+            IgdVisitId: IgdVisitId,
+            AirwaysScore: 2,
+            BreathingScore: 4,
+            BloodCirculationScore: 4,
+            GcsEyeScore: 1,
+            GcsMotorScore: 1,
+            GcsVoiceScore: 1,
+            IsManualOverrideBlack: true,
+            OverrideReason: "Pasien DOA oleh dokter",
+            Notes: "DOA",
+            UserId: DoctorUserId);
+
+        var sut = CreateSut();
+
+        // Act
+        var response = await sut.Handle(cmd, CancellationToken.None);
+
+        // Assert
+        response.TriageColor.Should().Be("BLACK");
+        visit.Triage.IsManualOverrideBlack.Should().BeTrue();
+        visit.Triage.Color.Should().Be(TriageColorEnum.Black);
     }
 }

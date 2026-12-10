@@ -27,6 +27,13 @@ public class IgdVisitController : Controller
         return Ok(new JSendOk(result));
     }
 
+    [HttpPost("previewTriage")]
+    public async Task<IActionResult> PreviewTriage([FromBody] IgdVisitPreviewTriageQuery query)
+    {
+        var result = await _mediator.Send(query);
+        return Ok(new JSendOk(result));
+    }
+
     [HttpPatch("{id}/dokter")]
     public async Task<IActionResult> AssignDokter(string id, [FromBody] IgdVisitAssignDokterBody body)
     {
