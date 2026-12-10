@@ -9,6 +9,7 @@ public sealed class RajalAntrolSyncService : IRajalAntrolSyncService
 {
     private const string DefaultVoidReason = "Pembatalan registrasi";
     private const int TaskIdRegistrasi = 3;
+    private const int TaskIdBatalAntrean = 99;
 
     private readonly IAntrolJetliService _antrolJetliService;
     private readonly IGetGrupJaminanJetliService _getGrupJaminanJetliService;
@@ -120,12 +121,28 @@ public sealed class RajalAntrolSyncService : IRajalAntrolSyncService
                 _logger.LogInformation(
                     "Pembatalan Antrol berhasil untuk RegId {RegId}, GenerateId {GenerateId}.",
                     ctx.RegId, generateId);
+                return;
+            }
+
+            _logger.LogWarning(
+                "Pembatalan Antrol (BatalPasien) gagal untuk RegId {RegId}, GenerateId {GenerateId}. Mencoba fallback Task {TaskId}.",
+                ctx.RegId, generateId, TaskIdBatalAntrean);
+
+            var fallbackSuccess = await _antrolJetliService.SendTaskAsync(
+                new AntrolTaskRequest(generateId, TaskIdBatalAntrean),
+                ct);
+
+            if (fallbackSuccess)
+            {
+                _logger.LogInformation(
+                    "Fallback Antrol Task {TaskId} berhasil untuk RegId {RegId}, GenerateId {GenerateId}.",
+                    TaskIdBatalAntrean, ctx.RegId, generateId);
             }
             else
             {
                 _logger.LogWarning(
-                    "Pembatalan Antrol gagal untuk RegId {RegId}, GenerateId {GenerateId}.",
-                    ctx.RegId, generateId);
+                    "Fallback Antrol Task {TaskId} gagal untuk RegId {RegId}, GenerateId {GenerateId}.",
+                    TaskIdBatalAntrean, ctx.RegId, generateId);
             }
         }
         catch (Exception ex)

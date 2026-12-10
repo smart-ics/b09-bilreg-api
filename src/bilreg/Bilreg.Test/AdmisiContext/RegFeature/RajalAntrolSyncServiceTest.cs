@@ -254,6 +254,55 @@ public class RajalAntrolSyncServiceTest
         _antrolService.Verify(x => x.BatalPasienAsync(
             It.Is<AntrolBatalPasienRequest>(r => r.GenerateId == "BK0099" && r.Keterangan == "Salah pilih poli"),
             It.IsAny<CancellationToken>()), Times.Once);
+        _antrolService.Verify(x => x.SendTaskAsync(
+            It.IsAny<AntrolTaskRequest>(),
+            It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task SyncRajalVoidedAsync_WhenBatalPasienReturnsFalse_FallbacksToTask99()
+    {
+        var ctx = new RajalAntrolVoidContext(JenisRegEnum.RegJalan, "RG0001", "-", "Batal");
+        _antrolService
+            .Setup(x => x.BatalPasienAsync(It.IsAny<AntrolBatalPasienRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(false);
+        _antrolService
+            .Setup(x => x.SendTaskAsync(It.IsAny<AntrolTaskRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+
+        await _sut.SyncRajalVoidedAsync(ctx);
+
+        _antrolService.Verify(x => x.BatalPasienAsync(
+            It.Is<AntrolBatalPasienRequest>(r => r.GenerateId == "RG0001"),
+            It.IsAny<CancellationToken>()), Times.Once);
+        _antrolService.Verify(x => x.SendTaskAsync(
+            It.Is<AntrolTaskRequest>(r => r.GenerateId == "RG0001" && r.TaskId == 99 && r.Waktu == null),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task SyncRajalVoidedAsync_WhenBatalPasienReturnsFalseAndTask99Throws_DoesNotThrowAndLogsError()
+    {
+        var ctx = new RajalAntrolVoidContext(JenisRegEnum.RegJalan, "RG0001", "BK0099", "Batal");
+        _antrolService
+            .Setup(x => x.BatalPasienAsync(It.IsAny<AntrolBatalPasienRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(false);
+        _antrolService
+            .Setup(x => x.SendTaskAsync(It.IsAny<AntrolTaskRequest>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new HttpRequestException("Task 99 error"));
+
+        var act = async () => await _sut.SyncRajalVoidedAsync(ctx);
+
+        await act.Should().NotThrowAsync();
+        _antrolService.Verify(x => x.SendTaskAsync(
+            It.Is<AntrolTaskRequest>(r => r.GenerateId == "BK0099" && r.TaskId == 99),
+            It.IsAny<CancellationToken>()), Times.Once);
+        _logger.Verify(x => x.Log(
+            LogLevel.Error,
+            It.IsAny<EventId>(),
+            It.IsAny<It.IsAnyType>(),
+            It.IsAny<Exception>(),
+            It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Once);
     }
 
     [Fact]
