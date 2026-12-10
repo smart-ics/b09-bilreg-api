@@ -60,6 +60,13 @@ public class BookingController : ControllerBase
         return Ok(new JSendOk("Done"));
     }
 
+    [HttpPatch("setCoverage")]
+    public async Task<IActionResult> SetCoverage(BookingSetCoverageCmd cmd)
+    {
+        await _mediator.Send(cmd);
+        return Ok(new JSendOk("Done"));
+    }
+
     [HttpDelete]
     [Route("delete")]
     public async Task<IActionResult> Delete(BookingBatalRequestDto req)
