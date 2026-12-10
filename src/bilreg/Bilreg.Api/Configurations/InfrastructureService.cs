@@ -13,6 +13,7 @@ using Bilreg.Application.ChargeContext.TindakanFeature;
 using Bilreg.Application.RadContext.RadJadwalFeature;
 using Bilreg.Application.RadContext.RadOrderFeature;
 using Bilreg.Application.RadContext.RadOrderFeature.Integration;
+using Bilreg.Application.RadContext.RadOwareFeature;
 using Bilreg.Application.LabContext.LabExternalFeature;
 using Bilreg.Application.LabContext.LabMasterFeature;
 using Bilreg.Application.LabContext.LabOrderFeature;
@@ -82,6 +83,7 @@ using Bilreg.Infrastructure.LabContext.LabOrderFeature;
 using Bilreg.Infrastructure.LabContext.LabOwareFeature;
 using Bilreg.Infrastructure.RadContext.RadJadwalFeature;
 using Bilreg.Infrastructure.RadContext.RadOrderFeature;
+using Bilreg.Infrastructure.RadContext.RadOwareFeature;
 using Bilreg.Infrastructure.RadContext.Integration;
 using Bilreg.Infrastructure.AdmisiContext.EmrAntrianOutboundFeature;
 using Bilreg.Infrastructure.AdmisiContext.RegFeature;
@@ -150,6 +152,11 @@ public static class InfrastructureService
             .AddScoped<IRadJadwalRescheduleDal, RadJadwalRescheduleDal>()
             .AddScoped<IRadEquipmentDal, RadEquipmentDal>()
             .AddScoped<IRadTrackerIntegration, RadTrackerIntegration>()
+            .AddScoped<IRadOwareQueueDal, RadOwareQueueDal>()
+            .AddScoped<IRadOwareQueueWorklistDal, RadOwareQueueWorklistDal>()
+            .AddScoped<IRadOwareClient, RadOwareClient>()
+            .AddScoped<IRadOwareQueueProcessor, RadOwareQueueProcessor>()
+            .AddScoped<RadOwareQueueProcessor>()
             .AddScoped<IRegAktifRepo, RegAktifRepo>()
             .AddScoped<Bilreg.Application.AdmisiContext.LayananFeature.ILayananRepo, Bilreg.Infrastructure.AdmisiContext.LayananFeature.LayananRepo>()
             .AddScoped<IRestClientFactory, RestClientFactory>()
