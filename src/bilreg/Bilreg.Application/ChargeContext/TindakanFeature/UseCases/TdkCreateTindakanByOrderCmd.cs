@@ -112,6 +112,11 @@ public class TdkCreateTindakanByOrderHandler : IRequestHandler<TdkCreateTindakan
         Guard.Against.NullOrWhiteSpace(request.LayananId, nameof(request.LayananId));
         Guard.Against.NullOrWhiteSpace(request.UserId, nameof(request.UserId));
 
+        const int maxUserIdLength = 10;
+        var userId = request.UserId.Trim();
+        if (userId.Length > maxUserIdLength)
+            throw new ArgumentException($"UserId maksimal {maxUserIdLength} karakter (panjang saat ini: {userId.Length}).", nameof(request.UserId));
+
         var orderIds = request.ListOrderTdkId?.Distinct().ToList() ?? [];
         if (!orderIds.Any())
             return new TdkCreateTindakanByOrderResponse([]);
@@ -169,7 +174,7 @@ public class TdkCreateTindakanByOrderHandler : IRequestHandler<TdkCreateTindakan
             }
 
             var qty = order.Qty <= 0 ? 1 : order.Qty;
-            var tindakan = TindakanModel.Create(reg, layanan, nilaiTarif, listPpa, request.UserId, occurredAt, "", qty, false, null);
+            var tindakan = TindakanModel.Create(reg, layanan, nilaiTarif, listPpa, userId, occurredAt, "", qty, false, null);
             tindakan.SetOrderTdkReff(order.OrderTdkId, order.OrderTdkDate);
 
             var trsBilling = _addBillAppService.FromTindakan(tindakan, reg, tarif, jaminan, listKomp, occurredAt);
@@ -185,7 +190,7 @@ public class TdkCreateTindakanByOrderHandler : IRequestHandler<TdkCreateTindakan
             }
             _jurnalRepo.SaveChanges(jurnal);
 
-            order.Execute(request.UserId, occurredAt);
+            order.Execute(userId, occurredAt);
             _orderTdkRepo.SaveChanges(order);
 
             if (!string.IsNullOrWhiteSpace(order.ReffId))

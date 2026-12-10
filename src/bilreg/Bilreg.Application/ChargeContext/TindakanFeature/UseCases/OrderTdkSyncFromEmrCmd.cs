@@ -114,7 +114,8 @@ public class OrderTdkSyncFromEmrHandler : IRequestHandler<OrderTdkSyncFromEmrCmd
         {
             var match = existingOrders.FirstOrDefault(x =>
                 !matchedExistingIds.Contains(x.OrderTdkId) &&
-                (x.NoUrut == incoming.NoUrut || (!string.IsNullOrWhiteSpace(incoming.TarifId) && x.Tarif.TarifId == incoming.TarifId)));
+                x.StatusOrder is StatusOrderEnum.Ordered or StatusOrderEnum.Executed &&
+                IsSameTarif(x.Tarif.TarifId, incoming.TarifId));
 
             if (match is not null)
             {
@@ -192,5 +193,14 @@ public class OrderTdkSyncFromEmrHandler : IRequestHandler<OrderTdkSyncFromEmrCmd
 
         var response = new OrderTdkSyncFromEmrResponse(inserted, updated, cancelled, unchanged, activeIds);
         return Task.FromResult(response);
+    }
+
+    private static bool IsSameTarif(string? leftTarifId, string? rightTarifId)
+    {
+        var left = leftTarifId?.Trim();
+        var right = rightTarifId?.Trim();
+        return !string.IsNullOrEmpty(left) &&
+               !string.IsNullOrEmpty(right) &&
+               string.Equals(left, right, StringComparison.OrdinalIgnoreCase);
     }
 }

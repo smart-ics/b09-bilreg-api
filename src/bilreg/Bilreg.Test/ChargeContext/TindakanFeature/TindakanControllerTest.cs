@@ -1,4 +1,5 @@
 using System.Net;
+using System.Security.Claims;
 using Bilreg.Api.Controllers.ChargeContext;
 using Bilreg.Application.ChargeContext.TindakanFeature.UseCases;
 using Bilreg.Domain.AdmisiContext.LayananFeature;
@@ -290,6 +291,118 @@ public class TindakanControllerTest
         captured!.RegId.Should().Be("REG001");
         captured.LayananId.Should().Be("LAY01");
         captured.ListOrderTdkId.Should().ContainInOrder("ORD01", "ORD02");
+    }
+
+    [Fact]
+    public async Task CreateByOrder_WhenUserIdEmptyAndPegIdClaimPresent_UsesPegIdOverNameIdentifierAndIdentityName()
+    {
+        // Arrange
+        _sut.ControllerContext = new ControllerContext
+        {
+            HttpContext = new DefaultHttpContext
+            {
+                User = new ClaimsPrincipal(new ClaimsIdentity(
+                [
+                    new Claim("pegId", "PEG01"),
+                    new Claim(ClaimTypes.NameIdentifier, "ID_PANJANG_SEKALI"),
+                    new Claim(ClaimTypes.Name, "User Panjang")
+                ], "TestAuth"))
+            }
+        };
+
+        var req = new TdkCreateTindakanByOrderReq("REG001", "LAY01", ["ORD01"], "");
+        TdkCreateTindakanByOrderReq? captured = null;
+        _mediatorMock
+            .Setup(x => x.Send(It.IsAny<TdkCreateTindakanByOrderReq>(), It.IsAny<CancellationToken>()))
+            .Callback<IRequest<TdkCreateTindakanByOrderResponse>, CancellationToken>((c, _) => captured = (TdkCreateTindakanByOrderReq)c)
+            .ReturnsAsync(new TdkCreateTindakanByOrderResponse(["TDK01"]));
+
+        // Act
+        await _sut.CreateByOrder(req);
+
+        // Assert
+        captured.Should().NotBeNull();
+        captured!.UserId.Should().Be("PEG01");
+    }
+
+    [Fact]
+    public async Task CreateByOrder_WhenUserIdEmptyAndNoPegId_UsesNameIdentifier()
+    {
+        // Arrange
+        _sut.ControllerContext = new ControllerContext
+        {
+            HttpContext = new DefaultHttpContext
+            {
+                User = new ClaimsPrincipal(new ClaimsIdentity(
+                [
+                    new Claim(ClaimTypes.NameIdentifier, "NAMEID01"),
+                    new Claim(ClaimTypes.Name, "User Name")
+                ], "TestAuth"))
+            }
+        };
+
+        var req = new TdkCreateTindakanByOrderReq("REG001", "LAY01", ["ORD01"], " ");
+        TdkCreateTindakanByOrderReq? captured = null;
+        _mediatorMock
+            .Setup(x => x.Send(It.IsAny<TdkCreateTindakanByOrderReq>(), It.IsAny<CancellationToken>()))
+            .Callback<IRequest<TdkCreateTindakanByOrderResponse>, CancellationToken>((c, _) => captured = (TdkCreateTindakanByOrderReq)c)
+            .ReturnsAsync(new TdkCreateTindakanByOrderResponse(["TDK01"]));
+
+        // Act
+        await _sut.CreateByOrder(req);
+
+        // Assert
+        captured.Should().NotBeNull();
+        captured!.UserId.Should().Be("NAMEID01");
+    }
+
+    [Fact]
+    public async Task CreateByOrder_WhenUserIdEmptyAndOnlyIdentityName_UsesIdentityName()
+    {
+        // Arrange
+        _sut.ControllerContext = new ControllerContext
+        {
+            HttpContext = new DefaultHttpContext
+            {
+                User = new ClaimsPrincipal(new ClaimsIdentity(
+                [
+                    new Claim(ClaimTypes.Name, "USER01")
+                ], "TestAuth"))
+            }
+        };
+
+        var req = new TdkCreateTindakanByOrderReq("REG001", "LAY01", ["ORD01"], "");
+        TdkCreateTindakanByOrderReq? captured = null;
+        _mediatorMock
+            .Setup(x => x.Send(It.IsAny<TdkCreateTindakanByOrderReq>(), It.IsAny<CancellationToken>()))
+            .Callback<IRequest<TdkCreateTindakanByOrderResponse>, CancellationToken>((c, _) => captured = (TdkCreateTindakanByOrderReq)c)
+            .ReturnsAsync(new TdkCreateTindakanByOrderResponse(["TDK01"]));
+
+        // Act
+        await _sut.CreateByOrder(req);
+
+        // Assert
+        captured.Should().NotBeNull();
+        captured!.UserId.Should().Be("USER01");
+    }
+
+    [Fact]
+    public async Task CreateByOrder_WhenUserIdEmptyAndNoClaims_FallsBackToAdmin()
+    {
+        // Arrange
+        var req = new TdkCreateTindakanByOrderReq("REG001", "LAY01", ["ORD01"], "");
+        TdkCreateTindakanByOrderReq? captured = null;
+        _mediatorMock
+            .Setup(x => x.Send(It.IsAny<TdkCreateTindakanByOrderReq>(), It.IsAny<CancellationToken>()))
+            .Callback<IRequest<TdkCreateTindakanByOrderResponse>, CancellationToken>((c, _) => captured = (TdkCreateTindakanByOrderReq)c)
+            .ReturnsAsync(new TdkCreateTindakanByOrderResponse(["TDK01"]));
+
+        // Act
+        await _sut.CreateByOrder(req);
+
+        // Assert
+        captured.Should().NotBeNull();
+        captured!.UserId.Should().Be("admin");
     }
 
     [Fact]

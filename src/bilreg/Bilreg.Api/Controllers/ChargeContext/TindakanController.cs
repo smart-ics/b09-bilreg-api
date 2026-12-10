@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using Bilreg.Api.Helpers;
 using Bilreg.Application.BedUsageContext.BhpRanapFeature.UseCases;
 using Bilreg.Application.ChargeContext.TindakanFeature.UseCases;
@@ -94,9 +95,7 @@ public class TindakanController : Controller
     [HttpPost("create-by-order")]
     public async Task<IActionResult> CreateByOrder([FromBody] TdkCreateTindakanByOrderReq req)
     {
-        var uid = !string.IsNullOrWhiteSpace(req.UserId)
-            ? req.UserId
-            : (User.Identity?.Name ?? "admin");
+        var uid = ResolveUserId(req.UserId);
 
         var cmd = req with { UserId = uid };
         var result = await _mediator.Send(cmd);
@@ -104,6 +103,7 @@ public class TindakanController : Controller
     }
 
     [HttpPost("order/sync-emr")]
+    [Authorize(AuthenticationSchemes = "Bearer,UsmanConsumer")]
     public async Task<IActionResult> SyncOrderFromEmr([FromBody] OrderTdkSyncFromEmrCmd cmd)
     {
         var uid = !string.IsNullOrWhiteSpace(cmd.UserId)
@@ -116,6 +116,7 @@ public class TindakanController : Controller
     }
 
     [HttpPost("order/cancel-emr")]
+    [Authorize(AuthenticationSchemes = "Bearer,UsmanConsumer")]
     public async Task<IActionResult> CancelOrderByEmr([FromBody] OrderTdkCancelByEmrCmd cmd)
     {
         var uid = !string.IsNullOrWhiteSpace(cmd.UserId)
@@ -145,6 +146,27 @@ public class TindakanController : Controller
         var cmd = new OrderTdkCancelCmd(req.OrderTdkId, uid);
         await _mediator.Send(cmd);
         return Ok(new JSendOk("Done"));
+    }
+
+    private string ResolveUserId(string? requestedUserId)
+    {
+        if (!string.IsNullOrWhiteSpace(requestedUserId))
+            return requestedUserId.Trim();
+
+        var candidates = new[]
+        {
+            User?.FindFirstValue("pegId"),
+            User?.FindFirstValue(ClaimTypes.NameIdentifier),
+            User?.Identity?.Name
+        };
+
+        foreach (var candidate in candidates)
+        {
+            if (!string.IsNullOrWhiteSpace(candidate))
+                return candidate.Trim();
+        }
+
+        return "admin";
     }
 
     [HttpPatch("batal")]

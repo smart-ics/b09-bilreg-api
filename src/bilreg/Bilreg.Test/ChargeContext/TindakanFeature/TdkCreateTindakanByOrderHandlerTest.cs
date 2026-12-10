@@ -234,4 +234,31 @@ public class TdkCreateTindakanByOrderHandlerTest
         await act.Should().ThrowAsync<InvalidOperationException>()
             .WithMessage("*Ordered*");
     }
+
+    [Fact]
+    public async Task GivenUserIdExceeds10Characters_WhenCreateByOrder_ThenThrowsArgumentException()
+    {
+        // Arrange
+        var req = new TdkCreateTindakanByOrderReq("REG-01", "LYN-01", ["ORD-01"], "USER_123456");
+
+        // Act
+        var act = () => _sut.Handle(req, CancellationToken.None);
+
+        // Assert
+        await act.Should().ThrowAsync<ArgumentException>()
+            .WithMessage("*10*");
+    }
+
+    [Fact]
+    public async Task GivenUserIdExactly10Characters_WhenCreateByOrderWithEmptyOrders_ThenSucceeds()
+    {
+        // Arrange
+        var req = new TdkCreateTindakanByOrderReq("REG-01", "LYN-01", [], "1234567890");
+
+        // Act
+        var result = await _sut.Handle(req, CancellationToken.None);
+
+        // Assert
+        result.ListTindakanId.Should().BeEmpty();
+    }
 }

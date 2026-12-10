@@ -302,6 +302,158 @@ public class OrderTdkUseCasesTest
         await act.Should().ThrowAsync<ArgumentException>().WithMessage("*tidak aktif*");
     }
 
+    [Fact]
+    public async Task SyncFromEmr_WhenTarifIdReplacedOnSameNoUrut_CancelsOldAndInsertsNew()
+    {
+        var sut = new OrderTdkSyncFromEmrHandler(
+            _regRepoMock.Object,
+            _layananRepoMock.Object,
+            _ppaRepoMock.Object,
+            _tarifRepoMock.Object,
+            _orderTdkRepoMock.Object,
+            _tglJamProviderMock.Object);
+
+        var reg = CreateTestReg();
+        _regRepoMock.Setup(x => x.LoadEntity(It.IsAny<IRegKey>())).Returns(MayBe.From(reg));
+        _layananRepoMock.Setup(x => x.LoadEntity(It.IsAny<ILayananKey>())).Returns(MayBe.From(CreateTestLayanan()));
+        _ppaRepoMock.Setup(x => x.LoadEntity(It.IsAny<IPpaKey>())).Returns(MayBe.From(CreateTestDokter()));
+        _tarifRepoMock.Setup(x => x.LoadEntity(It.Is<ITarifKey>(k => k.TarifId == "TRF02")))
+            .Returns(MayBe.From(CreateTestTarif("TRF02") with { TarifName = "EKG 12 Lead" }));
+
+        var oldOrder = OrderTdkModel.CreateFromEmr(
+            reg, CreateTestDokter(), CreateTestLayanan(), CreateTestTarif("TRF01"),
+            qty: 1, keterangan: "Tarif lama", chartId: "CH01", chartOrderId: "CORD01", reffId: "RF01",
+            noUrut: 1, userId: "U1", orderedAt: new DateTime(2026, 11, 18, 9, 0, 0));
+
+        _orderTdkRepoMock.Setup(x => x.ListDataByChartOrder("CORD01", "RF01"))
+            .Returns(new List<OrderTdkModel> { oldOrder });
+
+        var cmd = new OrderTdkSyncFromEmrCmd(
+            ChartId: "CH01",
+            ChartOrderId: "CORD01",
+            ReffId: "RF01",
+            RegId: "REG01",
+            LayananId: "LYN01",
+            DokterId: "DOK01",
+            UserId: "U2",
+            Description: "Ganti tarif pada NoUrut 1",
+            Items: new List<OrderTdkSyncItemInput>
+            {
+                new(1, "TRF02", "EKG 12 Lead", 1, "Tarif pengganti")
+            });
+
+        var result = await sut.Handle(cmd, CancellationToken.None);
+
+        result.InsertedCount.Should().Be(1);
+        result.UpdatedCount.Should().Be(0);
+        result.CancelledCount.Should().Be(1);
+        result.UnchangedCount.Should().Be(0);
+        result.ActiveOrderTdkIds.Should().HaveCount(1);
+
+        oldOrder.StatusOrder.Should().Be(StatusOrderEnum.Cancelled);
+        _orderTdkRepoMock.Verify(x => x.SaveChanges(oldOrder), Times.Once);
+        _orderTdkRepoMock.Verify(x => x.SaveChanges(It.Is<OrderTdkModel>(o =>
+            o.Tarif.TarifId == "TRF02" &&
+            o.NoUrut == 1 &&
+            o.StatusOrder == StatusOrderEnum.Ordered)), Times.Once);
+    }
+
+    [Fact]
+    public async Task SyncFromEmr_WhenTarifIdMatchesCaseInsensitiveWithWhitespace_UpdatesExistingOrderedItem()
+    {
+        var sut = new OrderTdkSyncFromEmrHandler(
+            _regRepoMock.Object,
+            _layananRepoMock.Object,
+            _ppaRepoMock.Object,
+            _tarifRepoMock.Object,
+            _orderTdkRepoMock.Object,
+            _tglJamProviderMock.Object);
+
+        var reg = CreateTestReg();
+        _regRepoMock.Setup(x => x.LoadEntity(It.IsAny<IRegKey>())).Returns(MayBe.From(reg));
+        _layananRepoMock.Setup(x => x.LoadEntity(It.IsAny<ILayananKey>())).Returns(MayBe.From(CreateTestLayanan()));
+        _ppaRepoMock.Setup(x => x.LoadEntity(It.IsAny<IPpaKey>())).Returns(MayBe.From(CreateTestDokter()));
+
+        var existingOrder = OrderTdkModel.CreateFromEmr(
+            reg, CreateTestDokter(), CreateTestLayanan(), CreateTestTarif("TRF01"),
+            qty: 1, keterangan: "Awal", chartId: "CH01", chartOrderId: "CORD01", reffId: "RF01",
+            noUrut: 1, userId: "U1", orderedAt: new DateTime(2026, 11, 18, 9, 0, 0));
+
+        _orderTdkRepoMock.Setup(x => x.ListDataByChartOrder("CORD01", "RF01"))
+            .Returns(new List<OrderTdkModel> { existingOrder });
+
+        var cmd = new OrderTdkSyncFromEmrCmd(
+            ChartId: "CH01",
+            ChartOrderId: "CORD01",
+            ReffId: "RF01",
+            RegId: "REG01",
+            LayananId: "LYN01",
+            DokterId: "DOK01",
+            UserId: "U2",
+            Description: "Update qty",
+            Items: new List<OrderTdkSyncItemInput>
+            {
+                new(2, " trf01 ", "Pemeriksaan Dokter", 3, "Qty diperbarui")
+            });
+
+        var result = await sut.Handle(cmd, CancellationToken.None);
+
+        result.InsertedCount.Should().Be(0);
+        result.UpdatedCount.Should().Be(1);
+        result.CancelledCount.Should().Be(0);
+        existingOrder.Qty.Should().Be(3);
+        existingOrder.FreeTextOrder.Should().Be("Qty diperbarui");
+    }
+
+    [Fact]
+    public async Task SyncFromEmr_WhenExecutedItemHasSameNoUrutAsNewTarifId_PreservesExecutedAndInsertsNew()
+    {
+        var sut = new OrderTdkSyncFromEmrHandler(
+            _regRepoMock.Object,
+            _layananRepoMock.Object,
+            _ppaRepoMock.Object,
+            _tarifRepoMock.Object,
+            _orderTdkRepoMock.Object,
+            _tglJamProviderMock.Object);
+
+        var reg = CreateTestReg();
+        _regRepoMock.Setup(x => x.LoadEntity(It.IsAny<IRegKey>())).Returns(MayBe.From(reg));
+        _layananRepoMock.Setup(x => x.LoadEntity(It.IsAny<ILayananKey>())).Returns(MayBe.From(CreateTestLayanan()));
+        _ppaRepoMock.Setup(x => x.LoadEntity(It.IsAny<IPpaKey>())).Returns(MayBe.From(CreateTestDokter()));
+        _tarifRepoMock.Setup(x => x.LoadEntity(It.Is<ITarifKey>(k => k.TarifId == "TRF02")))
+            .Returns(MayBe.From(CreateTestTarif("TRF02") with { TarifName = "EKG 12 Lead" }));
+
+        var executedOrder = OrderTdkModel.CreateFromEmr(
+            reg, CreateTestDokter(), CreateTestLayanan(), CreateTestTarif("TRF01"),
+            1, "Sudah dieksekusi", "CH01", "CORD01", "RF01", 1, "U1");
+        executedOrder.Execute("Perawat01", new DateTime(2026, 11, 18, 9, 30, 0));
+
+        _orderTdkRepoMock.Setup(x => x.ListDataByChartOrder("CORD01", "RF01"))
+            .Returns(new List<OrderTdkModel> { executedOrder });
+
+        var cmd = new OrderTdkSyncFromEmrCmd(
+            ChartId: "CH01",
+            ChartOrderId: "CORD01",
+            ReffId: "RF01",
+            RegId: "REG01",
+            LayananId: "LYN01",
+            DokterId: "DOK01",
+            UserId: "U2",
+            Description: "Tambah tarif baru di NoUrut 1",
+            Items: new List<OrderTdkSyncItemInput>
+            {
+                new(1, "TRF02", "EKG 12 Lead", 1, "Tarif baru")
+            });
+
+        var result = await sut.Handle(cmd, CancellationToken.None);
+
+        result.InsertedCount.Should().Be(1);
+        result.UnchangedCount.Should().Be(1);
+        result.CancelledCount.Should().Be(0);
+        executedOrder.StatusOrder.Should().Be(StatusOrderEnum.Executed);
+        _orderTdkRepoMock.Verify(x => x.SaveChanges(executedOrder), Times.Never);
+    }
+
     #endregion
 
     #region OrderTdkCancelByEmrHandler Tests
