@@ -276,6 +276,8 @@ public class RadOrderModelTest
     [InlineData(" ")]
     [InlineData("a")]
     [InlineData("ab")]
+    [InlineData("abc")]
+    [InlineData("abcd")]
     public void Cancel_ShortOrEmptyReason_ThrowsArgumentException(string shortReason)
     {
         var order = RadOrderModel.CreateFromEmr(
@@ -289,7 +291,7 @@ public class RadOrderModelTest
         var act = () => order.Cancel(shortReason, "USER1");
 
         act.Should().Throw<ArgumentException>()
-            .WithMessage("*Alasan pembatalan minimal 3 karakter*");
+            .WithMessage("*Alasan pembatalan minimal 5 karakter*");
     }
 
     [Fact]
@@ -713,4 +715,230 @@ public class RadOrderModelTest
 
         act.Should().Throw<ArgumentException>();
     }
+
+    #region UpdateOrder Tests
+
+    [Fact]
+    public void UpdateOrder_FromRequestedStatus_UpdatesItemsUrgencyClinicalNoteAndAudit()
+    {
+        var order = RadOrderModel.CreateFromEmr(
+            emrOrderId: "EMR-RAD-029",
+            patient: EmrSnapshot(),
+            modality: RadModalityEnum.CR,
+            items: [CreateItem("TRF01", "Thorax AP", RadModalityEnum.CR, RadUrgencyEnum.Rutin)],
+            orderNo: "RAD26110030",
+            audit: TestAudit("DR_INIT"),
+            clinicalNote: "Batuk lama");
+
+        var updatedAt = new DateTime(2026, 11, 26, 14, 0, 0);
+        var newItems = new[]
+        {
+            CreateItem("TRF02", "Thorax Lateral", RadModalityEnum.CR, RadUrgencyEnum.Cito),
+            CreateItem("TRF03", "Abdomen Polos", RadModalityEnum.CR, RadUrgencyEnum.Rutin)
+        };
+
+        order.UpdateOrder(newItems, RadUrgencyEnum.Cito, "  Suspek pneumothorax akut  ", "RAD_OP", updatedAt);
+
+        order.RadOrderStatus.Should().Be(RadOrderStatusEnum.Requested);
+        order.Urgency.Should().Be(RadUrgencyEnum.Cito);
+        order.ClinicalNote.Should().Be("Suspek pneumothorax akut");
+        order.IsCito.Should().BeTrue();
+        order.Items.Should().HaveCount(2);
+        order.Items[0].ItemNo.Should().Be(1);
+        order.Items[0].TarifId.Should().Be("TRF02");
+        order.Items[0].OrderId.Should().Be(order.OrderId);
+        order.Items[1].ItemNo.Should().Be(2);
+        order.Items[1].TarifId.Should().Be("TRF03");
+        order.AuditTrail.Modified.UserId.Should().Be("RAD_OP");
+        order.AuditTrail.Modified.Timestamp.Should().Be(updatedAt);
+    }
+
+    [Fact]
+    public void UpdateOrder_FromScheduledStatus_UpdatesWithoutChangingStatus()
+    {
+        var order = RadOrderModel.CreateFromEmr(
+            emrOrderId: "EMR-RAD-030",
+            patient: EmrSnapshot(),
+            modality: RadModalityEnum.CT,
+            items: [CreateItem("TRF01", "CT Brain", RadModalityEnum.CT)],
+            orderNo: "RAD26110031",
+            audit: TestAudit());
+
+        order.Schedule("RAD_ADMIN");
+        var updatedAt = new DateTime(2026, 11, 26, 15, 0, 0);
+
+        order.UpdateOrder(
+            [CreateItem("TRF02", "CT Brain Kontras", RadModalityEnum.CT)],
+            RadUrgencyEnum.Rutin,
+            "Evaluasi stroke iskemik",
+            "RAD_OP",
+            updatedAt);
+
+        order.RadOrderStatus.Should().Be(RadOrderStatusEnum.Scheduled);
+        order.Items.Should().ContainSingle(i => i.TarifId == "TRF02");
+        order.ClinicalNote.Should().Be("Evaluasi stroke iskemik");
+    }
+
+    [Fact]
+    public void UpdateOrder_WhenCharged_ThrowsInvalidOperationException()
+    {
+        var order = RadOrderModel.CreateFromEmr(
+            emrOrderId: "EMR-RAD-031",
+            patient: EmrSnapshot(),
+            modality: RadModalityEnum.CR,
+            items: [CreateItem("TRF01", "Thorax CR", RadModalityEnum.CR)],
+            orderNo: "RAD26110032",
+            audit: TestAudit());
+
+        order.MarkCharged("TND001", "BILL_USER");
+
+        var act = () => order.UpdateOrder(
+            [CreateItem("TRF02", "Thorax Lateral", RadModalityEnum.CR)],
+            RadUrgencyEnum.Rutin,
+            "Evaluasi ulang",
+            "RAD_OP");
+
+        act.Should().Throw<InvalidOperationException>()
+            .WithMessage("*hanya diizinkan untuk status Requested atau Scheduled*");
+    }
+
+    [Fact]
+    public void UpdateOrder_WhenBillingTindakanIdAlreadySet_ThrowsInvalidOperationException()
+    {
+        var order = new RadOrderModel(
+            orderId: "RDO-TEST-01",
+            emrOrderId: "EMR-RAD-032",
+            orderNo: "RAD26110033",
+            orderSource: RadOrderSourceEnum.Internal,
+            modality: RadModalityEnum.CR,
+            radOrderStatus: RadOrderStatusEnum.Requested,
+            urgency: RadUrgencyEnum.Rutin,
+            patient: EmrSnapshot(),
+            executionRegId: "REG001",
+            dokterPengorderId: "DR01",
+            dokterPengorderName: "dr. Pengorder",
+            layananPengorderId: "LY01",
+            layananPengorderName: "Poli",
+            clinicalNote: "Awal",
+            cancelledReason: string.Empty,
+            cancelledDate: RadOrderModel.EmptyDate,
+            cancelledUserId: string.Empty,
+            auditTrail: AuditTrailType.Create("U1", new DateTime(2026, 11, 23)),
+            items: [CreateItem("TRF01", "Thorax CR", RadModalityEnum.CR)],
+            billingTindakanId: "TND999");
+
+        var act = () => order.UpdateOrder(
+            [CreateItem("TRF02", "Thorax Lateral", RadModalityEnum.CR)],
+            RadUrgencyEnum.Rutin,
+            "Evaluasi ulang",
+            "RAD_OP");
+
+        act.Should().Throw<InvalidOperationException>()
+            .WithMessage("*BillingTindakanId*");
+    }
+
+    [Fact]
+    public void UpdateOrder_WhenCancelledOrVoided_ThrowsInvalidOperationException()
+    {
+        var cancelledOrder = RadOrderModel.CreateFromEmr(
+            emrOrderId: "EMR-RAD-033",
+            patient: EmrSnapshot(),
+            modality: RadModalityEnum.CR,
+            items: [CreateItem("TRF01", "Thorax CR", RadModalityEnum.CR)],
+            orderNo: "RAD26110034",
+            audit: TestAudit());
+        cancelledOrder.Cancel("Dibatalkan dokter", "DR01");
+
+        var actCancelled = () => cancelledOrder.UpdateOrder(
+            [CreateItem("TRF02", "Thorax Lateral", RadModalityEnum.CR)],
+            RadUrgencyEnum.Rutin,
+            "Catatan baru",
+            "RAD_OP");
+        actCancelled.Should().Throw<InvalidOperationException>();
+
+        var voidedOrder = RadOrderModel.CreateFromEmr(
+            emrOrderId: "EMR-RAD-034",
+            patient: EmrSnapshot(),
+            modality: RadModalityEnum.CR,
+            items: [CreateItem("TRF01", "Thorax CR", RadModalityEnum.CR)],
+            orderNo: "RAD26110035",
+            audit: TestAudit());
+        voidedOrder.AuditTrail.Batal("ADMIN", DateTime.Now);
+
+        var actVoided = () => voidedOrder.UpdateOrder(
+            [CreateItem("TRF02", "Thorax Lateral", RadModalityEnum.CR)],
+            RadUrgencyEnum.Rutin,
+            "Catatan baru",
+            "RAD_OP");
+        actVoided.Should().Throw<InvalidOperationException>()
+            .WithMessage("*sudah void*");
+    }
+
+    [Fact]
+    public void UpdateOrder_WithEmptyItems_ThrowsArgumentException()
+    {
+        var order = RadOrderModel.CreateFromEmr(
+            emrOrderId: "EMR-RAD-035",
+            patient: EmrSnapshot(),
+            modality: RadModalityEnum.CR,
+            items: [CreateItem("TRF01", "Thorax CR", RadModalityEnum.CR)],
+            orderNo: "RAD26110036",
+            audit: TestAudit());
+
+        var act = () => order.UpdateOrder(
+            Array.Empty<RadOrderItemModel>(),
+            RadUrgencyEnum.Rutin,
+            "Catatan klinis valid",
+            "RAD_OP");
+
+        act.Should().Throw<ArgumentException>()
+            .WithMessage("*minimal 1 item*");
+    }
+
+    [Fact]
+    public void UpdateOrder_WithMismatchedModalityItem_ThrowsArgumentException()
+    {
+        var order = RadOrderModel.CreateFromEmr(
+            emrOrderId: "EMR-RAD-036",
+            patient: EmrSnapshot(),
+            modality: RadModalityEnum.CR,
+            items: [CreateItem("TRF01", "Thorax CR", RadModalityEnum.CR)],
+            orderNo: "RAD26110037",
+            audit: TestAudit());
+
+        var act = () => order.UpdateOrder(
+            [CreateItem("TRF04", "CT Brain", RadModalityEnum.CT)],
+            RadUrgencyEnum.Rutin,
+            "Catatan klinis valid",
+            "RAD_OP");
+
+        act.Should().Throw<ArgumentException>()
+            .WithMessage("*modalitas CT yang berbeda dari modalitas order CR*");
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("abcd")]
+    public void UpdateOrder_WithShortOrEmptyClinicalNote_ThrowsArgumentException(string shortNote)
+    {
+        var order = RadOrderModel.CreateFromEmr(
+            emrOrderId: "EMR-RAD-037",
+            patient: EmrSnapshot(),
+            modality: RadModalityEnum.CR,
+            items: [CreateItem("TRF01", "Thorax CR", RadModalityEnum.CR)],
+            orderNo: "RAD26110038",
+            audit: TestAudit());
+
+        var act = () => order.UpdateOrder(
+            [CreateItem("TRF02", "Thorax Lateral", RadModalityEnum.CR)],
+            RadUrgencyEnum.Rutin,
+            shortNote,
+            "RAD_OP");
+
+        act.Should().Throw<ArgumentException>()
+            .WithMessage("*ClinicalNote*minimal 5 karakter*");
+    }
+
+    #endregion
 }
