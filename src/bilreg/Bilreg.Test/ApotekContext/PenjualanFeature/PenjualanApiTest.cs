@@ -913,5 +913,50 @@ public class PenjualanApiTest
             penjualanId: penjualanId);
     }
 
+    [Fact]
+    public async Task Put_Update_updates_penjualan_and_returns_JSendOk()
+    {
+        var client = _factory.CreateAuthenticatedClient();
+        var penjualan = CreateSamplePenjualan("DU8888881A", regId: "REG_PUT_01");
+        _factory.Harness.PenjualanRepo.SaveChanges(penjualan);
+
+        var response = await client.PutAsJsonAsync($"/api/v1/apotek/penjualan/{penjualan.PenjualanId}", new
+        {
+            dokterId = "DOK99",
+            diskonLain = 500m,
+            biayaLain = 1000m,
+            pembulatan = 0m,
+            items = new[]
+            {
+                new
+                {
+                    brgId = "BRG01",
+                    brgName = "Paracetamol 500mg",
+                    satuanId = "TAB",
+                    satuanName = "Tablet",
+                    qty = 12m,
+                    customHargaSatuan = 5000m,
+                    customDiskon = 0m,
+                    customBiaya = 1000m,
+                    customTaxProsen = 0m,
+                    etiket = "3x1",
+                    etiketQty = 1m,
+                    etiketHari = 4m,
+                    etiketKdPakai = "SESUDAH",
+                    etiketCatatan = "Bila demam",
+                    isRacik = false,
+                    isKomponen = false,
+                    racikId = ""
+                }
+            }
+        });
+
+        response.StatusCode.Should().Be(System.Net.HttpStatusCode.OK);
+        var stored = _factory.Harness.PenjualanRepo.LoadEntity(new PenjualanKey(penjualan.PenjualanId)).Value;
+        stored.DokterId.Should().Be("DOK99");
+        stored.Items.Should().ContainSingle().Which.Qty.Should().Be(12m);
+        stored.GrandTotal.Should().Be(61500m); // 12*5000 + 1000 - 500 + 1000
+    }
+
     #endregion
 }

@@ -641,6 +641,8 @@ public class PenjualanDalTest
 
         sqlDefault.Should().Contain("LEFT JOIN ta_layanan ly ON aa.fs_kd_layanan = ly.fs_kd_layanan");
         sqlDefault.Should().Contain("LEFT JOIN ta_tipe_jaminan tj ON aa.fs_kd_tipe_jaminan = tj.fs_kd_tipe_jaminan");
+        sqlDefault.Should().Contain("LEFT JOIN ta_trs_billing tb ON aa.fs_kd_trs_charge = tb.fs_kd_trs");
+        sqlDefault.Should().Contain("IsBillingClosed");
         sqlDefault.Should().Contain("FROM tb_trs_dobill_umum2 dd");
         sqlDefault.Should().Contain("COUNT(*) OVER() AS TotalCount");
         sqlDefault.Should().Contain("aa.fd_tgl_trs >= @startDate");

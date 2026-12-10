@@ -67,6 +67,20 @@ public record PenjualanCreateWalkInRequest(
     int NoUrut = 0);
 
 /// <summary>
+/// HTTP Request body untuk endpoint pembaruan in-place tagihan penjualan (Mode Edit DU Jual).
+/// </summary>
+public record PenjualanUpdateRequest(
+    IReadOnlyList<PenjualanDirectItemInput> Items,
+    string? DokterId = null,
+    string? PasienName = null,
+    string? PasienAlamat = null,
+    string? PasienKota = null,
+    string? Sex = null,
+    decimal DiskonLain = 0,
+    decimal BiayaLain = 0,
+    decimal Pembulatan = 0);
+
+/// <summary>
 /// HTTP Request body untuk endpoint pembatalan tagihan penjualan (Soft-Void).
 /// </summary>
 public record PenjualanVoidRequest(
@@ -222,6 +236,35 @@ public class PenjualanController : ControllerBase
 
         await _mediator.Send(cmd);
         return Ok(new JSendOk(new { message = "Penjualan voided successfully", penjualanId }));
+    }
+
+    /// <summary>
+    /// PUT /api/v1/apotek/penjualan/{penjualanId}: Memperbarui transaksi penjualan secara in-place.
+    /// </summary>
+    [HttpPut("{penjualanId}")]
+    public async Task<IActionResult> Update(string penjualanId, [FromBody] PenjualanUpdateRequest request)
+    {
+        if (string.IsNullOrWhiteSpace(penjualanId))
+            throw new ApotekDomainException("ID Penjualan wajib diisi.");
+
+        if (request == null || request.Items == null || request.Items.Count == 0)
+            throw new ApotekDomainException("Transaksi penjualan wajib memiliki minimal satu baris item.");
+
+        var cmd = new PenjualanUpdateCmd(
+            UserId: AptActor.Require(_user),
+            PenjualanId: penjualanId,
+            Items: request.Items,
+            DokterId: request.DokterId,
+            PasienName: request.PasienName,
+            PasienAlamat: request.PasienAlamat,
+            PasienKota: request.PasienKota,
+            Sex: request.Sex,
+            DiskonLain: request.DiskonLain,
+            BiayaLain: request.BiayaLain,
+            Pembulatan: request.Pembulatan);
+
+        var result = await _mediator.Send(cmd);
+        return Ok(new JSendOk(result));
     }
 
     /// <summary>

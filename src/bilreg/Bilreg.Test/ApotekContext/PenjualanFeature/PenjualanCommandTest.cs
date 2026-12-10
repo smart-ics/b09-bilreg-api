@@ -950,5 +950,99 @@ public class PenjualanCommandTest
         stored.TrsMutasiId.Should().Be("DI202610180001");
     }
 
+    [Fact]
+    public async Task Update_preserves_snapshot_price_for_existing_items_looks_up_new_items_and_syncs_billing()
+    {
+        var reg = SeedReg("REG020", "00000", isRanap: true);
+        _pricingPort.CustomPrices["BRG_NEW"] = new TrkTarifItemPricingResult(
+            BrgId: "BRG_NEW",
+            TipeHargaId: "00000",
+            HargaSatuan: 4000m,
+            DiskonPersen: 0m,
+            BiayaPerObat_r: 500m,
+            BiayaPerResep_R: 1000m,
+            HnaApplied: 3000m,
+            MarginPersenApplied: 25m,
+            IsFixedPriceApplied: false,
+            IsHetCapped: false,
+            HetNominal: 0m);
+
+        var createHandler = new PenjualanCreateDirectHandler(
+            _penjualanRepo, _regRepo, _pricingPort, _billingChargePort, _auth);
+
+        var penjualanId = await createHandler.Handle(new PenjualanCreateDirectCmd(
+            UserId: "USER01",
+            RegId: reg.RegId,
+            DokterId: "DOK01",
+            LayananId: "APT01",
+            Items: new[]
+            {
+                new PenjualanDirectItemInput("BRG_OLD", "Obat Lama", "TAB", "Tablet", 2, CustomHargaSatuan: 9000m, CustomBiaya: 200m)
+            }), default);
+
+        var sut = new PenjualanUpdateHandler(
+            _penjualanRepo, _permissionPort, _pricingPort, _billingChargePort, _auth, _regRepo);
+
+        var cmd = new PenjualanUpdateCmd(
+            UserId: "USER02",
+            PenjualanId: penjualanId,
+            DokterId: "DOK02",
+            Items: new[]
+            {
+                // Existing item: snapshot price 9000 preserved even if tariff changed
+                new PenjualanDirectItemInput("BRG_OLD", "Obat Lama", "TAB", "Tablet", 3, CustomHargaSatuan: 9000m, CustomBiaya: 200m),
+                // New item: CustomHargaSatuan null => resolved via ITrkTarifPricingPort (4000 + 500 biaya)
+                new PenjualanDirectItemInput("BRG_NEW", "Obat Baru", "TAB", "Tablet", 2)
+            },
+            DiskonLain: 500m,
+            BiayaLain: 1000m);
+
+        var result = await sut.Handle(cmd, default);
+
+        result.DokterId.Should().Be("DOK02");
+        result.Items.Should().HaveCount(2);
+        result.Items[0].HargaSatuan.Should().Be(9000m);
+        result.Items[0].Qty.Should().Be(3);
+        result.Items[1].HargaSatuan.Should().Be(4000m);
+        result.Items[1].Biaya.Should().Be(500m);
+        // Item1: 27000 + 200 = 27200; Item2: 8000 + 500 = 8500; SubTotal = 35700; GrandTotal = 35700 - 500 + 1000 = 36200
+        result.GrandTotal.Should().Be(36200m);
+
+        _billingChargePort.UpdatedCharges.Should().ContainSingle();
+        _billingChargePort.UpdatedCharges[0].Request.Total.Should().Be(36200m);
+    }
+
+    [Fact]
+    public async Task Update_rejects_when_tata_rekening_blocks_modification()
+    {
+        var reg = SeedReg("REG021", "00000", isRanap: true);
+        var createHandler = new PenjualanCreateDirectHandler(
+            _penjualanRepo, _regRepo, _pricingPort, _billingChargePort, _auth);
+        var penjualanId = await createHandler.Handle(new PenjualanCreateDirectCmd(
+            UserId: "USER01",
+            RegId: reg.RegId,
+            DokterId: "DOK01",
+            LayananId: "APT01",
+            Items: new[]
+            {
+                new PenjualanDirectItemInput("BRG01", "Obat", "TAB", "Tablet", 1, CustomHargaSatuan: 5000m)
+            }), default);
+
+        _permissionPort.AllowModificationResult = false;
+        var sut = new PenjualanUpdateHandler(
+            _penjualanRepo, _permissionPort, _pricingPort, _billingChargePort, _auth, _regRepo);
+
+        var act = () => sut.Handle(new PenjualanUpdateCmd(
+            UserId: "USER01",
+            PenjualanId: penjualanId,
+            Items: new[]
+            {
+                new PenjualanDirectItemInput("BRG01", "Obat", "TAB", "Tablet", 2, CustomHargaSatuan: 5000m)
+            }), default);
+
+        await act.Should().ThrowAsync<ApotekDomainException>()
+            .WithMessage("*Tata Rekening*");
+    }
+
     #endregion
 }

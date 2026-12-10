@@ -70,6 +70,37 @@ public class TrkBillingChargeAdapter : ITrkBillingChargePort
         return chargeId;
     }
 
+    public Task UpdateBillingChargeAsync(
+        string chargeId,
+        TrkBillingChargeRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        UpdateBillingCharge(chargeId, request);
+        return Task.CompletedTask;
+    }
+
+    public void UpdateBillingCharge(string chargeId, TrkBillingChargeRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (string.IsNullOrWhiteSpace(chargeId))
+            return;
+
+        var existing = _trsBillingDal.GetData(TrsBillType.Key(chargeId))
+            ?? throw new InvalidOperationException($"Data billing Tata Rekening '{chargeId}' tidak ditemukan.");
+
+        var updated = existing with
+        {
+            fn_sub_total = request.SubTotal,
+            fn_diskon = request.Diskon,
+            fn_biaya = request.Biaya,
+            fn_tax = request.Tax,
+            fn_total = request.Total,
+            fd_tgl_jam_trs = request.TransactionDate.ToString("yyyy-MM-dd HH:mm:ss")
+        };
+
+        _trsBillingDal.Update(updated);
+    }
+
     public Task CancelBillingChargeAsync(
         string chargeId,
         string actorId,
