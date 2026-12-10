@@ -256,6 +256,31 @@ public class BookingCreateSoftDuplicateHandlerTest
                     q.AddEntry(r.NoUrut, t, reffId, reffDesc, at));
     }
 
+    [Fact]
+    public async Task Handle_WhenSamePatientAlreadyBookedInSameSession_ThenThrowsArgumentException()
+    {
+        var tglBerobat = new DateOnly(2025, 10, 24);
+        SetupCreatePath();
+        var existingPerson = new PersonInfoType(
+            "ANI", new DateOnly(2000, 1, 2), "P",
+            AlamatType.Default, ContactType.Default, IdentitasType.Default);
+        _bookingRepo
+            .Setup(x => x.ListDataTglBerobat(It.IsAny<Nuna.Lib.ValidationHelper.Periode>()))
+            .Returns([
+                new BookingView(
+                    "B-EXISTING", DateTime.Today, existingPerson,
+                    Bilreg.Domain.AdmisiContext.RegFeature.RegModel.Default.ToReff(),
+                    tglBerobat, new TimeOnly(8, 0),
+                    LayananType.Default.ToReff(), new PpaReff("DR1", "Dokter"), 1)
+            ]);
+
+        var act = async () => await _sut.Handle(BaseCmd(isForce: true), CancellationToken.None);
+
+        await act.Should().ThrowAsync<ArgumentException>()
+            .WithMessage("*sudah memiliki booking aktif pada sesi dokter tersebut*");
+        _bookingRepo.Verify(x => x.SaveChanges(It.IsAny<BookingModel>()), Times.Never);
+    }
+
     private static BookingCreateCmd BaseCmd(bool isForce, string selectedTrackerId = "") =>
         new(
             PasienId: "",

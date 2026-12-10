@@ -20,6 +20,7 @@ public interface IBookingDal :
     IListData<BookingDto, Periode>
 {
     IEnumerable<BookingDto> ListPerTglBerobat(Periode periode);
+    IEnumerable<BookingDto> ListUpcomingByPasien(string pasienId, DateTime fromDate);
     
 }
 
@@ -252,6 +253,41 @@ public class BookingDal : IBookingDal
         dp.AddParam("@Tgl2", filter.Tgl2, SqlDbType.DateTime);
         dp.AddParam("@VodDate", new DateTime(3000,1,1), SqlDbType.DateTime);
         
+        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
+        return conn.Read<BookingDto>(sql, dp);
+    }
+
+    public IEnumerable<BookingDto> ListUpcomingByPasien(string pasienId, DateTime fromDate)
+    {
+        const string sql = """
+            SELECT
+                aa.BookingId, aa.BookingDate,
+                aa.PasienName, aa.TglLahir, aa.Gender, aa.Alamat, aa.TelpPasien,
+                aa.PasienId, aa.RegId, aa.TglBerobat, aa.JamPraktek,
+                aa.LayananId, aa.DokterId, aa.NoAntrian,
+                aa.JadwalPraktekId, aa.JadwalPraktekHarianId,
+                aa.AsuransiName, aa.NoPeserta, aa.NoRujukan,
+                aa.CrtUser, aa.CrtDate, aa.UpdUser, aa.UpdDate, aa.VodUser, aa.VodDate,
+                ISNULL(bb.fs_nm_layanan, '') AS LayananName,
+                ISNULL(cc.fs_nm_peg, '') AS DokterName
+            FROM
+                BILRG_Booking aa
+                LEFT JOIN ta_layanan bb ON aa.LayananId = bb.fs_kd_layanan
+                LEFT JOIN td_peg cc ON aa.DokterId = cc.fs_kd_peg
+            WHERE
+                aa.PasienId = @PasienId
+                AND aa.TglBerobat >= @FromDate
+                AND aa.VodDate = @VodDate
+                AND aa.RegId IN ('', '-')
+            ORDER BY
+                aa.TglBerobat ASC, aa.JamPraktek ASC
+            """;
+
+        var dp = new DynamicParameters();
+        dp.AddParam("@PasienId", pasienId, SqlDbType.VarChar);
+        dp.AddParam("@FromDate", fromDate.Date, SqlDbType.DateTime);
+        dp.AddParam("@VodDate", new DateTime(3000, 1, 1), SqlDbType.DateTime);
+
         using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
         return conn.Read<BookingDto>(sql, dp);
     }
