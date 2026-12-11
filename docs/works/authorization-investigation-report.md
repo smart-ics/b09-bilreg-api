@@ -365,7 +365,7 @@ No `BILRG_Permission` or `BILRG_RolePermission` tables — permissions are code-
 | LayananDkController | ListData | /api/LayananDk | GET | Anonymous |
 | NilaiTarifController | Import | /api/NilaiTarif/import | POST | Authorize (commented out) |
 | NilaiTarifController | ListTarifBrg | /api/NilaiTarif/tarif-brg | GET | Authorize (commented out) |
-| OperationController | CancelStart | /api/Operation/CancelStart | POST | Anonymous |
+| OperationController | CancelStart | /api/Operation/CancelStart | POST | Anonymous | Historical baseline; endpoint target status: REMOVED per KMO-OPR Architecture v1.6 |
 | OperationController | FinishOp | /api/Operation/Finish | POST | Anonymous |
 | OperationController | StartOp | /api/Operation/Start | POST | Anonymous |
 | OrderOpController | ListOrder | /api/OrderOp | GET | Anonymous |
@@ -595,7 +595,7 @@ No `BILRG_Permission` or `BILRG_RolePermission` tables — permissions are code-
 | GET /api/LayananDk | LayananDkController | No `[Authorize]`, policy, or global fallback |
 | GET /api/NilaiTarif/tarif-brg | NilaiTarifController | Controller-level `[Authorize]` is commented out |
 | POST /api/NilaiTarif/import | NilaiTarifController | Controller-level `[Authorize]` is commented out |
-| POST /api/Operation/CancelStart | OperationController | No `[Authorize]`, policy, or global fallback |
+| POST /api/Operation/CancelStart | OperationController | Historical baseline: no `[Authorize]`, policy, or global fallback; endpoint target status: REMOVED per KMO-OPR Architecture v1.6 |
 | POST /api/Operation/Finish | OperationController | No `[Authorize]`, policy, or global fallback |
 | POST /api/Operation/Start | OperationController | No `[Authorize]`, policy, or global fallback |
 | GET /api/OrderOp | OrderOpController | No `[Authorize]`, policy, or global fallback |
