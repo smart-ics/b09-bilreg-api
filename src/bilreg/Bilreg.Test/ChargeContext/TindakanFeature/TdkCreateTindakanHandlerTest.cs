@@ -675,4 +675,130 @@ public class TdkCreateTindakanHandlerTest
             x => x.BuildJson(It.Is<TindakanModel>(t => t.TindakanId == result.TindakanId), "PEG-001"),
             Times.Once);
     }
+
+    [Fact]
+    public async Task GivenOrderTdkId_WhenCreate_ThenBindsOrderReffExecutesOrderAndUpsertsChartOrderImple()
+    {
+        // Arrange
+        SetupBasicMasterData(nilaiTarifKomp: 50000m);
+        var orderTdkRepoMock = new Mock<IOrderTdkRepo>();
+        var sutWithOrder = new TindakanCreateHandler(
+            _tindakanRepoMock.Object,
+            _regRepoMock.Object,
+            _layananRepoMock.Object,
+            _nilaiTarifRepoMock.Object,
+            _komponenRepoMock.Object,
+            _ppaRepoMock.Object,
+            _tarifRepoMock.Object,
+            _jaminanRepoMock.Object,
+            trsBillingRepo: null,
+            _addBillAppServiceMock.Object,
+            _mapJaminanJkRepoMock.Object,
+            _jurnalRepoMock.Object,
+            _tglJamProviderMock.Object,
+            new Bilreg.Application.Shared.BillingLockFeature.NullBillingLockValidationService(),
+            orderTdkRepo: orderTdkRepoMock.Object);
+
+        var order = new OrderTdkModel(
+            "ORD-01",
+            new DateTime(2026, 10, 16, 9, 0, 0),
+            PasienModel.Default.ToReff(),
+            new RegReff("REG-01", "P01", "Pasien Test"),
+            new PpaReff("PPA-01", "dr. Budi"),
+            new LayananReff("LYN-01", "Poli Umum"),
+            new TarifReff("TRF-01", "Pemeriksaan Dokter"),
+            qty: 1,
+            freeTextOrder: "Catatan klinis",
+            chartId: "CHART-01",
+            chartOrderId: "CO-01",
+            reffId: "KP-01",
+            noUrut: 1,
+            statusOrder: StatusOrderEnum.Ordered,
+            auditTrail: AuditTrailType.Default);
+
+        orderTdkRepoMock.Setup(x => x.LoadEntity(It.Is<IOrderTdkKey>(k => k.OrderTdkId == "ORD-01")))
+            .Returns(MayBe.From(order));
+
+        var cmd = new TdkCreateTindakanCmd(
+            "REG-01",
+            "LYN-01",
+            "NT-01",
+            "USER-01",
+            [new TdkCreateTindakanPpaCmd("KOMP-01", "PPA-01")],
+            PakaiBedId: "",
+            Qty: 1,
+            IsDiskonDokter: false,
+            ListKomponenDiskon: null,
+            OrderTdkId: "ORD-01");
+
+        // Act
+        var result = await sutWithOrder.Handle(cmd, CancellationToken.None);
+
+        // Assert
+        result.TindakanId.Should().NotBeNullOrWhiteSpace();
+        order.StatusOrder.Should().Be(StatusOrderEnum.Executed);
+        orderTdkRepoMock.Verify(x => x.SaveChanges(It.Is<OrderTdkModel>(o => o.OrderTdkId == "ORD-01")), Times.Once);
+        orderTdkRepoMock.Verify(x => x.UpsertChartOrderImple("CHART-01", "KP-01", result.TindakanId), Times.Once);
+        _tindakanRepoMock.Verify(x => x.SaveChanges(It.Is<TindakanModel>(t => t.OrderTindakanId == "ORD-01")), Times.Once);
+    }
+
+    [Fact]
+    public async Task GivenOrderTdkNotOrdered_WhenCreate_ThenThrowsInvalidOperationException()
+    {
+        // Arrange
+        SetupBasicMasterData(nilaiTarifKomp: 50000m);
+        var orderTdkRepoMock = new Mock<IOrderTdkRepo>();
+        var sutWithOrder = new TindakanCreateHandler(
+            _tindakanRepoMock.Object,
+            _regRepoMock.Object,
+            _layananRepoMock.Object,
+            _nilaiTarifRepoMock.Object,
+            _komponenRepoMock.Object,
+            _ppaRepoMock.Object,
+            _tarifRepoMock.Object,
+            _jaminanRepoMock.Object,
+            trsBillingRepo: null,
+            _addBillAppServiceMock.Object,
+            _mapJaminanJkRepoMock.Object,
+            _jurnalRepoMock.Object,
+            _tglJamProviderMock.Object,
+            new Bilreg.Application.Shared.BillingLockFeature.NullBillingLockValidationService(),
+            orderTdkRepo: orderTdkRepoMock.Object);
+
+        var order = new OrderTdkModel(
+            "ORD-01",
+            new DateTime(2026, 10, 16, 9, 0, 0),
+            PasienModel.Default.ToReff(),
+            new RegReff("REG-01", "P01", "Pasien Test"),
+            new PpaReff("PPA-01", "dr. Budi"),
+            new LayananReff("LYN-01", "Poli Umum"),
+            new TarifReff("TRF-01", "Pemeriksaan Dokter"),
+            qty: 1,
+            freeTextOrder: "Catatan klinis",
+            chartId: "CHART-01",
+            chartOrderId: "CO-01",
+            reffId: "KP-01",
+            noUrut: 1,
+            statusOrder: StatusOrderEnum.Executed,
+            auditTrail: AuditTrailType.Default);
+
+        orderTdkRepoMock.Setup(x => x.LoadEntity(It.Is<IOrderTdkKey>(k => k.OrderTdkId == "ORD-01")))
+            .Returns(MayBe.From(order));
+
+        var cmd = new TdkCreateTindakanCmd(
+            "REG-01",
+            "LYN-01",
+            "NT-01",
+            "USER-01",
+            [new TdkCreateTindakanPpaCmd("KOMP-01", "PPA-01")],
+            OrderTdkId: "ORD-01");
+
+        // Act
+        var act = () => sutWithOrder.Handle(cmd, CancellationToken.None);
+
+        // Assert
+        await act.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("*Ordered*");
+        _tindakanRepoMock.Verify(x => x.SaveChanges(It.IsAny<TindakanModel>()), Times.Never);
+    }
 }

@@ -355,6 +355,8 @@
     <Build Include="BedUsageContext\RoomRateFeature\ta_kamar_tipe.sql" />
     <Build Include="ChargeContext\TarifFeature\BILRG_NilaiTarif.sql" />
     <Build Include="ChargeContext\BILRG_OrderTdk.sql" />
+    <Build Include="ChargeContext\TindakanFeature\BILRG_OrderTdk.sql" />
+    <Build Include="ChargeContext\TindakanFeature\BILRG_OrderTdk_EmrIntegration_Alter.sql" />
     <Build Include="ChargeContext\TarifFeature\BILRG_NilaiTarifKomponen.sql" />
     <None Include="LabContext\LabOrderFeature\BILRG_LabOrder.sql" />
     <None Include="LabContext\LabOrderFeature\BILRG_LabOrderItem.sql" />

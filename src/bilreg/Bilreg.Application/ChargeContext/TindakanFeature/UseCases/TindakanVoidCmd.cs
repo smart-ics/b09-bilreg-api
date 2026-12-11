@@ -36,6 +36,7 @@ public class TindakanVoidHandler : IRequestHandler<TindakanVoidCmd>
     private readonly IPakaiBrgInternalService? _pakaiBrgInternalService;
     private readonly IEmrLabelOutboundEnqueueService? _emrLabelEnqueueService;
     private readonly ITindakanEmrLabelUpdater? _emrLabelUpdater;
+    private readonly IOrderTdkRepo? _orderTdkRepo;
 
     public TindakanVoidHandler(ITindakanRepo tdkRepo,
         ITataRekeningRepo tataRekeningRepo,
@@ -47,7 +48,8 @@ public class TindakanVoidHandler : IRequestHandler<TindakanVoidCmd>
         ITindakanBarangRepo? tindakanBarangRepo = null,
         IPakaiBrgInternalService? pakaiBrgInternalService = null,
         IEmrLabelOutboundEnqueueService? emrLabelEnqueueService = null,
-        ITindakanEmrLabelUpdater? emrLabelUpdater = null)
+        ITindakanEmrLabelUpdater? emrLabelUpdater = null,
+        IOrderTdkRepo? orderTdkRepo = null)
     {
         _tdkRepo = tdkRepo;
         _tataRekeningRepo = tataRekeningRepo;
@@ -60,6 +62,18 @@ public class TindakanVoidHandler : IRequestHandler<TindakanVoidCmd>
         _pakaiBrgInternalService = pakaiBrgInternalService;
         _emrLabelEnqueueService = emrLabelEnqueueService;
         _emrLabelUpdater = emrLabelUpdater;
+        _orderTdkRepo = orderTdkRepo;
+    }
+
+    public TindakanVoidHandler(ITindakanRepo tdkRepo,
+        ITataRekeningRepo tataRekeningRepo,
+        IAuditRepo auditRepo, 
+        ITglJamProvider tglJamProvider, 
+        ITrsBillingRepo trsBillingRepo, 
+        IJurnalRepo jurnalRepo,
+        IBillingLockValidationService billingLockValidator)
+        : this(tdkRepo, tataRekeningRepo, auditRepo, tglJamProvider, trsBillingRepo, jurnalRepo, billingLockValidator, null, null, null, null, null)
+    {
     }
 
     public TindakanVoidHandler(ITindakanRepo tdkRepo,
@@ -68,7 +82,7 @@ public class TindakanVoidHandler : IRequestHandler<TindakanVoidCmd>
         ITglJamProvider tglJamProvider, 
         ITrsBillingRepo trsBillingRepo, 
         IJurnalRepo jurnalRepo)
-        : this(tdkRepo, tataRekeningRepo, auditRepo, tglJamProvider, trsBillingRepo, jurnalRepo, new NullBillingLockValidationService(), null, null, null, null)
+        : this(tdkRepo, tataRekeningRepo, auditRepo, tglJamProvider, trsBillingRepo, jurnalRepo, new NullBillingLockValidationService(), null, null, null, null, null)
     {
     }
 
@@ -77,7 +91,7 @@ public class TindakanVoidHandler : IRequestHandler<TindakanVoidCmd>
         ITrsBillingRepo trsBillingRepo, 
         IJurnalRepo jurnalRepo,
         ITataRekeningRepo tataRekeningRepo)
-        : this(tdkRepo, tataRekeningRepo, auditRepo, tglJamProvider, trsBillingRepo, jurnalRepo, new NullBillingLockValidationService(), null, null, null, null)
+        : this(tdkRepo, tataRekeningRepo, auditRepo, tglJamProvider, trsBillingRepo, jurnalRepo, new NullBillingLockValidationService(), null, null, null, null, null)
     {
     }
 
@@ -140,6 +154,38 @@ public class TindakanVoidHandler : IRequestHandler<TindakanVoidCmd>
             _jurnalRepo.DeleteEntity(JurnalType.Key(tdk.TindakanId));
         }
 
+        if (_orderTdkRepo != null && !string.IsNullOrWhiteSpace(tdk.OrderTindakanId) && tdk.OrderTindakanId != "-")
+        {
+            var orderOpt = _orderTdkRepo.LoadEntity(OrderTdkModel.Key(tdk.OrderTindakanId));
+            if (orderOpt.HasValue)
+            {
+                var order = orderOpt.Value;
+                if (order.StatusOrder == StatusOrderEnum.Executed)
+                {
+                    order.Reopen(request.UserId, occurredAt);
+                    _orderTdkRepo.SaveChanges(order);
+                }
+
+                if (!string.IsNullOrWhiteSpace(order.ReffId))
+                {
+                    var peerOrders = _orderTdkRepo.ListDataByChartOrder(order.ChartOrderId, order.ReffId)?.ToList() ?? [];
+                    var remainingExecuted = peerOrders.FirstOrDefault(x => x.StatusOrder == StatusOrderEnum.Executed && x.OrderTdkId != order.OrderTdkId);
+
+                    if (remainingExecuted is null)
+                    {
+                        _orderTdkRepo.DeleteChartOrderImple(order.ChartId, order.ReffId);
+                    }
+                    else
+                    {
+                        // Update ImpleID ke TindakanId lain yang masih Executed
+                        var remainingTdk = _tdkRepo.ListData(order.Reg)?.FirstOrDefault(x => x.OrderTdkId == remainingExecuted.OrderTdkId);
+                        var remainingTdkId = remainingTdk?.TindakanId ?? string.Empty;
+                        _orderTdkRepo.UpsertChartOrderImple(order.ChartId, order.ReffId, remainingTdkId);
+                    }
+                }
+            }
+        }
+
         // Cascading void for BOM items, stock, and bills
         if (_tindakanBarangRepo != null)
         {
@@ -185,7 +231,6 @@ public class TindakanVoidHandler : IRequestHandler<TindakanVoidCmd>
         {
             _tataRekeningRepo.SaveChanges(tataRekening);
         }
-
         var audit = CreateAudit(tdk, snapshotJson, request);
         _auditRepo.SaveChanges(audit);
 

@@ -269,6 +269,8 @@ public static class InfrastructureService
             .AddScoped<ITransferReceivableService, TransferReceivableService>()
             .AddScoped<IUsmanGetTokenService,  UsmanGetTokenService>()
             .AddScoped<IUsmanGetUserService, UsmanGetUserService>()
+            .AddScoped<IUsmanConsumerDal, UsmanConsumerDal>()
+            .AddScoped<IUsmanConsumerValidator, UsmanConsumerValidator>()
             .AddScoped<ISmassTokenService, SmassTokenService>()
             .AddScoped<ISmassAssessmentGateway, SmassAssessmentGateway>()
             .AddScoped<IEmrLabelGateway, EmrLabelGateway>()

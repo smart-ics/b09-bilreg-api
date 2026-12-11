@@ -35,12 +35,20 @@ public record TdkCreateTindakanCmd(string RegId,
     IEnumerable<TdkCreateTindakanPpaCmd> ListPpa,
     string PakaiBedId = "", int Qty = 1,
     bool IsDiskonDokter = false,
-    IEnumerable<TdkCreateTindakanKomponenDiskonCmd>? ListKomponenDiskon = null) 
+    IEnumerable<TdkCreateTindakanKomponenDiskonCmd>? ListKomponenDiskon = null,
+    string OrderTdkId = "") 
     : IRequest<TindakanCreateRespose>, IRegKey, ILayananKey, INilaiTarifKey
 {
     public TdkCreateTindakanCmd(string regId, string layananId, string nilaiTarifId, string userId,
         IEnumerable<TdkCreateTindakanPpaCmd> listPpa, int qty, bool isDiskonDokter = false)
-        : this(regId, layananId, nilaiTarifId, userId, listPpa, "", qty, isDiskonDokter, null)
+        : this(regId, layananId, nilaiTarifId, userId, listPpa, "", qty, isDiskonDokter, null, "")
+    {
+    }
+
+    public TdkCreateTindakanCmd(string regId, string layananId, string nilaiTarifId, string userId,
+        IEnumerable<TdkCreateTindakanPpaCmd> listPpa, string pakaiBedId, int qty, bool isDiskonDokter,
+        IEnumerable<TdkCreateTindakanKomponenDiskonCmd>? listKomponenDiskon)
+        : this(regId, layananId, nilaiTarifId, userId, listPpa, pakaiBedId, qty, isDiskonDokter, listKomponenDiskon, "")
     {
     }
 }
@@ -72,6 +80,7 @@ public class TindakanCreateHandler : IRequestHandler<TdkCreateTindakanCmd, Tinda
     private readonly IEmrLabelOutboundEnqueueService? _emrLabelEnqueueService;
     private readonly ITindakanEmrLabelPayloadBuilder? _emrLabelPayloadBuilder;
     private readonly ICurrentUserContext? _currentUserContext;
+    private readonly IOrderTdkRepo? _orderTdkRepo;
 
     public TindakanCreateHandler(ITindakanRepo tindakanRepo,
         IRegRepo regRepo, ILayananRepo layananRepo, INilaiTarifRepo nilaiTarifRepo,
@@ -88,7 +97,8 @@ public class TindakanCreateHandler : IRequestHandler<TdkCreateTindakanCmd, Tinda
         IGroupRekRepo? groupRekRepo = null,
         IEmrLabelOutboundEnqueueService? emrLabelEnqueueService = null,
         ITindakanEmrLabelPayloadBuilder? emrLabelPayloadBuilder = null,
-        ICurrentUserContext? currentUserContext = null)
+        ICurrentUserContext? currentUserContext = null,
+        IOrderTdkRepo? orderTdkRepo = null)
     {
         _tindakanRepo = tindakanRepo;
         _regRepo = regRepo;
@@ -110,6 +120,7 @@ public class TindakanCreateHandler : IRequestHandler<TdkCreateTindakanCmd, Tinda
         _emrLabelEnqueueService = emrLabelEnqueueService;
         _emrLabelPayloadBuilder = emrLabelPayloadBuilder;
         _currentUserContext = currentUserContext;
+        _orderTdkRepo = orderTdkRepo;
     }
 
     public TindakanCreateHandler(ITindakanRepo tindakanRepo,
@@ -122,7 +133,7 @@ public class TindakanCreateHandler : IRequestHandler<TdkCreateTindakanCmd, Tinda
         IJurnalRepo jurnalRepo,
         ITglJamProvider tglJamProvider,
         IBillingLockValidationService billingLockValidator)
-        : this(tindakanRepo, regRepo, layananRepo, nilaiTarifRepo, komponenRepo, ppaRepo, tarifRepo, jaminanRepo, trsBillingRepo, addBillAppService, mapJaminanJkRepo, jurnalRepo, tglJamProvider, billingLockValidator, null, null, null, null, null, null)
+        : this(tindakanRepo, regRepo, layananRepo, nilaiTarifRepo, komponenRepo, ppaRepo, tarifRepo, jaminanRepo, trsBillingRepo, addBillAppService, mapJaminanJkRepo, jurnalRepo, tglJamProvider, billingLockValidator, null, null, null, null, null, null, null)
     {
     }
 
@@ -134,7 +145,7 @@ public class TindakanCreateHandler : IRequestHandler<TdkCreateTindakanCmd, Tinda
         IMapJaminanJkRepo mapJaminanJkRepo, 
         IJurnalRepo jurnalRepo,
         ITglJamProvider tglJamProvider)
-        : this(tindakanRepo, regRepo, layananRepo, nilaiTarifRepo, komponenRepo, ppaRepo, tarifRepo, jaminanRepo, null, addBillAppService, mapJaminanJkRepo, jurnalRepo, tglJamProvider, new NullBillingLockValidationService(), null, null, null, null, null, null)
+        : this(tindakanRepo, regRepo, layananRepo, nilaiTarifRepo, komponenRepo, ppaRepo, tarifRepo, jaminanRepo, null, addBillAppService, mapJaminanJkRepo, jurnalRepo, tglJamProvider, new NullBillingLockValidationService(), null, null, null, null, null, null, null)
     {
     }
 
@@ -188,6 +199,25 @@ public class TindakanCreateHandler : IRequestHandler<TdkCreateTindakanCmd, Tinda
         var diskonMap = request.ListKomponenDiskon?.ToDictionary(x => x.KomponenId, x => x.Diskon);
         var tindakan = TindakanModel.Create(reg, layanan, nilaiTarif, listPpa, request.UserId, occurredAt, request.PakaiBedId, qty, request.IsDiskonDokter, diskonMap);
 
+        OrderTdkModel? orderTdk = null;
+        if (!string.IsNullOrWhiteSpace(request.OrderTdkId))
+        {
+            if (_orderTdkRepo is null)
+                throw new InvalidOperationException("IOrderTdkRepo is not configured for order execution");
+
+            orderTdk = _orderTdkRepo.LoadEntity(OrderTdkModel.Key(request.OrderTdkId))
+                .Match(
+                    onSome: x => x,
+                    onNone: () => throw new KeyNotFoundException($"Order Tindakan {request.OrderTdkId} not found")
+                );
+
+            if (orderTdk.StatusOrder != StatusOrderEnum.Ordered)
+                throw new InvalidOperationException($"Hanya order berstatus Ordered yang dapat dieksekusi. Status saat ini: {orderTdk.StatusOrder}");
+
+            tindakan.SetOrderTdkReff(orderTdk.OrderTdkId, orderTdk.OrderTdkDate);
+            orderTdk.Execute(request.UserId, occurredAt);
+        }
+
         //  WRITE
         using var trans = TransHelper.NewScope();
         var trsBilling = _addBillAppService.FromTindakan(tindakan, reg, tarif, jaminan, listKomp, occurredAt);
@@ -203,6 +233,15 @@ public class TindakanCreateHandler : IRequestHandler<TdkCreateTindakanCmd, Tinda
             _trsBillingRepo.SaveChanges(trsBilling);
         }
         _jurnalRepo.SaveChanges(jurnal);
+
+        if (orderTdk != null && _orderTdkRepo != null)
+        {
+            _orderTdkRepo.SaveChanges(orderTdk);
+            if (!string.IsNullOrWhiteSpace(orderTdk.ReffId))
+            {
+                _orderTdkRepo.UpsertChartOrderImple(orderTdk.ChartId, orderTdk.ReffId, tindakan.TindakanId);
+            }
+        }
 
         // BOM Expansion & Stock Allocation / Pending / Separate Billing
         if (_tindakanBomProcessor != null)
@@ -275,7 +314,6 @@ public class TindakanCreateHandler : IRequestHandler<TdkCreateTindakanCmd, Tinda
                 payloadJson: labelPayloadJson,
                 createdAt: occurredAt);
         }
-
         trans.Complete();
 
         //  RESPONSE
