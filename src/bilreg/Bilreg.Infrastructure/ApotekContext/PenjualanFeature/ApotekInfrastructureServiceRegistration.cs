@@ -20,7 +20,7 @@ public static class ApotekInfrastructureServiceRegistration
         // Service Adapters & Ports
         services.AddScoped<ITrkTarifPricingPort, TrkTarifPricingAdapter>();
         services.AddScoped<ITrkBillingChargePort, TrkBillingChargeAdapter>();
-        services.AddScoped<ITataRekeningInvoicePermissionPort, DenyTataRekeningInvoicePermissionPort>();
+        services.AddScoped<ITataRekeningInvoicePermissionPort, TataRekeningInvoicePermissionAdapter>();
         services.AddScoped<IFornasCheckPort, DefaultFornasCheckPort>();
         services.AddScoped<IPaymentClearancePort, FailClosedPaymentClearancePort>();
 

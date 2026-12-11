@@ -35,7 +35,7 @@ public sealed class RajalAntrolSyncService : IRajalAntrolSyncService
         {
             var grupJaminan = _getGrupJaminanJetliService.Execute(
                 new GetGrupJaminanJetliRequest(ctx.TipeJaminan.ToReff()));
-            var jenisPasien = grupJaminan?.GroupJaminanId == "JKN" ? 1 : 0;
+            var jenisPasien = grupJaminan?.GroupJaminanId == "JKN" ? 0 : 1;
             var isPasienBaru = DateOnly.FromDateTime(ctx.Pasien.TglMedRec) == ctx.Reg.RegDate;
 
             var (jenisKunjungan, noRujukanBpjs, noKartuBpjs) = ResolveBpjsFields(ctx, jenisPasien);
@@ -158,8 +158,8 @@ public sealed class RajalAntrolSyncService : IRajalAntrolSyncService
         RajalAntrolWalkInContext ctx,
         int jenisPasien)
     {
-        if (jenisPasien == 0)
-            return (0, string.Empty, string.Empty);
+        if (jenisPasien == 1)
+            return (1, string.Empty, string.Empty);
 
         var jenisKunjungan = ctx.JenisKunjungan is >= 1 and <= 4
             ? ctx.JenisKunjungan.Value

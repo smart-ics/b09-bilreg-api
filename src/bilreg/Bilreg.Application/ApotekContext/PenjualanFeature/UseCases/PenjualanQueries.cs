@@ -49,10 +49,14 @@ public record PenjualanHistoryQry(
 public class PenjualanGetByIdHandler : IRequestHandler<PenjualanGetByIdQry, PenjualanDetailResponse?>
 {
     private readonly IPenjualanRepo _penjualanRepo;
+    private readonly ITataRekeningInvoicePermissionPort? _permissionPort;
 
-    public PenjualanGetByIdHandler(IPenjualanRepo penjualanRepo)
+    public PenjualanGetByIdHandler(
+        IPenjualanRepo penjualanRepo,
+        ITataRekeningInvoicePermissionPort? permissionPort = null)
     {
         _penjualanRepo = penjualanRepo;
+        _permissionPort = permissionPort;
     }
 
     public Task<PenjualanDetailResponse?> Handle(PenjualanGetByIdQry request, CancellationToken cancellationToken)
@@ -63,7 +67,11 @@ public class PenjualanGetByIdHandler : IRequestHandler<PenjualanGetByIdQry, Penj
         if (!modelOpt.HasValue)
             return Task.FromResult<PenjualanDetailResponse?>(null);
 
-        var response = PenjualanDetailResponse.FromModel(modelOpt.Value);
+        var model = modelOpt.Value;
+        var isBillingClosed = !string.IsNullOrWhiteSpace(model.TrsChargeId)
+            && !(_permissionPort?.AllowsModification(model.TrsChargeId) ?? true);
+
+        var response = PenjualanDetailResponse.FromModel(model, isBillingClosed);
         return Task.FromResult<PenjualanDetailResponse?>(response);
     }
 }

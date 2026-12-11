@@ -27,7 +27,7 @@ Referenced ISSUE:
 
 Keputusan yang dikonsumsi dari `FEASIBILITY-ASSESSMENT`:
 - `GAP-001`: Klien HTTP Antrol di `b09-bilreg-api` menggunakan `JetliOptions` (`Jetli:BaseApiUrl`).
-- `GAP-002`: Khusus Rawat Jalan; alur `GET /api/Antrol/Status/{generateId}` → kondisional `POST /api/Antrol/Add` → `POST /api/Antrol/Task` (`taskId = 3`); klasifikasi `jenisPasien` (`1` jika `GroupJaminanId == "JKN"`, `0` selain itu); non-blocking.
+- `GAP-002`: Khusus Rawat Jalan; alur `GET /api/Antrol/Status/{generateId}` → kondisional `POST /api/Antrol/Add` → `POST /api/Antrol/Task` (`taskId = 3`); klasifikasi `jenisPasien` (`0` jika `GroupJaminanId == "JKN"`, `1` selain itu); non-blocking.
 - `GAP-003` & `OQ-001`: Field opsional (`JenisKunjungan`, `NoRujukanBpjs`, `NoKartuBpjs`) pada `RegJalanWalkInCommand` dikirim oleh frontend dari `eligibilityDataCurrent`.
 - `GAP-004` & `GAP-005`: Pada void registrasi Rawat Jalan (`RegJalanBatalHandler`), validasi `JenisReg == JenisRegEnum.RegJalan`, resolusi `generateId` (`BookingId` jika dari booking, `RegId` jika registrasi langsung), fallback `keterangan` non-kosong, eksekusi `POST /api/Antrol/BatalPasien` secara non-blocking.
 - `OQ-002`: Fallback pasien BPJS tanpa data eligibility (`jenisKunjungan = 1`, `noRujukanBpjs = ""`, `noKartuBpjs` dari `PesertaJaminanId`/`polis.NoPolis`), error Antrol non-blocking.
@@ -80,11 +80,11 @@ Keputusan yang dikonsumsi dari `FEASIBILITY-ASSESSMENT`:
    - `noAntrian`: `antrian.FormatClinicQueueLabel(antEntry.NoUrut)`
    - `generateId`: `reg.RegId`
    - `pasienId`: `reg.Pasien.PasienId`
-   - `jenisPasien`: `1` jika `IGetGrupJaminanJetliService.Execute(new GetGrupJaminanJetliRequest(tipeJaminan.ToReff())).GroupJaminanId == "JKN"`, selain itu `0`.
+   - `jenisPasien`: `0` jika `IGetGrupJaminanJetliService.Execute(new GetGrupJaminanJetliRequest(tipeJaminan.ToReff())).GroupJaminanId == "JKN"`, selain itu `1`.
    - `isPasienBaru`: `DateOnly.FromDateTime(pasien.TglMedRec) == reg.RegDate`.
-   - Jika `jenisPasien == 0` (Non-BPJS):
-     - `jenisKunjungan = 0`, `noRujukanBpjs = ""`, `noKartuBpjs = ""`.
-   - Jika `jenisPasien == 1` (BPJS):
+   - Jika `jenisPasien == 1` (Non-BPJS):
+     - `jenisKunjungan = 1`, `noRujukanBpjs = ""`, `noKartuBpjs = ""`.
+   - Jika `jenisPasien == 0` (BPJS):
      - `jenisKunjungan`: `request.JenisKunjungan` jika bernilai `1`–`4`, selain itu fallback `1` (Rujukan FKTP).
      - `noRujukanBpjs`: `request.NoRujukanBpjs?.Trim() ?? ""`.
      - `noKartuBpjs`: nilai non-kosong & bukan `"-"` pertama dari `[request.NoKartuBpjs, request.PesertaJaminanId, polis.NoPolis]`, fallback `""`.
@@ -196,8 +196,8 @@ Tidak memerlukan migrasi database. Perubahan kontrak API `POST api/Reg/rajalWalk
 1. Simpan registrasi langsung Rawat Jalan (`rajalWalkIn` & `rajalWalkIn/direct`) mengecek `GET /api/Antrol/Status/{regId}` setelah commit DB:
    - Bila `isSent == true`, langsung memanggil `POST /api/Antrol/Task` (`taskId = 3`) tanpa memanggil `Add`.
    - Bila `isSent == false`, memanggil `POST /api/Antrol/Add` lalu `POST /api/Antrol/Task` (`taskId = 3`) apabila `Add` berhasil.
-2. Klasifikasi `jenisPasien` menghasilkan `1` untuk BPJS (`GroupJaminanId == "JKN"`) dan `0` untuk selain BPJS; `isPasienBaru` bernilai `true` jika `TglMedRec` sama dengan `RegDate` dan `false` selain itu.
-3. Pasien Non-BPJS mengirim `jenisKunjungan = 0`, `noRujukanBpjs = ""`, `noKartuBpjs = ""`; pasien BPJS meneruskan `jenisKunjungan`, `noRujukanBpjs`, `noKartuBpjs` dari payload (dengan fallback `jenisKunjungan = 1`, `noRujukanBpjs = ""`, `noKartuBpjs` dari `PesertaJaminanId`/`polis.NoPolis` bila tidak tersedia).
+2. Klasifikasi `jenisPasien` menghasilkan `0` untuk BPJS (`GroupJaminanId == "JKN"`) dan `1` untuk selain BPJS; `isPasienBaru` bernilai `true` jika `TglMedRec` sama dengan `RegDate` dan `false` selain itu.
+3. Pasien Non-BPJS mengirim `jenisKunjungan = 1`, `noRujukanBpjs = ""`, `noKartuBpjs = ""`; pasien BPJS meneruskan `jenisKunjungan`, `noRujukanBpjs`, `noKartuBpjs` dari payload (dengan fallback `jenisKunjungan = 1`, `noRujukanBpjs = ""`, `noKartuBpjs` dari `PesertaJaminanId`/`polis.NoPolis` bila tidak tersedia).
 4. Void registrasi Rawat Jalan (`rajalBatal`) hanya memanggil `POST /api/Antrol/BatalPasien` untuk `JenisReg == JenisRegEnum.RegJalan`, menggunakan `BookingId` sebagai `generateId` bila berasal dari booking dan `RegId` bila registrasi langsung, serta fallback `keterangan` non-kosong bila `VoidReason` kosong.
 5. Kegagalan/timeout pada endpoint Antrol mana pun (atau `BaseApiUrl` kosong) tidak menggagalkan respons simpan registrasi maupun void di `b09-bilreg-api` dan tercatat di log.
 6. Registrasi IGD (`RegDaruratCreateCmd`), Ranap (`AdmisiRanapContext`), dan booking (`RegJalanByBookingCmd`) tidak memanggil layanan Antrol.

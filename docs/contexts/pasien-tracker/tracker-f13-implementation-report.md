@@ -62,7 +62,7 @@ Business risk without the adapter: concurrent/divergent allocation across deskto
 | Legacy map is transitional allocator | `ReserveForBooking` / `ReserveForRegistration` delegate to existing resolvers | adapter + `AntrianMapWith*Resolver` |
 | `IsTerpakai` ≠ lifecycle | Documented non-equivalence; no status mapping code | `TRACKER-COMPATIBILITY.md` §4 |
 | Free-slot predicate single | `IsFreeSlot()` = `!IsTerpakai && ReffId.Trim()==""` | `AntrianMapDetilModel` + both resolvers |
-| Void re-free for reuse | `Void()` clears reff to `""`, `IsTerpakai=false`, Flag=`AUTO` | `AntrianMapDetilModel.Void` |
+| Void burns slot (non-reusable) | `Void()` marks slot burned/non-reusable (`ReffId="-"`, `IsTerpakai=true`, `Flag="AUTO"`) for legacy FO desktop compatibility | `AntrianMapDetilModel.Void` |
 | BR-TRK-009c | `Release` voids map only; never deletes Tracker | adapter `Release` + cancel/delete handlers |
 | Reg-by-booking map parity | Project map Reff Booking→Reg | `ProjectSourceReffForRegistration` |
 | Hidok exception | External number → queue only, no map write | `AcceptExternalNumber` |
@@ -92,7 +92,7 @@ Business risk without the adapter: concurrent/divergent allocation across deskto
 ### Domain
 | Path | Change |
 |---|---|
-| `AntrianMapDetilModel.cs` | `IsFreeSlot()`; `Void()` frees slot (`ReffId=""`, `IsTerpakai=false`) |
+| `AntrianMapDetilModel.cs` | `IsFreeSlot()`; `Void()` marks slot burned/non-reusable (`ReffId="-"`, `IsTerpakai=true`, `Flag="AUTO"`) |
 
 ### Application — resolvers (predicate only)
 | Path | Change |
@@ -121,8 +121,8 @@ Resolvers remain registered; they are **internal dependencies of the adapter**, 
 ### Tests
 | Path | Role |
 |---|---|
-| `QueueNumberCompatibilityAdapterTest.cs` | **New** — same NoUrut reserve+project; occupied map + Waiting valid; Release frees; QueueSession authority throws |
-| `AntrianMapModelTest.cs` | VoidSlot expects `ReffId=""`, `IsTerpakai=false` |
+| `QueueNumberCompatibilityAdapterTest.cs` | **New** — same NoUrut reserve+project; occupied map + Waiting valid; Release marks slot burned/non-reusable; QueueSession authority throws |
+| `AntrianMapModelTest.cs` | VoidSlot expects `ReffId="-"`, `IsTerpakai=true` (burned/non-reusable) |
 | `BookingCreateSoftDuplicateHandlerTest.cs` | Injects adapter mock |
 | `DeleteBookingWorkflowTest.cs` | Injects adapter mock |
 | `RegJalanBatalHandlerTest.cs` | Injects adapter mock |
@@ -133,7 +133,7 @@ Resolvers remain registered; they are **internal dependencies of the adapter**, 
 
 1. **Single reservation identity:** After Booking/Walk-in/Ubah, `reserved.NoUrut == AntrianEntry.NoUrut == booking/reg NoAntrian` for that transaction.
 2. **Valid post-booking state:** map `IsTerpakai=true` **and** entry `AntrianStatus=Waiting` is correct, not a bug.
-3. **Released slots are reusable:** after `Release`/`VoidSlot`, resolvers see the slot again via `IsFreeSlot()`.
+3. **Released slots are burned / non-reusable:** after `Release`/`VoidSlot`, the slot is marked `ReffId = "-"`, `IsTerpakai = true` (`IsFreeSlot() == false`) so resolvers never reallocate that number, preserving legacy FO desktop compatibility.
 4. **Reg-by-booking:** queue entry retags `BOK`→`REG`; map `fs_kd_trs_gen` also moves to RegId when the map header is found.
 5. **Hidok:** may create a queue entry without a map dual-write; documented exception, not a peer allocator policy.
 6. **Cancels:** map release + queue `RemoveEntry` do not delete Tracker (F-02 / BR-TRK-009c still hold).

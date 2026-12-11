@@ -336,4 +336,211 @@ public class PenjualanModelTest
             DateTime.Now, []);
         actWalkIn.Should().Throw<ApotekDomainException>();
     }
+
+    [Fact]
+    public void CanBeModified_returns_true_when_all_guards_pass()
+    {
+        var model = PenjualanModel.CreateDirect(
+            "REG1", "Pasien", "DOK1", "APT1", "00000", "3", "USR1",
+            DateTime.Now, CreateSampleItems());
+
+        model.CanBeModified(tataRekeningAllows: true).Should().BeTrue();
+        model.CanBeModified(tataRekeningAllows: false).Should().BeTrue("no TrsChargeId is linked");
+
+        model.SetChargeId("CHG001");
+        model.CanBeModified(tataRekeningAllows: true).Should().BeTrue();
+    }
+
+    [Fact]
+    public void CanBeModified_and_Update_reject_voided_transaction()
+    {
+        var model = PenjualanModel.CreateDirect(
+            "REG1", "Pasien", "DOK1", "APT1", "00000", "3", "USR1",
+            DateTime.Now, CreateSampleItems());
+        model.Void("ADMIN", DateTime.Now, "Batal", tataRekeningAllows: true);
+
+        model.CanBeModified(tataRekeningAllows: true).Should().BeFalse();
+
+        var act = () => model.Update(CreateSampleItems(), tataRekeningAllows: true);
+        act.Should().Throw<ApotekDomainException>()
+            .WithMessage("*void*");
+    }
+
+    [Fact]
+    public void CanBeModified_and_Update_reject_financially_cleared_transaction()
+    {
+        var model = PenjualanModel.CreateDirect(
+            "REG1", "Pasien", "DOK1", "APT1", "00000", "3", "USR1",
+            DateTime.Now, CreateSampleItems());
+        model.SetPaymentClearance("KW001", kas: model.GrandTotal, bank: 0, kartuKredit: 0);
+
+        model.CanBeModified(tataRekeningAllows: true).Should().BeFalse();
+
+        var act = () => model.Update(CreateSampleItems(), tataRekeningAllows: true);
+        act.Should().Throw<ApotekDomainException>()
+            .WithMessage("*kwitansi*");
+    }
+
+    [Fact]
+    public void CanBeModified_and_Update_reject_handed_over_transaction()
+    {
+        var model = PenjualanModel.CreateDirect(
+            "REG1", "Pasien", "DOK1", "APT1", "00000", "3", "USR1",
+            DateTime.Now, CreateSampleItems());
+        model.UpdateHandoverInfo(new DateTime(2026, 10, 19, 9, 0, 0), "09:00:00", "PETUGAS", "DI001");
+
+        model.CanBeModified(tataRekeningAllows: true).Should().BeFalse();
+
+        var act = () => model.Update(CreateSampleItems(), tataRekeningAllows: true);
+        act.Should().Throw<ApotekDomainException>()
+            .WithMessage("*diserahkan*");
+    }
+
+    [Fact]
+    public void CanBeModified_and_Update_reject_when_tata_rekening_blocks_with_charge_id()
+    {
+        var model = PenjualanModel.CreateDirect(
+            "REG1", "Pasien", "DOK1", "APT1", "00000", "3", "USR1",
+            DateTime.Now, CreateSampleItems());
+        model.SetChargeId("CHG001");
+
+        model.CanBeModified(tataRekeningAllows: false).Should().BeFalse();
+
+        var act = () => model.Update(CreateSampleItems(), tataRekeningAllows: false);
+        act.Should().Throw<ApotekDomainException>()
+            .WithMessage("*Tata Rekening*");
+    }
+
+    [Fact]
+    public void Update_Jenis1_updates_dokter_items_and_totals_while_preserving_identity()
+    {
+        var model = PenjualanModel.CreateFromTelaah(
+            "ARX001", "REG001", "Budi", "DOK1", "APT1", "POLI1", "JKN00", "3", "USR1",
+            new DateTime(2026, 10, 18, 10, 0, 0), CreateSampleItems(),
+            pasienAlamat: "Jl. Awal", pasienKota: "Kota Awal", sex: "L");
+        var originalId = model.PenjualanId;
+        var originalDate = model.PenjualanDate;
+        var originalTime = model.PenjualanTime;
+
+        var newItem = PenjualanItemModel.Create(
+            noUrut: 1,
+            penjualanItemId: $"{originalId}001",
+            brgId: "BRG002",
+            brgName: "Paracetamol 500mg",
+            satuanId: "TAB",
+            satuanName: "Tablet",
+            qty: 5,
+            hargaSatuan: 1000m,
+            diskon: 500m,
+            biaya: 200m,
+            taxProsen: 10m,
+            taxRupiah: 450m,
+            fee: 100m);
+
+        model.Update(
+            items: new[] { newItem },
+            tataRekeningAllows: true,
+            dokterId: "DOK2",
+            pasienName: "IGNORED",
+            pasienAlamat: "IGNORED",
+            diskonLain: 150m,
+            biayaLain: 300m,
+            pembulatan: 50m);
+
+        model.PenjualanId.Should().Be(originalId);
+        model.JenisPenjualan.Should().Be(JenisPenjualanEnum.PrescriptionBased);
+        model.RegId.Should().Be("REG001");
+        model.ResepId.Should().Be("ARX001");
+        model.LayananResepId.Should().Be("POLI1");
+        model.LayananId.Should().Be("APT1");
+        model.PenjualanDate.Should().Be(originalDate);
+        model.PenjualanTime.Should().Be(originalTime);
+        model.TipeJaminanId.Should().Be("JKN00");
+        model.KelasId.Should().Be("3");
+
+        model.DokterId.Should().Be("DOK2");
+        model.PasienName.Should().Be("Budi");
+        model.PasienAlamat.Should().Be("Jl. Awal");
+        model.DiskonLain.Should().Be(150m);
+        model.BiayaLain.Should().Be(300m);
+        model.Pembulatan.Should().Be(50m);
+        model.Items.Should().ContainSingle().Which.BrgId.Should().Be("BRG002");
+
+        // Item: SubTotal = 5*1000 - 500 = 4500, Biaya = 200, Tax = 450, Fee = 100 => 5250
+        // GrandTotal = 5250 - 150 + 300 + 50 = 5450
+        model.SumSubTotal.Should().Be(4500m);
+        model.GrandTotal.Should().Be(5450m);
+    }
+
+    [Fact]
+    public void Update_Jenis2_updates_dokter_items_and_totals_while_preserving_identity()
+    {
+        var model = PenjualanModel.CreateDirect(
+            "REG002", "Siti", "DOK1", "APT1", "00000", "1", "USR1",
+            DateTime.Now, CreateSampleItems());
+        var originalId = model.PenjualanId;
+
+        var newItem = PenjualanItemModel.Create(
+            noUrut: 1,
+            penjualanItemId: $"{originalId}001",
+            brgId: "BRG003",
+            brgName: "Ibuprofen",
+            satuanId: "TAB",
+            satuanName: "Tablet",
+            qty: 4,
+            hargaSatuan: 3000m);
+
+        model.Update(
+            items: new[] { newItem },
+            tataRekeningAllows: true,
+            dokterId: "DOK9",
+            biayaLain: 500m);
+
+        model.PenjualanId.Should().Be(originalId);
+        model.JenisPenjualan.Should().Be(JenisPenjualanEnum.RegisteredDirect);
+        model.RegId.Should().Be("REG002");
+        model.DokterId.Should().Be("DOK9");
+        model.PasienName.Should().Be("Siti");
+        model.GrandTotal.Should().Be(12500m);
+    }
+
+    [Fact]
+    public void Update_Jenis3_WalkInOTC_updates_buyer_fields_and_marks_items_belibebas()
+    {
+        var model = PenjualanModel.CreateWalkIn(
+            "Pembeli Lama", "Alamat Lama", "APT1", "KASIR1",
+            DateTime.Now, CreateSampleItems(), pembeliKota: "Kota Lama", sex: "L");
+        var originalId = model.PenjualanId;
+
+        var newItem = PenjualanItemModel.Create(
+            noUrut: 1,
+            penjualanItemId: $"{originalId}001",
+            brgId: "BRG004",
+            brgName: "Vitamin C",
+            satuanId: "BTL",
+            satuanName: "Botol",
+            qty: 2,
+            hargaSatuan: 15000m,
+            isBeliBebas: false);
+
+        model.Update(
+            items: new[] { newItem },
+            tataRekeningAllows: true,
+            dokterId: "IGNORED",
+            pasienName: "Pembeli Baru",
+            pasienAlamat: "Alamat Baru",
+            pasienKota: "Kota Baru",
+            sex: "P",
+            diskonLain: 2000m);
+
+        model.PenjualanId.Should().Be(originalId);
+        model.JenisPenjualan.Should().Be(JenisPenjualanEnum.WalkInOTC);
+        model.DokterId.Should().BeEmpty();
+        model.PasienName.Should().Be("Pembeli Baru");
+        model.PasienAlamat.Should().Be("Alamat Baru");
+        model.PasienKota.Should().Be("Kota Baru");
+        model.Sex.Should().Be("P");
+        model.Items.Should().ContainSingle().Which.IsBeliBebas.Should().BeTrue();
+        model.GrandTotal.Should().Be(28000m);
+    }
 }

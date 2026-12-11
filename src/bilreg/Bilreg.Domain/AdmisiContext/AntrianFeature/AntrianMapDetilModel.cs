@@ -60,9 +60,9 @@ public record AntrianMapDetilModel
     {
         PasienId = "-";
         PasienName = "-";
-        ReffId = "";
+        ReffId = "-";
         Flag = "AUTO";
-        IsTerpakai = false;
+        IsTerpakai = true;
     }
     #endregion
 }

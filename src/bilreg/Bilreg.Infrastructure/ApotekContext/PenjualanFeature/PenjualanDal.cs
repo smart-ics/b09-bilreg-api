@@ -174,7 +174,7 @@ public class PenjualanDal : IPenjualanDal
             WHERE fs_kd_trs = @PenjualanId
             """;
 
-        var dp = new { key.PenjualanId };
+        var dp = new { PenjualanId = ToAnsi(key.PenjualanId, 10) };
         ExecuteSql(sql, dp, conn, tx);
     }
 
@@ -186,7 +186,7 @@ public class PenjualanDal : IPenjualanDal
                 aa.fs_kd_trs = @PenjualanId
             """;
 
-        var dp = new { key.PenjualanId };
+        var dp = new { PenjualanId = ToAnsi(key.PenjualanId, 10) };
         return QuerySingle(sql, dp, conn, tx);
     }
 
@@ -202,7 +202,7 @@ public class PenjualanDal : IPenjualanDal
             """;
 
         using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
-        return conn.Query<PenjualanDto>(sql, new { regId });
+        return conn.Query<PenjualanDto>(sql, new { regId = ToAnsi(regId, 10) });
     }
 
     public IEnumerable<PenjualanDto> ListWorklist(string tglTrs)
@@ -217,7 +217,7 @@ public class PenjualanDal : IPenjualanDal
             """;
 
         using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
-        return conn.Query<PenjualanDto>(sql, new { tglTrs });
+        return conn.Query<PenjualanDto>(sql, new { tglTrs = ToAnsi(tglTrs, 10) });
     }
 
     public IEnumerable<PenjualanDto> ListByResep(string resepId)
@@ -232,7 +232,7 @@ public class PenjualanDal : IPenjualanDal
             """;
 
         using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
-        return conn.Query<PenjualanDto>(sql, new { resepId });
+        return conn.Query<PenjualanDto>(sql, new { resepId = ToAnsi(resepId, 10) });
     }
 
     public IReadOnlySet<string> ListBilledResepIds(IEnumerable<string> resepIds)
@@ -301,11 +301,13 @@ public class PenjualanDal : IPenjualanDal
                 aa.fd_tgl_serah,
                 aa.fs_kd_trs_charge,
                 aa.fs_kd_trs_kwitansi,
+                CAST(CASE WHEN NULLIF(LTRIM(RTRIM(ISNULL(tb.fs_kd_rekap_cetak, ''))), '') IS NOT NULL THEN 1 ELSE 0 END AS BIT) AS IsBillingClosed,
                 ISNULL(itm.ItemCount, 0) AS ItemCount,
                 COUNT(*) OVER() AS TotalCount
             FROM tb_trs_dobill_umum aa
             LEFT JOIN ta_layanan ly ON aa.fs_kd_layanan = ly.fs_kd_layanan
             LEFT JOIN ta_tipe_jaminan tj ON aa.fs_kd_tipe_jaminan = tj.fs_kd_tipe_jaminan
+            LEFT JOIN ta_trs_billing tb ON aa.fs_kd_trs_charge = tb.fs_kd_trs
             OUTER APPLY (
                 SELECT COUNT(*) AS ItemCount
                 FROM tb_trs_dobill_umum2 dd
@@ -409,6 +411,9 @@ public class PenjualanDal : IPenjualanDal
             return localConn.QuerySingleOrDefault<PenjualanDto>(sql, param);
         }
     }
+
+    private static DbString ToAnsi(string? value, int columnLength) =>
+        new() { Value = value, IsAnsi = true, Length = Math.Max(columnLength, value?.Length ?? 0) };
 
     private static string SelectClause() => """
         SELECT

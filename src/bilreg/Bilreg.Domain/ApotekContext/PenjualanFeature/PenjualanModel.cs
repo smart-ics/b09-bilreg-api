@@ -487,6 +487,93 @@ public class PenjualanModel : IPenjualanKey
             version);
     }
 
+    public bool CanBeModified(bool tataRekeningAllows)
+    {
+        if (IsVoid || Status == PenjualanStatusEnum.Cancelled)
+            return false;
+
+        if (!string.IsNullOrWhiteSpace(TrsKwitansiId) || Status == PenjualanStatusEnum.FinanciallyCleared)
+            return false;
+
+        if (TglSerah.Date != ApotekDate.Empty.Date)
+            return false;
+
+        if (!string.IsNullOrWhiteSpace(TrsChargeId) && !tataRekeningAllows)
+            return false;
+
+        return true;
+    }
+
+    private void EnsureCanBeModified(bool tataRekeningAllows)
+    {
+        if (IsVoid || Status == PenjualanStatusEnum.Cancelled)
+            throw new ApotekDomainException($"Transaksi penjualan '{PenjualanId}' sudah dibatalkan (void) dan tidak dapat diubah.");
+
+        if (!string.IsNullOrWhiteSpace(TrsKwitansiId) || Status == PenjualanStatusEnum.FinanciallyCleared)
+            throw new ApotekDomainException($"Transaksi penjualan '{PenjualanId}' sudah lunas/memiliki kwitansi dan tidak dapat diubah.");
+
+        if (TglSerah.Date != ApotekDate.Empty.Date)
+            throw new ApotekDomainException($"Transaksi penjualan '{PenjualanId}' sudah diserahkan ke pasien dan tidak dapat diubah.");
+
+        if (!string.IsNullOrWhiteSpace(TrsChargeId) && !tataRekeningAllows)
+            throw new ApotekDomainException($"Perubahan penjualan '{PenjualanId}' ditolak oleh Tata Rekening sesuai aturan ADR-APT-003.");
+    }
+
+    public void Update(
+        IEnumerable<PenjualanItemModel> items,
+        bool tataRekeningAllows,
+        string? dokterId = null,
+        string? pasienName = null,
+        string? pasienAlamat = null,
+        string? pasienKota = null,
+        string? sex = null,
+        decimal diskonLain = 0,
+        decimal biayaLain = 0,
+        decimal pembulatan = 0,
+        decimal bulat = 0)
+    {
+        EnsureCanBeModified(tataRekeningAllows);
+
+        var itemList = items?.ToList() ?? new List<PenjualanItemModel>();
+        if (itemList.Count == 0)
+            throw new ApotekDomainException("Transaksi penjualan wajib memiliki minimal satu baris item.");
+
+        if (JenisPenjualan is JenisPenjualanEnum.PrescriptionBased or JenisPenjualanEnum.RegisteredDirect)
+        {
+            if (!string.IsNullOrWhiteSpace(dokterId))
+                DokterId = dokterId;
+        }
+        else if (JenisPenjualan == JenisPenjualanEnum.WalkInOTC)
+        {
+            if (pasienName is not null)
+            {
+                Guard.Against.NullOrWhiteSpace(pasienName, nameof(pasienName));
+                PasienName = pasienName;
+            }
+            if (pasienAlamat is not null)
+                PasienAlamat = pasienAlamat;
+            if (pasienKota is not null)
+                PasienKota = pasienKota;
+            if (sex is not null)
+                Sex = sex;
+
+            foreach (var item in itemList)
+            {
+                item.MarkBeliBebas();
+            }
+        }
+
+        DiskonLain = diskonLain;
+        BiayaLain = biayaLain;
+        Pembulatan = pembulatan;
+        Bulat = bulat;
+
+        _items.Clear();
+        _items.AddRange(itemList);
+
+        RecalculateTotals();
+    }
+
     public void Void(string actorId, DateTime voidAt, string reason, bool tataRekeningAllows)
     {
         Guard.Against.NullOrWhiteSpace(actorId, nameof(actorId));
@@ -570,14 +657,14 @@ public class PenjualanModel : IPenjualanKey
     public PenjualanStatusEnum Status { get; private set; }
     public string ResepId { get; }
     public string LayananResepId { get; }
-    public string DokterId { get; }
+    public string DokterId { get; private set; }
     public string LayananId { get; }
     public string RegId { get; }
-    public string PasienName { get; }
-    public string PasienAlamat { get; }
+    public string PasienName { get; private set; }
+    public string PasienAlamat { get; private set; }
     public string PasienAlamat2 { get; }
-    public string PasienKota { get; }
-    public string Sex { get; }
+    public string PasienKota { get; private set; }
+    public string Sex { get; private set; }
     public string TipeJaminanId { get; }
     public string KelasId { get; }
 

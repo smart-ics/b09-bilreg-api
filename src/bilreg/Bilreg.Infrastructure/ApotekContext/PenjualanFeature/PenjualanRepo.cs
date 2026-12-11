@@ -82,11 +82,14 @@ public class PenjualanRepo : IPenjualanRepo
     {
         ArgumentNullException.ThrowIfNull(key);
 
-        var headerDto = _penjualanDal.GetData(key);
+        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
+        conn.Open();
+
+        var headerDto = _penjualanDal.GetData(key, conn);
         if (headerDto == null)
             return MayBe<PenjualanModel>.None;
 
-        var itemDtos = _penjualanItemDal.ListData(key)?.ToList() ?? [];
+        var itemDtos = _penjualanItemDal.ListData(key, conn)?.ToList() ?? [];
         var items = itemDtos.Select(x => x.ToModel()).ToList();
         var model = headerDto.ToModel(items);
         return MayBe.From(model);

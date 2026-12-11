@@ -101,7 +101,7 @@ public class RajalAntrolSyncServiceTest
                 r.NoAntrian == "A-001" &&
                 r.GenerateId == "RG0001" &&
                 r.PasienId == "PS0001" &&
-                r.JenisPasien == 1 &&
+                r.JenisPasien == 0 &&
                 r.JenisKunjungan == 3 &&
                 r.IsPasienBaru &&
                 r.NoRujukanBpjs == "0123R001" &&
@@ -132,7 +132,7 @@ public class RajalAntrolSyncServiceTest
     }
 
     [Fact]
-    public async Task SyncWalkInRegisteredAsync_WhenNonBpjs_ForcesZeroAndEmptyBpjsFields()
+    public async Task SyncWalkInRegisteredAsync_WhenNonBpjs_ForcesOneAndEmptyBpjsFields()
     {
         var ctx = CreateWalkInContext(
             regDate: new DateOnly(2026, 12, 9),
@@ -155,8 +155,8 @@ public class RajalAntrolSyncServiceTest
 
         _antrolService.Verify(x => x.AddAsync(
             It.Is<AntrolAddRequest>(r =>
-                r.JenisPasien == 0 &&
-                r.JenisKunjungan == 0 &&
+                r.JenisPasien == 1 &&
+                r.JenisKunjungan == 1 &&
                 !r.IsPasienBaru &&
                 r.NoRujukanBpjs == "" &&
                 r.NoKartuBpjs == ""),
@@ -187,7 +187,7 @@ public class RajalAntrolSyncServiceTest
 
         _antrolService.Verify(x => x.AddAsync(
             It.Is<AntrolAddRequest>(r =>
-                r.JenisPasien == 1 &&
+                r.JenisPasien == 0 &&
                 r.JenisKunjungan == 1 &&
                 r.NoRujukanBpjs == "" &&
                 r.NoKartuBpjs == "000999888777"),
