@@ -74,8 +74,6 @@ public class BookingCreateFromHidokHandlerTest
 
         _featureResolver.SetupGet(x => x.UseResolver).Returns(false);
         _jadwalRepo.Setup(x => x.ListData(It.IsAny<IPpaKey>())).Returns([jadwal]);
-        _jadwalRepo.Setup(x => x.GetJamMulaiFromReal("DR1", (int)tglBerobat.DayOfWeek + 1, "08:00"))
-            .Returns("08:00");
 
         var antrian = new AntrianModel(
             "AN1", tglBerobat, jamMulai, new TimeOnly(12, 0),
@@ -137,22 +135,22 @@ public class BookingCreateFromHidokHandlerTest
     }
 
     [Fact]
-    public async Task Handle_WhenJamMulaiRealDifferentFromFormal_TranslatesJamMulaiAndCreatesBookingSuccessfully()
+    public async Task Handle_WhenJamMulaiIsReal_UsesRequestJamMulaiDirectlyAndCreatesBookingSuccessfully()
     {
         // Arrange
         var tglBerobat = new DateOnly(2025, 10, 24);
-        var jamMulaiFormal = new TimeOnly(8, 0);
-        var jamMulaiRealStr = "08:30";
+        var jamMulaiReal = new TimeOnly(8, 30);
         var dokter = PpaType.Default with { PpaId = "DR1", PpaName = "Dr. Budi" };
         var layanan = LayananType.Default with { LayananId = "LY1", LayananName = "Poli Umum" };
         var jadwal = JadwalPraktekType.Default with
         {
             JadwalPraktekId = "JP1",
             Hari = tglBerobat.DayOfWeek,
-            JamMulai = jamMulaiFormal,
+            JamMulai = jamMulaiReal,
             JamSelesai = new TimeOnly(12, 0),
             Dokter = dokter.ToReff(),
-            Layanan = layanan.ToReff()
+            Layanan = layanan.ToReff(),
+            JadwalCode = "JP1_08:00"
         };
 
         _ppaRepo.Setup(x => x.LoadEntity(It.IsAny<ContactFinder>()))
@@ -160,11 +158,9 @@ public class BookingCreateFromHidokHandlerTest
 
         _featureResolver.SetupGet(x => x.UseResolver).Returns(false);
         _jadwalRepo.Setup(x => x.ListData(It.IsAny<IPpaKey>())).Returns([jadwal]);
-        _jadwalRepo.Setup(x => x.GetJamMulaiFromReal("DR1", (int)tglBerobat.DayOfWeek + 1, "08:30"))
-            .Returns("08:00");
 
         var antrian = new AntrianModel(
-            "AN1", tglBerobat, jamMulaiFormal, new TimeOnly(12, 0),
+            "AN1", tglBerobat, jamMulaiReal, new TimeOnly(12, 0),
             AntrianModel.GenSequenceTag(tglBerobat, jadwal), "desc",
             new ServicePointType(dokter.PpaId.Replace(' ', '$'), "desc"),
             [], null!);
@@ -214,7 +210,7 @@ public class BookingCreateFromHidokHandlerTest
         result.Should().NotBeNull();
         result.BookingId.Should().NotBeNullOrWhiteSpace();
         result.NoAntrian.Should().Be(5);
-        _bookingRepo.Verify(x => x.SaveChanges(It.Is<BookingModel>(b => b.JamPraktek == new TimeOnly(8, 0))), Times.Once);
+        _bookingRepo.Verify(x => x.SaveChanges(It.Is<BookingModel>(b => b.JamPraktek == new TimeOnly(8, 30))), Times.Once);
         _antrianRepo.Verify(x => x.SaveChanges(It.IsAny<AntrianModel>()), Times.Once);
         _trackerRepo.Verify(x => x.SaveChanges(It.IsAny<PasienTrackerModel>()), Times.Once);
 

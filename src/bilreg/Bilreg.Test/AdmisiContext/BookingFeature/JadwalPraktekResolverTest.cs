@@ -176,6 +176,24 @@ public class JadwalPraktekResolverTest
         result.Source.Should().Be(JadwalPraktekSource.DAILY_MANUAL);
     }
 
+    [Fact]
+    public void UT12_Resolve_DailyWithJadwalPraktekId_ResolvesJadwalCodeFromTemplate()
+    {
+        var template = CreateTemplate(DayOfWeek.Wednesday, new TimeOnly(8, 30)) with
+        {
+            JadwalCode = "JADW001_08:00"
+        };
+        var daily = CreateDaily(new TimeOnly(8, 30), JadwalPraktekHarianSource.MANUAL);
+        _dailyRepo.Setup(r => r.ListByDateAndDokter(Tgl, Dokter)).Returns([daily]);
+        _templateRepo.Setup(r => r.LoadEntity(It.Is<IJadwalPraktekKey>(k => k.JadwalPraktekId == "JADW001")))
+            .Returns(Nuna.Lib.PatternHelper.MayBe.From(template));
+
+        var result = _sut.Resolve(Req(jamMulai: new TimeOnly(8, 30)));
+
+        result.JadwalCode.Should().Be("JADW001_08:00");
+        result.GetJamJadwalFormal().Should().Be(new TimeOnly(8, 0));
+    }
+
     private static JadwalPraktekResolveRequest Req(
         TimeOnly? jamMulai = null,
         JadwalPraktekResolveOptions? options = null)

@@ -123,7 +123,7 @@ public class JadwalPraktekSaveHandler : IRequestHandler<JadwalPraktekSaveCmd, Ja
         PpaType dokter, LayananType layanan, RuangType ruang,
         TimeOnly jamMulai, TimeOnly jamSelesai, AntrianPatternType antrianPattern)
     {
-        return _jadwalNunaFactory.Create(
+        var jadwal = _jadwalNunaFactory.Create(
             dokter,
             layanan,
             ruang,
@@ -133,6 +133,10 @@ public class JadwalPraktekSaveHandler : IRequestHandler<JadwalPraktekSaveCmd, Ja
             request.MaxPasien,
             antrianPattern
             );
+        return jadwal with
+        {
+            JadwalCode = $"{jadwal.JadwalPraktekId}_{jamMulai.ToString("HH:mm", CultureInfo.InvariantCulture)}"
+        };
     }
     private JadwalPraktekType UpdateJadwal(
         JadwalPraktekSaveCmd request, PpaType dokter,
@@ -154,7 +158,8 @@ public class JadwalPraktekSaveHandler : IRequestHandler<JadwalPraktekSaveCmd, Ja
             jamMulai,
             jamSelesai,
             request.MaxPasien,
-            antrianPattern);
+            antrianPattern,
+            jadwalDb.JadwalCode);
     }
     
     private void ValidateOverlap(

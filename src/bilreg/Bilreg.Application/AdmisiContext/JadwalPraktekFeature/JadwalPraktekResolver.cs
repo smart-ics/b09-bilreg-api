@@ -25,14 +25,15 @@ public class JadwalPraktekResolver : IJadwalPraktekResolver
         var dailyMatch = ResolveDailyMatch(dailyRows, request.JamMulai);
         if (dailyMatch is not null)
         {
+            var effective = ResolveDailyWithJadwalCode(dailyMatch);
             if (dailyMatch.Status == JadwalPraktekScheduleStatus.CANCELLED)
             {
                 if (request.Options.ThrowIfCancelled)
                     throw new ArgumentException("Jadwal praktek dibatalkan untuk tanggal ini");
-                return JadwalPraktekEffectiveMapper.FromDaily(dailyMatch);
+                return effective;
             }
 
-            return JadwalPraktekEffectiveMapper.FromDaily(dailyMatch);
+            return effective;
         }
 
         var templates = (_jadwalPraktekRepo.ListData(request.Dokter) ?? [])
@@ -78,12 +79,17 @@ public class JadwalPraktekResolver : IJadwalPraktekResolver
         if (request.DokterFilter is not null)
             templates = templates.Where(x => x.Dokter.PpaId == request.DokterFilter.PpaId).ToList();
 
+        var jadwalCodeById = templates
+            .Where(t => !string.IsNullOrWhiteSpace(t.JadwalCode))
+            .GroupBy(t => t.JadwalPraktekId)
+            .ToDictionary(g => g.Key, g => g.First().JadwalCode);
+
         var results = new List<JadwalPraktekEffective>();
         var coveredKeys = new HashSet<(string DokterId, TimeOnly JamMulai)>();
 
         foreach (var daily in activeDailies)
         {
-            var effective = JadwalPraktekEffectiveMapper.FromDaily(daily);
+            var effective = MapDailyWithJadwalCode(daily, jadwalCodeById);
             var key = (daily.Dokter.PpaId, daily.JamMulai);
             if (coveredKeys.Add(key))
                 results.Add(effective);
@@ -110,7 +116,7 @@ public class JadwalPraktekResolver : IJadwalPraktekResolver
         {
             var key = (cancelled.Dokter.PpaId, cancelled.JamMulai);
             if (coveredKeys.Add(key))
-                results.Add(JadwalPraktekEffectiveMapper.FromDaily(cancelled));
+                results.Add(MapDailyWithJadwalCode(cancelled, jadwalCodeById));
         }
 
         return results;
@@ -144,6 +150,35 @@ public class JadwalPraktekResolver : IJadwalPraktekResolver
             return templates[0];
 
         throw new ArgumentException("JamMulai wajib diisi");
+    }
+
+    private JadwalPraktekEffective ResolveDailyWithJadwalCode(JadwalPraktekHarianType daily)
+    {
+        var effective = JadwalPraktekEffectiveMapper.FromDaily(daily);
+        if (!string.IsNullOrWhiteSpace(effective.JadwalCode)
+            || string.IsNullOrWhiteSpace(daily.JadwalPraktekId)
+            || daily.JadwalPraktekId == "-")
+            return effective;
+
+        var template = _jadwalPraktekRepo.LoadEntity(JadwalPraktekType.Key(daily.JadwalPraktekId));
+        return template is { HasValue: true } && !string.IsNullOrWhiteSpace(template.Value.JadwalCode)
+            ? effective with { JadwalCode = template.Value.JadwalCode }
+            : effective;
+    }
+
+    private static JadwalPraktekEffective MapDailyWithJadwalCode(
+        JadwalPraktekHarianType daily,
+        IReadOnlyDictionary<string, string> jadwalCodeById)
+    {
+        var effective = JadwalPraktekEffectiveMapper.FromDaily(daily);
+        if (!string.IsNullOrWhiteSpace(effective.JadwalCode)
+            || string.IsNullOrWhiteSpace(daily.JadwalPraktekId)
+            || daily.JadwalPraktekId == "-")
+            return effective;
+
+        return jadwalCodeById.TryGetValue(daily.JadwalPraktekId, out var code)
+            ? effective with { JadwalCode = code }
+            : effective;
     }
 
     private static PpaReff LoadDokterReff(IPpaKey dokter)

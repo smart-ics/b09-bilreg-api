@@ -63,8 +63,9 @@ public class AntrianMapRepo : IAntrianMapRepo
         var lynKey = jadwal.Layanan;
         var ppaKey = jadwal.Dokter;
         var listAnt = _antrianMapDal.ListData(lynKey, ppaKey, tgl)?.ToList() ?? [];
+        var jamJadwal = jadwal.GetJamJadwalFormal().ToString("HH:mm", CultureInfo.InvariantCulture);
         var antrianMapKey = listAnt
-            .FirstOrDefault(x => x.fs_jam_jadwal == jadwal.JamMulai.ToString("HH:mm", CultureInfo.InvariantCulture));
+            .FirstOrDefault(x => x.fs_jam_jadwal == jamJadwal);
         if (antrianMapKey is null)
             return MayBe<AntrianMapModel>.None;
         
@@ -76,7 +77,7 @@ public class AntrianMapRepo : IAntrianMapRepo
     public IEnumerable<AntrianMapDetilModel> ListDetil(JadwalPraktekType jadwal, DateOnly tgl)
     {
         var listDto = _antrianMapDetilDal.ListData(tgl.ToDateTime(TimeOnly.MinValue))?.ToList() ?? [];
-        var jamJadwal = jadwal.JamMulai.ToString("HH:mm", CultureInfo.InvariantCulture);
+        var jamJadwal = jadwal.GetJamJadwalFormal().ToString("HH:mm", CultureInfo.InvariantCulture);
         var dokterId = jadwal.Dokter.PpaId.Trim();
         var layananId = jadwal.Layanan.LayananId.Trim();
         var result = listDto

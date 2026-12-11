@@ -22,7 +22,8 @@ public static class JadwalPraktekEffectiveMapper
             MaxPasien = template.MaxPasien,
             AntrianPattern = template.AntrianPattern,
             Status = JadwalPraktekScheduleStatus.ACTIVE,
-            Source = JadwalPraktekSource.TEMPLATE
+            Source = JadwalPraktekSource.TEMPLATE,
+            JadwalCode = template.JadwalCode
         };
 
     public static JadwalPraktekEffective FromDaily(JadwalPraktekHarianType daily)
@@ -46,7 +47,8 @@ public static class JadwalPraktekEffectiveMapper
             MaxPasien = daily.MaxPasien,
             AntrianPattern = daily.AntrianPattern,
             Status = daily.Status,
-            Source = source
+            Source = source,
+            JadwalCode = ""
         };
     }
 
@@ -67,6 +69,7 @@ public static class JadwalPraktekEffectiveMapper
             MaxPasien = int.MaxValue,
             AntrianPattern = AntrianPatternType.Default,
             Status = JadwalPraktekScheduleStatus.ACTIVE,
-            Source = JadwalPraktekSource.SYNTHETIC
+            Source = JadwalPraktekSource.SYNTHETIC,
+            JadwalCode = ""
         };
 }

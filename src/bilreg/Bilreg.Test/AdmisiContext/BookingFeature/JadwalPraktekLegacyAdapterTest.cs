@@ -32,7 +32,8 @@ public class JadwalPraktekLegacyAdapterTest
             MaxPasien = 30,
             AntrianPattern = AntrianPatternType.Default,
             Status = JadwalPraktekScheduleStatus.ACTIVE,
-            Source = JadwalPraktekSource.DAILY_MANUAL
+            Source = JadwalPraktekSource.DAILY_MANUAL,
+            JadwalCode = "JADW001_07:30"
         };
 
         var template = JadwalPraktekLegacyAdapter.ToTemplate(effective);
@@ -41,6 +42,7 @@ public class JadwalPraktekLegacyAdapterTest
         template.Hari.Should().Be(DayOfWeek.Wednesday);
         template.JamMulai.Should().Be(effective.JamMulai);
         template.MaxPasien.Should().Be(30);
+        template.JadwalCode.Should().Be("JADW001_07:30");
     }
 
     [Fact]

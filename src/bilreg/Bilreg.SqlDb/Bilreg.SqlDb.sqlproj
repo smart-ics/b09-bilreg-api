@@ -218,6 +218,8 @@
     <None Include="ApotekContext\BILRG_Apt_Seed_ServicePoint.example.sql" />
     <None Include="AdmisiContext\BookingFeature\BILRG_Booking.sql" />
     <None Include="AdmisiContext\BookingFeature\BILRG_JadwalPraktek.sql" />
+    <None Include="AdmisiContext\BookingFeature\BILRG_JadwalPraktek_M1_JadwalCode_Alter.sql" />
+    <None Include="AdmisiContext\BookingFeature\BILRG_JadwalPraktek_M2_Cutoff_Sync.sql" />
     <None Include="AdmisiContext\JaminanFeature\ta_cara_bayar_dk.dataseed.sql" />
     <None Include="AdmisiContext\JaminanFeature\ta_cara_bayar_dk.sql" />
     <None Include="AdmisiContext\JaminanFeature\ta_polis.sql" />

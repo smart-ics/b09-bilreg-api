@@ -20,5 +20,6 @@ public static class JadwalPraktekLegacyAdapter
             effective.JamMulai,
             effective.JamSelesai,
             effective.MaxPasien,
-            effective.AntrianPattern);
+            effective.AntrianPattern,
+            effective.JadwalCode);
 }
