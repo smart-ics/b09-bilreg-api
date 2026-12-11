@@ -52,4 +52,20 @@ public class UsmanConsumerAuthenticationHandler : AuthenticationHandler<Authenti
 
         return AuthenticateResult.Success(ticket);
     }
+
+    protected override Task HandleChallengeAsync(AuthenticationProperties properties)
+    {
+        if (Response.HasStarted)
+            return Task.CompletedTask;
+
+        return base.HandleChallengeAsync(properties);
+    }
+
+    protected override Task HandleForbiddenAsync(AuthenticationProperties properties)
+    {
+        if (Response.HasStarted)
+            return Task.CompletedTask;
+
+        return base.HandleForbiddenAsync(properties);
+    }
 }

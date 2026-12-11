@@ -5,6 +5,7 @@ using Bilreg.Application.Shared.User;
 using FluentAssertions;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Moq;
@@ -13,9 +14,9 @@ namespace Bilreg.Test.Shared.UserFeature;
 
 public class UsmanConsumerAuthenticationHandlerTest
 {
-    private static async Task<AuthenticateResult> ExecuteHandlerAsync(
+    private static async Task<UsmanConsumerAuthenticationHandler> CreateInitializedHandlerAsync(
         IUsmanConsumerValidator validator,
-        Action<HttpContext>? configureContext = null)
+        HttpContext context)
     {
         var options = new Mock<IOptionsMonitor<AuthenticationSchemeOptions>>();
         options.Setup(x => x.Get(UsmanConsumerAuthDefaults.AuthenticationScheme))
@@ -27,15 +28,23 @@ public class UsmanConsumerAuthenticationHandlerTest
             UrlEncoder.Default,
             validator);
 
-        var context = new DefaultHttpContext();
-        configureContext?.Invoke(context);
-
         var scheme = new AuthenticationScheme(
             UsmanConsumerAuthDefaults.AuthenticationScheme,
             UsmanConsumerAuthDefaults.AuthenticationScheme,
             typeof(UsmanConsumerAuthenticationHandler));
 
         await handler.InitializeAsync(scheme, context);
+        return handler;
+    }
+
+    private static async Task<AuthenticateResult> ExecuteHandlerAsync(
+        IUsmanConsumerValidator validator,
+        Action<HttpContext>? configureContext = null)
+    {
+        var context = new DefaultHttpContext();
+        configureContext?.Invoke(context);
+
+        var handler = await CreateInitializedHandlerAsync(validator, context);
         return await handler.AuthenticateAsync();
     }
 
@@ -120,5 +129,85 @@ public class UsmanConsumerAuthenticationHandlerTest
         result.Principal!.Identity!.Name.Should().Be("Emr2Api");
         result.Principal.FindFirst(ClaimTypes.Name)?.Value.Should().Be("Emr2Api");
         result.Principal.FindFirst("auth_scheme")?.Value.Should().Be(UsmanConsumerAuthDefaults.AuthenticationScheme);
+    }
+
+    [Fact]
+    public async Task ChallengeAsync_ResponseHasStarted_DoesNotThrowOrChangeStatusCode()
+    {
+        // Arrange
+        var validator = new Mock<IUsmanConsumerValidator>();
+        var responseFeature = new Mock<IHttpResponseFeature>();
+        responseFeature.SetupGet(x => x.HasStarted).Returns(true);
+        responseFeature.SetupGet(x => x.Headers).Returns(new HeaderDictionary());
+        responseFeature.SetupSet(x => x.StatusCode = It.IsAny<int>())
+            .Throws(new InvalidOperationException("Headers are read-only, response has already started."));
+
+        var context = new DefaultHttpContext();
+        context.Features.Set(responseFeature.Object);
+
+        var handler = await CreateInitializedHandlerAsync(validator.Object, context);
+
+        // Act
+        var act = async () => await handler.ChallengeAsync(null);
+
+        // Assert
+        await act.Should().NotThrowAsync();
+        responseFeature.VerifySet(x => x.StatusCode = It.IsAny<int>(), Times.Never);
+    }
+
+    [Fact]
+    public async Task ChallengeAsync_ResponseNotStarted_SetsStatusCode401()
+    {
+        // Arrange
+        var validator = new Mock<IUsmanConsumerValidator>();
+        var context = new DefaultHttpContext();
+        var handler = await CreateInitializedHandlerAsync(validator.Object, context);
+
+        // Act
+        await handler.ChallengeAsync(null);
+
+        // Assert
+        context.Response.HasStarted.Should().BeFalse();
+        context.Response.StatusCode.Should().Be(StatusCodes.Status401Unauthorized);
+    }
+
+    [Fact]
+    public async Task ForbidAsync_ResponseHasStarted_DoesNotThrowOrChangeStatusCode()
+    {
+        // Arrange
+        var validator = new Mock<IUsmanConsumerValidator>();
+        var responseFeature = new Mock<IHttpResponseFeature>();
+        responseFeature.SetupGet(x => x.HasStarted).Returns(true);
+        responseFeature.SetupGet(x => x.Headers).Returns(new HeaderDictionary());
+        responseFeature.SetupSet(x => x.StatusCode = It.IsAny<int>())
+            .Throws(new InvalidOperationException("Headers are read-only, response has already started."));
+
+        var context = new DefaultHttpContext();
+        context.Features.Set(responseFeature.Object);
+
+        var handler = await CreateInitializedHandlerAsync(validator.Object, context);
+
+        // Act
+        var act = async () => await handler.ForbidAsync(null);
+
+        // Assert
+        await act.Should().NotThrowAsync();
+        responseFeature.VerifySet(x => x.StatusCode = It.IsAny<int>(), Times.Never);
+    }
+
+    [Fact]
+    public async Task ForbidAsync_ResponseNotStarted_SetsStatusCode403()
+    {
+        // Arrange
+        var validator = new Mock<IUsmanConsumerValidator>();
+        var context = new DefaultHttpContext();
+        var handler = await CreateInitializedHandlerAsync(validator.Object, context);
+
+        // Act
+        await handler.ForbidAsync(null);
+
+        // Assert
+        context.Response.HasStarted.Should().BeFalse();
+        context.Response.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
     }
 }
