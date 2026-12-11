@@ -124,6 +124,15 @@ public class BookingController : ControllerBase
         return Ok(new JSendOk(result));
     }
 
+    [HttpGet]
+    [Route("pasien/{pasienId}/upcoming")]
+    public async Task<IActionResult> ListUpcomingByPasien(string pasienId, [FromQuery] string? fromDate = null)
+    {
+        var query = new BookingPasienUpcomingListQuery(pasienId, fromDate);
+        var result = await _mediator.Send(query);
+        return Ok(new JSendOk(result));
+    }
+
 }
 
 public record BookingBatalRequestDto(string BookingId, string UserId, string VoidReason);
