@@ -108,7 +108,8 @@ public class InMemoryPenjualanRepo : IPenjualanRepo
                 m.IsVoid,
                 m.TglSerah,
                 m.TrsChargeId,
-                m.Items.Count))
+                m.Items.Count,
+                false))
             .ToList();
 
         return (items, totalCount);
@@ -182,6 +183,7 @@ public class FakeTrkTarifPricingPort : ITrkTarifPricingPort
 public class FakeTrkBillingChargePort : ITrkBillingChargePort
 {
     public List<TrkBillingChargeRequest> ChargedRequests { get; } = new();
+    public List<(string ChargeId, TrkBillingChargeRequest Request)> UpdatedCharges { get; } = new();
     public List<(string ChargeId, string ActorId, string Reason)> CancelledCharges { get; } = new();
     private int _sequence = 1;
 
@@ -197,6 +199,20 @@ public class FakeTrkBillingChargePort : ITrkBillingChargePort
         ChargedRequests.Add(request);
         var chargeId = $"TB{DateTime.Now:yyyyMMdd}{_sequence++:D4}";
         return chargeId;
+    }
+
+    public Task UpdateBillingChargeAsync(
+        string chargeId,
+        TrkBillingChargeRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        UpdateBillingCharge(chargeId, request);
+        return Task.CompletedTask;
+    }
+
+    public void UpdateBillingCharge(string chargeId, TrkBillingChargeRequest request)
+    {
+        UpdatedCharges.Add((chargeId, request));
     }
 
     public Task CancelBillingChargeAsync(

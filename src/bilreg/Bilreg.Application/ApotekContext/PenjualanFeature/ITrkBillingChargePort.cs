@@ -36,6 +36,19 @@ public interface ITrkBillingChargePort
     string PostBillingCharge(TrkBillingChargeRequest request);
 
     /// <summary>
+    /// Memperbarui nominal pembebanan di ta_trs_billing secara asinkron saat transaksi penjualan diubah.
+    /// </summary>
+    Task UpdateBillingChargeAsync(
+        string chargeId,
+        TrkBillingChargeRequest request,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Memperbarui nominal pembebanan di ta_trs_billing secara sinkron saat transaksi penjualan diubah.
+    /// </summary>
+    void UpdateBillingCharge(string chargeId, TrkBillingChargeRequest request);
+
+    /// <summary>
     /// Membatalkan baris pembebanan di ta_trs_billing secara asinkron saat transaksi penjualan dibatalkan.
     /// </summary>
     Task CancelBillingChargeAsync(
@@ -61,6 +74,15 @@ public class FailClosedTrkBillingChargePort : ITrkBillingChargePort
         => Task.FromException<string>(new InvalidOperationException("ITrkBillingChargePort adapter is not configured."));
 
     public string PostBillingCharge(TrkBillingChargeRequest request)
+        => throw new InvalidOperationException("ITrkBillingChargePort adapter is not configured.");
+
+    public Task UpdateBillingChargeAsync(
+        string chargeId,
+        TrkBillingChargeRequest request,
+        CancellationToken cancellationToken = default)
+        => Task.FromException(new InvalidOperationException("ITrkBillingChargePort adapter is not configured."));
+
+    public void UpdateBillingCharge(string chargeId, TrkBillingChargeRequest request)
         => throw new InvalidOperationException("ITrkBillingChargePort adapter is not configured.");
 
     public Task CancelBillingChargeAsync(

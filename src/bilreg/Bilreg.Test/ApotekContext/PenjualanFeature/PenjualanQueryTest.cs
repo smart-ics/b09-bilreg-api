@@ -227,4 +227,23 @@ public class PenjualanQueryTest
         resMin.TotalPages.Should().Be(3);
         resMin.Items.Should().HaveCount(1);
     }
+
+    [Fact]
+    public async Task GetById_sets_IsBillingClosed_from_permission_port_when_charge_exists()
+    {
+        var date = new DateTime(2026, 10, 18, 9, 30, 0);
+        var model = CreateSampleModel("DU2730030A", date, "REG300", "Siti Rahma");
+        model.SetChargeId("BI0000001A");
+        _repo.SaveChanges(model);
+
+        var denyPermission = new FakeTataRekeningPermissionPort { AllowModificationResult = false };
+        var sutClosed = new PenjualanGetByIdHandler(_repo, denyPermission);
+        var resClosed = await sutClosed.Handle(new PenjualanGetByIdQry("DU2730030A"), default);
+        resClosed!.IsBillingClosed.Should().BeTrue();
+
+        var allowPermission = new FakeTataRekeningPermissionPort { AllowModificationResult = true };
+        var sutOpen = new PenjualanGetByIdHandler(_repo, allowPermission);
+        var resOpen = await sutOpen.Handle(new PenjualanGetByIdQry("DU2730030A"), default);
+        resOpen!.IsBillingClosed.Should().BeFalse();
+    }
 }
