@@ -23,6 +23,7 @@ public static class ApotekInfrastructureServiceRegistration
         services.AddScoped<ITataRekeningInvoicePermissionPort, TataRekeningInvoicePermissionAdapter>();
         services.AddScoped<IFornasCheckPort, DefaultFornasCheckPort>();
         services.AddScoped<IPaymentClearancePort, FailClosedPaymentClearancePort>();
+        services.AddScoped<IRegistrasiStatusPort, RegistrasiStatusAdapter>();
 
         return services;
     }

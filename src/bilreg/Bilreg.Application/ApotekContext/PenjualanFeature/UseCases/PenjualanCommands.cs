@@ -1711,17 +1711,20 @@ public class PenjualanVoidHandler : IRequestHandler<PenjualanVoidCmd, Unit>
     private readonly ITataRekeningInvoicePermissionPort _permissionPort;
     private readonly ITrkBillingChargePort _billingChargePort;
     private readonly IAptAuthorizationPolicy _auth;
+    private readonly IRegistrasiStatusPort? _registrasiStatusPort;
 
     public PenjualanVoidHandler(
         IPenjualanRepo penjualanRepo,
         ITataRekeningInvoicePermissionPort permissionPort,
         ITrkBillingChargePort billingChargePort,
-        IAptAuthorizationPolicy auth)
+        IAptAuthorizationPolicy auth,
+        IRegistrasiStatusPort? registrasiStatusPort = null)
     {
         _penjualanRepo = penjualanRepo;
         _permissionPort = permissionPort;
         _billingChargePort = billingChargePort;
         _auth = auth;
+        _registrasiStatusPort = registrasiStatusPort;
     }
 
     public Task<Unit> Handle(PenjualanVoidCmd request, CancellationToken cancellationToken)
@@ -1736,10 +1739,12 @@ public class PenjualanVoidHandler : IRequestHandler<PenjualanVoidCmd, Unit>
 
         var model = modelOpt.Value;
         var allowsVoid = _permissionPort.AllowsVoid(model);
+        var isRegKeluar = !string.IsNullOrWhiteSpace(model.RegId)
+            && (_registrasiStatusPort?.IsRegKeluar(model.RegId) ?? false);
         var voidAt = request.VoidAt ?? DateTime.Now;
 
-        // Domain method memeriksa allowsVoid dan menerapkan soft-void pada header & detail
-        model.Void(request.UserId, voidAt, request.Reason, allowsVoid);
+        // Domain method memeriksa allowsVoid & isRegKeluar dan menerapkan soft-void pada header & detail
+        model.Void(request.UserId, voidAt, request.Reason, allowsVoid, isRegKeluar);
 
         // Jika terdapat link pembebanan billing rawat inap, picu pembatalan di Tata Rekening
         if (!string.IsNullOrWhiteSpace(model.TrsChargeId))
@@ -1800,6 +1805,7 @@ public class PenjualanUpdateHandler : IRequestHandler<PenjualanUpdateCmd, Penjua
     private readonly IAptAuthorizationPolicy _auth;
     private readonly IRegRepo? _regRepo;
     private readonly ITglJamProvider? _tglJamProvider;
+    private readonly IRegistrasiStatusPort? _registrasiStatusPort;
 
     public PenjualanUpdateHandler(
         IPenjualanRepo penjualanRepo,
@@ -1808,7 +1814,8 @@ public class PenjualanUpdateHandler : IRequestHandler<PenjualanUpdateCmd, Penjua
         ITrkBillingChargePort billingChargePort,
         IAptAuthorizationPolicy auth,
         IRegRepo? regRepo = null,
-        ITglJamProvider? tglJamProvider = null)
+        ITglJamProvider? tglJamProvider = null,
+        IRegistrasiStatusPort? registrasiStatusPort = null)
     {
         _penjualanRepo = penjualanRepo;
         _permissionPort = permissionPort;
@@ -1817,6 +1824,7 @@ public class PenjualanUpdateHandler : IRequestHandler<PenjualanUpdateCmd, Penjua
         _auth = auth;
         _regRepo = regRepo;
         _tglJamProvider = tglJamProvider;
+        _registrasiStatusPort = registrasiStatusPort;
     }
 
     public async Task<PenjualanDetailResponse> Handle(PenjualanUpdateCmd request, CancellationToken cancellationToken)
@@ -1833,10 +1841,12 @@ public class PenjualanUpdateHandler : IRequestHandler<PenjualanUpdateCmd, Penjua
 
         var model = modelOpt.Value;
         var allowsModification = _permissionPort.AllowsModification(model.TrsChargeId);
+        var isRegKeluar = !string.IsNullOrWhiteSpace(model.RegId)
+            && (_registrasiStatusPort?.IsRegKeluar(model.RegId) ?? false);
 
-        if (!model.CanBeModified(allowsModification))
+        if (!model.CanBeModified(allowsModification, isRegKeluar))
         {
-            model.Update(Array.Empty<PenjualanItemModel>(), allowsModification);
+            model.Update(Array.Empty<PenjualanItemModel>(), allowsModification, isRegKeluar: isRegKeluar);
         }
 
         var isRanap = !string.IsNullOrWhiteSpace(model.TrsChargeId);
@@ -1962,7 +1972,8 @@ public class PenjualanUpdateHandler : IRequestHandler<PenjualanUpdateCmd, Penjua
             sex: request.Sex,
             diskonLain: request.DiskonLain,
             biayaLain: request.BiayaLain,
-            pembulatan: request.Pembulatan);
+            pembulatan: request.Pembulatan,
+            isRegKeluar: isRegKeluar);
 
         using var trans = TransHelper.NewScope();
         _penjualanRepo.SaveChanges(model);
@@ -1988,7 +1999,7 @@ public class PenjualanUpdateHandler : IRequestHandler<PenjualanUpdateCmd, Penjua
 
         trans.Complete();
 
-        return PenjualanDetailResponse.FromModel(model, isBillingClosed: false);
+        return PenjualanDetailResponse.FromModel(model, isBillingClosed: false, isRegKeluar: false);
     }
 
     private PenjualanItemModel BuildUpdatedLineItem(
