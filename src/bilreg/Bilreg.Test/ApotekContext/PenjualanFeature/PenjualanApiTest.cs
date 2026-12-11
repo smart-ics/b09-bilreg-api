@@ -958,5 +958,107 @@ public class PenjualanApiTest
         stored.GrandTotal.Should().Be(61500m); // 12*5000 + 1000 - 500 + 1000
     }
 
+    [Fact]
+    public async Task Get_PreviewResep_returns_200_with_pricing_and_fornas_flags()
+    {
+        var reg = SeedReg("REG_PV_API", "JKN00");
+        SeedResep("RSP_PV_API", reg, ("BRG01", "Paracetamol", 10m));
+        SeedTelaah("RSP_PV_API", reg.RegId, TelaahStatusEnum.Approved,
+            ("BRG01", "Paracetamol", 10m, TelaahDispositionEnum.AcceptedAsPrescribed));
+
+        var client = _factory.CreateAuthenticatedClient();
+        var response = await client.GetAsync("/api/v1/apotek/penjualan/resep/RSP_PV_API/preview");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var json = await response.Content.ReadFromJsonAsync<JsonElement>();
+        var data = json.GetProperty("data");
+        data.GetProperty("resepId").GetString().Should().Be("RSP_PV_API");
+        data.GetProperty("tipeJaminanId").GetString().Should().Be("JKN00");
+        data.GetProperty("biayaPerResep_R").GetDecimal().Should().Be(3000m);
+        var items = data.GetProperty("items");
+        items.GetArrayLength().Should().Be(1);
+        items[0].GetProperty("hargaSatuan").GetDecimal().Should().Be(15000m);
+        items[0].GetProperty("isFornas").GetBoolean().Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Post_FromTelaah_with_custom_items_creates_penjualan_with_server_pricing()
+    {
+        var reg = SeedReg("REG_FT_API", "00000");
+        SeedResep("RSP_FT_API", reg, ("BRG01", "Paracetamol", 10m));
+        SeedTelaah("RSP_FT_API", reg.RegId, TelaahStatusEnum.Approved,
+            ("BRG01", "Paracetamol", 10m, TelaahDispositionEnum.AcceptedAsPrescribed));
+
+        var client = _factory.CreateAuthenticatedClient();
+        var response = await client.PostAsJsonAsync("/api/v1/apotek/penjualan/from-telaah", new
+        {
+            resepId = "RSP_FT_API",
+            items = new[]
+            {
+                new
+                {
+                    brgId = "BRG01",
+                    brgName = "Paracetamol",
+                    satuanId = "TAB",
+                    satuanName = "Tablet",
+                    qty = 15m,
+                    customHargaSatuan = 1m,
+                    etiket = "3x1"
+                }
+            }
+        });
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var json = await response.Content.ReadFromJsonAsync<JsonElement>();
+        var createdId = json.GetProperty("data")[0].GetString()!;
+        var stored = _factory.Harness.PenjualanRepo.LoadEntity(new PenjualanKey(createdId)).Value;
+        stored.Items.Should().ContainSingle();
+        stored.Items[0].Qty.Should().Be(15m);
+        stored.Items[0].HargaSatuan.Should().Be(15000m);
+    }
+
+    [Fact]
+    public async Task Post_WalkIn_with_nested_racikComponents_expands_parent_and_children()
+    {
+        var client = _factory.CreateAuthenticatedClient();
+        var response = await client.PostAsJsonAsync("/api/v1/apotek/penjualan/walk-in", new
+        {
+            pembeliName = "Ny. Rina",
+            layananId = "APT01",
+            items = new[]
+            {
+                new
+                {
+                    brgId = "RACIK",
+                    brgName = "Puyer Batuk",
+                    satuanId = "BKS",
+                    satuanName = "Bungkus",
+                    qty = 5m,
+                    isRacik = true,
+                    racikComponents = new[]
+                    {
+                        new
+                        {
+                            brgId = "BRG01",
+                            brgName = "Paracetamol",
+                            satuanId = "TAB",
+                            satuanName = "Tablet",
+                            qty = 3m
+                        }
+                    }
+                }
+            }
+        });
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var json = await response.Content.ReadFromJsonAsync<JsonElement>();
+        var createdId = json.GetProperty("data").GetString()!;
+        var stored = _factory.Harness.PenjualanRepo.LoadEntity(new PenjualanKey(createdId)).Value;
+        stored.Items.Should().HaveCount(2);
+        stored.Items[0].IsRacik.Should().BeTrue();
+        stored.Items[1].IsKomponen.Should().BeTrue();
+        stored.Items[1].RacikId.Should().Be(stored.Items[0].PenjualanItemId);
+    }
+
     #endregion
 }

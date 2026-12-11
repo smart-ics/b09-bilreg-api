@@ -408,6 +408,72 @@ public class PenjualanCommandTest
         _publisher.Verify(x => x.PublishWorklistRefresh("DEP01", It.IsAny<CancellationToken>()), Times.Once);
     }
 
+    [Fact]
+    public async Task CreateFromTelaah_with_custom_items_uses_server_pricing_splits_bpjs_and_does_not_writeback_resep_or_telaah()
+    {
+        // Arrange
+        var reg = SeedReg("REG-OVR-01", "JKN00", isRanap: false);
+        var resep = SeedResep("RSP-OVR-01", reg, ("BRG01", "Paracetamol Fornas", 10m));
+        SeedTelaah("RSP-OVR-01", reg.RegId, TelaahStatusEnum.Approved,
+            ("BRG01", "Paracetamol Fornas", 10m, TelaahDispositionEnum.AcceptedAsPrescribed));
+
+        _fornasCheckPort.NonFornasItemIds.Add("BRG-NONFORNAS");
+
+        var sut = new PenjualanCreateFromTelaahHandler(
+            _penjualanRepo, _telaahRepo, _resepRepo, _regRepo, _pricingPort, _billingChargePort, _auth, _fornasCheckPort);
+
+        var customItems = new List<PenjualanDirectItemInput>
+        {
+            // Edited qty + attempted client price override (999m must be ignored in favor of 10000m)
+            new("BRG01", "Paracetamol Fornas", "TAB", "Tablet", 20m, CustomHargaSatuan: 999m, Etiket: "3x1"),
+            // Added racik with non-fornas component
+            new("RACIK", "Puyer Tambahan", "BKS", "Bungkus", 5m, CustomFee: 1m, IsRacik: true,
+                RacikComponents:
+                [
+                    new PenjualanDirectRacikComponentInput("BRG-NONFORNAS", "Suplemen Non-Fornas", "TAB", "Tablet", 5m, CustomHargaSatuan: 123m)
+                ])
+        };
+
+        var cmd = new PenjualanCreateFromTelaahCmd(
+            UserId: "USER01",
+            ResepId: "RSP-OVR-01",
+            Items: customItems,
+            DiskonLain: 500m,
+            BiayaLain: 1000m);
+
+        // Act
+        var result = await sut.Handle(cmd, default);
+
+        // Assert: Mixed-payer split produces 2 DU documents
+        result.Should().HaveCount(2);
+        var bpjsDoc = _penjualanRepo.LoadEntity(new PenjualanKey(result[0])).Value;
+        var mandiriDoc = _penjualanRepo.LoadEntity(new PenjualanKey(result[1])).Value;
+
+        bpjsDoc.JenisPenjualan.Should().Be(JenisPenjualanEnum.PrescriptionBased);
+        bpjsDoc.TipeJaminanId.Should().Be("JKN00");
+        bpjsDoc.ResepId.Should().Be("RSP-OVR-01");
+        bpjsDoc.RegId.Should().Be("REG-OVR-01");
+        bpjsDoc.DiskonLain.Should().Be(500m);
+        bpjsDoc.BiayaLain.Should().Be(1000m);
+        bpjsDoc.Items.Should().ContainSingle();
+        bpjsDoc.Items[0].Qty.Should().Be(20m);
+        bpjsDoc.Items[0].HargaSatuan.Should().Be(15000m); // server-side pricing, ignored 999m
+
+        mandiriDoc.JenisPenjualan.Should().Be(JenisPenjualanEnum.PrescriptionBased);
+        mandiriDoc.TipeJaminanId.Should().Be("00000");
+        mandiriDoc.Items.Should().HaveCount(2); // parent racik + 1 component
+        mandiriDoc.Items[0].IsRacik.Should().BeTrue();
+        mandiriDoc.Items[0].Fee.Should().Be(3000m); // server-side /R, ignored CustomFee=1m
+        mandiriDoc.Items[1].IsKomponen.Should().BeTrue();
+        mandiriDoc.Items[1].RacikId.Should().Be(mandiriDoc.Items[0].PenjualanItemId);
+        mandiriDoc.Items[1].HargaSatuan.Should().Be(15000m); // server-side pricing, ignored 123m
+
+        // Non-writeback: source Resep & Telaah remain unchanged
+        var storedResep = _resepRepo.LoadEntity(ResepModel.Key("RSP-OVR-01")).Value;
+        storedResep.ListObat.Should().ContainSingle();
+        storedResep.ListObat.First().Qty.Should().Be(10m);
+    }
+
     #endregion
 
     #region 2. PenjualanCreateDirectCmd Tests
@@ -847,6 +913,60 @@ public class PenjualanCommandTest
         _trackerPort.Verify(x => x.ServeOnce("ANT_Q03", 3, "-", penjualanId, It.IsAny<DateTime>()), Times.Once);
         _queueEntryRepo.Verify(x => x.SaveChanges(entry), Times.Once);
         _publisher.Verify(x => x.PublishWorklistRefresh("DEP01", It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task CreateWalkIn_with_nested_RacikComponents_expands_parent_and_child_rows()
+    {
+        // Arrange
+        var sut = new PenjualanCreateWalkInHandler(_penjualanRepo, _pricingPort, _auth);
+
+        var items = new List<PenjualanWalkInItemInput>
+        {
+            new(
+                BrgId: "RACIK",
+                BrgName: "Puyer Flu Anak",
+                SatuanId: "BKS",
+                SatuanName: "Bungkus",
+                Qty: 10m,
+                IsRacik: true,
+                RacikComponents:
+                [
+                    new PenjualanDirectRacikComponentInput("BRG01", "Paracetamol", "TAB", "Tablet", 5m),
+                    new PenjualanDirectRacikComponentInput("BRG02", "CTM", "TAB", "Tablet", 2m)
+                ])
+        };
+
+        var cmd = new PenjualanCreateWalkInCmd(
+            UserId: "KASIR01",
+            PembeliName: "Tn. Andi",
+            LayananId: "APT_OTC",
+            Items: items);
+
+        // Act
+        var penjualanId = await sut.Handle(cmd, default);
+
+        // Assert
+        var stored = _penjualanRepo.LoadEntity(new PenjualanKey(penjualanId)).Value;
+        stored.JenisPenjualan.Should().Be(JenisPenjualanEnum.WalkInOTC);
+        stored.TipeJaminanId.Should().Be("00000");
+        stored.Items.Should().HaveCount(3);
+        stored.Items.All(x => x.IsBeliBebas).Should().BeTrue();
+
+        var parent = stored.Items[0];
+        parent.IsRacik.Should().BeTrue();
+        parent.IsKomponen.Should().BeFalse();
+        parent.Fee.Should().Be(3000m);
+
+        var child1 = stored.Items[1];
+        child1.IsKomponen.Should().BeTrue();
+        child1.RacikId.Should().Be(parent.PenjualanItemId);
+        child1.BrgId.Should().Be("BRG01");
+
+        var child2 = stored.Items[2];
+        child2.IsKomponen.Should().BeTrue();
+        child2.RacikId.Should().Be(parent.PenjualanItemId);
+        child2.BrgId.Should().Be("BRG02");
     }
 
     #endregion

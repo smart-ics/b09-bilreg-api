@@ -201,6 +201,45 @@ public class PenjualanSearchObatHandlerTest
         capturedRequest!.IsRanap.Should().BeTrue();
     }
 
+    [Fact]
+    public async Task Handle_with_regId_evaluates_IsFornas_via_port_and_defaults_true_without_regId()
+    {
+        _brgRepo.Setup(x => x.ListData("obat")).Returns(
+        [
+            new BrgView("B50", "Obat Fornas", "", "GR1", IsAktif: true),
+            new BrgView("B51", "Obat Non-Fornas", "", "GR1", IsAktif: true)
+        ]);
+        SetupBrgEntity("B50", "Obat Fornas", "TAB", "Tablet");
+        SetupBrgEntity("B51", "Obat Non-Fornas", "TAB", "Tablet");
+        _pakaiBrgRepo.Setup(x => x.ListStokLokasi(It.IsAny<ILayananKey>())).Returns([]);
+        _pricingPort.Setup(x => x.CalculateItemPrice(It.IsAny<TrkTarifItemPricingRequest>()))
+            .Returns((TrkTarifItemPricingRequest r) => new TrkTarifItemPricingResult(r.BrgId, "JKN00", 1000m, 0m, 0m, 0m, 0m, 0m, false, false, 0m));
+
+        var fornasPort = new Mock<IFornasCheckPort>();
+        fornasPort.Setup(x => x.IsFornas("REG-JKN", "B50")).Returns(true);
+        fornasPort.Setup(x => x.IsFornas("REG-JKN", "B51")).Returns(false);
+
+        var sutWithFornas = new PenjualanSearchObatHandler(
+            _brgRepo.Object,
+            _pakaiBrgRepo.Object,
+            _pricingPort.Object,
+            _tglJamProvider.Object,
+            _logger.Object,
+            fornasPort.Object);
+
+        // With RegId -> evaluates port
+        var withReg = await sutWithFornas.Handle(new PenjualanSearchObatQry("obat", "FAR01", "JKN00", RegId: "REG-JKN"), default);
+        withReg.Should().HaveCount(2);
+        withReg.Single(x => x.BrgId == "B50").IsFornas.Should().BeTrue();
+        withReg.Single(x => x.BrgId == "B51").IsFornas.Should().BeFalse();
+
+        // Without RegId -> defaults true without calling port
+        var withoutReg = await sutWithFornas.Handle(new PenjualanSearchObatQry("obat", "FAR01", "00000"), default);
+        withoutReg.Should().HaveCount(2);
+        withoutReg.All(x => x.IsFornas).Should().BeTrue();
+        fornasPort.Verify(x => x.IsFornas(It.IsAny<string>(), It.IsAny<string>()), Times.Exactly(2));
+    }
+
     private void SetupBrgEntity(string brgId, string brgName, string satuanId, string satuanName)
     {
         var brg = new Mock<IBrg>();
