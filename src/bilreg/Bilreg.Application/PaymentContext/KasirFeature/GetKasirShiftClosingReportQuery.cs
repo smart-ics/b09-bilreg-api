@@ -32,20 +32,26 @@ public record KasirShiftClosingReportResponse(
     decimal SaldoAkhirFisik,
     decimal SelisihKas,
     IReadOnlyList<KasirPaymentMethodSummaryDto> RingkasanMetodeBayar,
-    IReadOnlyList<TransaksiKasirSummaryDto> DaftarTransaksi);
+    IReadOnlyList<TransaksiKasirSummaryDto> DaftarTransaksi,
+    string NamaKasir = "",
+    string NamaLoket = "",
+    string NamaShift = "");
 
 public class GetKasirShiftClosingReportHandler
     : IRequestHandler<GetKasirShiftClosingReportQuery, KasirShiftClosingReportResponse>
 {
     private readonly IKasirShiftRepo _kasirShiftRepo;
     private readonly ITrsKasirRepo _trsKasirRepo;
+    private readonly IKasirReceiptContextDal? _receiptContextDal;
 
     public GetKasirShiftClosingReportHandler(
         IKasirShiftRepo kasirShiftRepo,
-        ITrsKasirRepo trsKasirRepo)
+        ITrsKasirRepo trsKasirRepo,
+        IKasirReceiptContextDal? receiptContextDal = null)
     {
         _kasirShiftRepo = kasirShiftRepo;
         _trsKasirRepo = trsKasirRepo;
+        _receiptContextDal = receiptContextDal;
     }
 
     public Task<KasirShiftClosingReportResponse> Handle(
@@ -76,6 +82,10 @@ public class GetKasirShiftClosingReportHandler
             .ToList()
             .AsReadOnly();
 
+        var namaKasir = !string.IsNullOrWhiteSpace(shift.KasirName) ? shift.KasirName : shift.KasirId;
+        var namaLoket = _receiptContextDal?.GetNamaLoket(shift.Loket) ?? string.Empty;
+        var namaShift = _receiptContextDal?.GetNamaShift(shift.KodeShift) ?? string.Empty;
+
         var response = new KasirShiftClosingReportResponse(
             ShiftId: shift.ShiftId,
             TglShift: shift.TglShift,
@@ -101,7 +111,10 @@ public class GetKasirShiftClosingReportHandler
             SaldoAkhirFisik: shift.SaldoAkhirFisik,
             SelisihKas: selisihKas,
             RingkasanMetodeBayar: ringkasanMetodeBayar,
-            DaftarTransaksi: daftarTransaksi);
+            DaftarTransaksi: daftarTransaksi,
+            NamaKasir: namaKasir,
+            NamaLoket: namaLoket,
+            NamaShift: namaShift);
 
         return Task.FromResult(response);
     }

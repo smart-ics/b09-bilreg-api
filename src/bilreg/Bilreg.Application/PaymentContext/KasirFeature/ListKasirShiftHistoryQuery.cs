@@ -33,9 +33,15 @@ public record KasirShiftHistoryItemDto(
     string TglVoid,
     string JamVoid,
     string PetugasVoid,
-    string AlasanVoid)
+    string AlasanVoid,
+    string NamaKasir = "",
+    string NamaLoket = "",
+    string NamaShift = "")
 {
-    public static KasirShiftHistoryItemDto FromModel(KasirShiftModel shift) => new(
+    public static KasirShiftHistoryItemDto FromModel(
+        KasirShiftModel shift,
+        string namaLoket = "",
+        string namaShift = "") => new(
         ShiftId: shift.ShiftId,
         TglShift: shift.TglShift,
         KodeShift: shift.KodeShift,
@@ -58,17 +64,24 @@ public record KasirShiftHistoryItemDto(
         TglVoid: shift.TglVoid,
         JamVoid: shift.JamVoid,
         PetugasVoid: shift.PetugasVoid,
-        AlasanVoid: shift.AlasanVoid);
+        AlasanVoid: shift.AlasanVoid,
+        NamaKasir: !string.IsNullOrWhiteSpace(shift.KasirName) ? shift.KasirName : shift.KasirId,
+        NamaLoket: namaLoket,
+        NamaShift: namaShift);
 }
 
 public class ListKasirShiftHistoryHandler
     : IRequestHandler<ListKasirShiftHistoryQuery, IReadOnlyList<KasirShiftHistoryItemDto>>
 {
     private readonly IKasirShiftRepo _kasirShiftRepo;
+    private readonly IKasirReceiptContextDal? _receiptContextDal;
 
-    public ListKasirShiftHistoryHandler(IKasirShiftRepo kasirShiftRepo)
+    public ListKasirShiftHistoryHandler(
+        IKasirShiftRepo kasirShiftRepo,
+        IKasirReceiptContextDal? receiptContextDal = null)
     {
         _kasirShiftRepo = kasirShiftRepo;
+        _receiptContextDal = receiptContextDal;
     }
 
     public Task<IReadOnlyList<KasirShiftHistoryItemDto>> Handle(
@@ -77,6 +90,39 @@ public class ListKasirShiftHistoryHandler
     {
         Guard.Against.Null(request, nameof(request));
 
+        var loketNameCache = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var shiftNameCache = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        string ResolveNamaLoket(string loket)
+        {
+            if (string.IsNullOrWhiteSpace(loket) || _receiptContextDal is null)
+                return string.Empty;
+
+            var key = loket.Trim();
+            if (!loketNameCache.TryGetValue(key, out var nama))
+            {
+                nama = _receiptContextDal.GetNamaLoket(key) ?? string.Empty;
+                loketNameCache[key] = nama;
+            }
+
+            return nama;
+        }
+
+        string ResolveNamaShift(string kodeShift)
+        {
+            if (string.IsNullOrWhiteSpace(kodeShift) || _receiptContextDal is null)
+                return string.Empty;
+
+            var key = kodeShift.Trim();
+            if (!shiftNameCache.TryGetValue(key, out var nama))
+            {
+                nama = _receiptContextDal.GetNamaShift(key) ?? string.Empty;
+                shiftNameCache[key] = nama;
+            }
+
+            return nama;
+        }
+
         var list = (_kasirShiftRepo.ListHistory(
                 request.TglDari?.Trim(),
                 request.TglSampai?.Trim(),
@@ -84,7 +130,10 @@ public class ListKasirShiftHistoryHandler
                 request.StatusShift?.Trim().ToUpperInvariant()) ?? Enumerable.Empty<KasirShiftModel>())
             .OrderByDescending(x => x.TglJamBuka)
             .ThenByDescending(x => x.ShiftId)
-            .Select(KasirShiftHistoryItemDto.FromModel)
+            .Select(shift => KasirShiftHistoryItemDto.FromModel(
+                shift,
+                ResolveNamaLoket(shift.Loket),
+                ResolveNamaShift(shift.KodeShift)))
             .ToList()
             .AsReadOnly();
 

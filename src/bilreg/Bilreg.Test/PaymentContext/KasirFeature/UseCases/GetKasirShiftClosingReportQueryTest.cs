@@ -11,6 +11,7 @@ public class GetKasirShiftClosingReportQueryTest
 {
     private readonly Mock<IKasirShiftRepo> _kasirShiftRepoMock;
     private readonly Mock<ITrsKasirRepo> _trsKasirRepoMock;
+    private readonly Mock<IKasirReceiptContextDal> _receiptContextDalMock;
     private readonly GetKasirShiftClosingReportHandler _sut;
     private readonly GetKasirShiftClosingReportValidator _validator;
 
@@ -20,7 +21,11 @@ public class GetKasirShiftClosingReportQueryTest
     {
         _kasirShiftRepoMock = new Mock<IKasirShiftRepo>();
         _trsKasirRepoMock = new Mock<ITrsKasirRepo>();
-        _sut = new GetKasirShiftClosingReportHandler(_kasirShiftRepoMock.Object, _trsKasirRepoMock.Object);
+        _receiptContextDalMock = new Mock<IKasirReceiptContextDal>();
+        _sut = new GetKasirShiftClosingReportHandler(
+            _kasirShiftRepoMock.Object,
+            _trsKasirRepoMock.Object,
+            _receiptContextDalMock.Object);
         _validator = new GetKasirShiftClosingReportValidator();
     }
 
@@ -55,7 +60,8 @@ public class GetKasirShiftClosingReportQueryTest
             tglVoid: "2026-11-07",
             jamVoid: "13:00:00",
             petugasVoid: "SPV-01",
-            alasanVoid: "Reopen sebelumnya");
+            alasanVoid: "Reopen sebelumnya",
+            kasirName: "Budi Kasir");
 
         var trsTunai = TrsKasirModel.CreateTerimaKas(
             shift.ShiftId, "KASIR-01", "REG01", "P01", "Pasien A", "ORD01", "Bayar Tunai", 100_000m,
@@ -76,6 +82,8 @@ public class GetKasirShiftClosingReportQueryTest
 
         _kasirShiftRepoMock.Setup(x => x.GetKey(shift.ShiftId)).Returns(shift);
         _trsKasirRepoMock.Setup(x => x.ListByShift(shift.ShiftId)).Returns(new[] { trsTunai, trsKeluarTunai, trsQris, trsVoid });
+        _receiptContextDalMock.Setup(x => x.GetNamaLoket("LOKET-01")).Returns("Loket Rawat Jalan");
+        _receiptContextDalMock.Setup(x => x.GetNamaShift("1")).Returns("Shift Pagi");
 
         // Act
         var response = await _sut.Handle(new GetKasirShiftClosingReportQuery(shift.ShiftId), CancellationToken.None);
@@ -92,6 +100,9 @@ public class GetKasirShiftClosingReportQueryTest
         response.JamVoid.Should().Be("13:00:00");
         response.PetugasVoid.Should().Be("SPV-01");
         response.AlasanVoid.Should().Be("Reopen sebelumnya");
+        response.NamaKasir.Should().Be("Budi Kasir");
+        response.NamaLoket.Should().Be("Loket Rawat Jalan");
+        response.NamaShift.Should().Be("Shift Pagi");
 
         response.SaldoAwal.Should().Be(100_000m);
         response.TotalTerimaSistem.Should().Be(100_000m);
@@ -135,6 +146,28 @@ public class GetKasirShiftClosingReportQueryTest
         response.TotalTerimaSistem.Should().Be(125_000m);
         response.TotalKeluarSistem.Should().Be(0m);
         response.SaldoAkhirSistem.Should().Be(325_000m);
+        response.NamaKasir.Should().Be("KASIR-01");
+    }
+
+    [Fact]
+    public async Task GivenEmptyKasirNameAndNullReceiptContextDal_WhenHandle_ThenFallsBackToKasirIdAndEmptyNames()
+    {
+        // Arrange
+        var shift = KasirShiftModel.OpenShift("2", "KASIR-99", "LOKET-IGD", 150_000m, OpenTime, kasirName: "   ");
+        _kasirShiftRepoMock.Setup(x => x.GetKey(shift.ShiftId)).Returns(shift);
+        _trsKasirRepoMock.Setup(x => x.ListByShift(shift.ShiftId)).Returns(Array.Empty<TrsKasirModel>());
+
+        var sutWithoutDal = new GetKasirShiftClosingReportHandler(
+            _kasirShiftRepoMock.Object,
+            _trsKasirRepoMock.Object);
+
+        // Act
+        var response = await sutWithoutDal.Handle(new GetKasirShiftClosingReportQuery(shift.ShiftId), CancellationToken.None);
+
+        // Assert
+        response.NamaKasir.Should().Be("KASIR-99");
+        response.NamaLoket.Should().BeEmpty();
+        response.NamaShift.Should().BeEmpty();
     }
 
     [Fact]

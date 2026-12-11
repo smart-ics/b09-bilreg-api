@@ -1,4 +1,5 @@
 using Bilreg.Application.PaymentContext.KasirFeature;
+using Bilreg.Application.Shared.User;
 using Bilreg.Domain.PaymentContext.KasirFeature;
 using Bilreg.Domain.Shared;
 using FluentAssertions;
@@ -11,7 +12,7 @@ namespace Bilreg.Test.PaymentContext.KasirFeature.UseCases;
 public class ReopenKasirShiftCommandTest
 {
     private readonly Mock<IKasirShiftRepo> _kasirShiftRepoMock;
-    private readonly Mock<IKasirSupervisorAuthDal> _supervisorAuthDalMock;
+    private readonly Mock<IUsmanGetUserService> _usmanGetUserServiceMock;
     private readonly Mock<ITglJamProvider> _tglJamProviderMock;
     private readonly ReopenKasirShiftHandler _sut;
     private readonly ReopenKasirShiftValidator _validator;
@@ -23,16 +24,28 @@ public class ReopenKasirShiftCommandTest
     public ReopenKasirShiftCommandTest()
     {
         _kasirShiftRepoMock = new Mock<IKasirShiftRepo>();
-        _supervisorAuthDalMock = new Mock<IKasirSupervisorAuthDal>();
+        _usmanGetUserServiceMock = new Mock<IUsmanGetUserService>();
+        _usmanGetUserServiceMock
+            .Setup(x => x.Execute(It.IsAny<UsmanGetUserRequest>()))
+            .Throws(new ArgumentException("User invalid"));
         _tglJamProviderMock = new Mock<ITglJamProvider>();
         _tglJamProviderMock.Setup(x => x.Now).Returns(VoidTime);
 
         _sut = new ReopenKasirShiftHandler(
             _kasirShiftRepoMock.Object,
-            _supervisorAuthDalMock.Object,
+            _usmanGetUserServiceMock.Object,
             _tglJamProviderMock.Object);
         _validator = new ReopenKasirShiftValidator();
     }
+
+    private static UsmanGetUserResponse CreateUsmanUser(string pegId, string email, params string[] roles)
+        => new(
+            pegId: pegId,
+            userName: "Supervisor Kasir",
+            UserLogin: email,
+            email: email,
+            expiredDate: "2027-12-31",
+            listRole: roles.Select(r => new UsmanGetUserRoleResponse(r)));
 
     private static KasirShiftModel CreateClosedShift(string kasirId = "KASIR-01")
     {
@@ -41,18 +54,22 @@ public class ReopenKasirShiftCommandTest
         return shift;
     }
 
-    [Fact]
-    public async Task GivenValidClosedShiftAndSupervisor_WhenHandle_ThenReopensShiftSavesAndReturnsAuditResponse()
+    [Theory]
+    [InlineData("ksr-spv")]
+    [InlineData("celestial")]
+    public async Task GivenValidClosedShiftAndSupervisor_WhenHandle_ThenReopensShiftSavesAndReturnsAuditResponse(string role)
     {
         // Arrange
         var shift = CreateClosedShift();
         var originalLapKas = shift.NoLapKas;
 
         _kasirShiftRepoMock.Setup(x => x.GetKey(shift.ShiftId)).Returns(shift);
-        _supervisorAuthDalMock.Setup(x => x.ValidateSupervisor("SPV-01", "spvpass")).Returns(true);
+        _usmanGetUserServiceMock
+            .Setup(x => x.Execute(new UsmanGetUserRequest("spv@email.com", "spvpass", "Bilreg")))
+            .Returns(CreateUsmanUser(" PG-SPV01 ", "spv@email.com", role));
         _kasirShiftRepoMock.Setup(x => x.GetActiveShift(shift.KasirId)).Returns((KasirShiftModel?)null);
 
-        var cmd = new ReopenKasirShiftCommand(shift.ShiftId, "SPV-01", "spvpass", "Salah hitung uang tunai");
+        var cmd = new ReopenKasirShiftCommand(shift.ShiftId, "spv@email.com", "spvpass", "Salah hitung uang tunai");
 
         // Act
         var response = await _sut.Handle(cmd, CancellationToken.None);
@@ -65,16 +82,38 @@ public class ReopenKasirShiftCommandTest
         response.LastVoidedLapKas.Should().Be(originalLapKas);
         response.TglVoid.Should().Be("2026-11-07");
         response.JamVoid.Should().Be("15:30:00");
-        response.PetugasVoid.Should().Be("SPV-01");
+        response.PetugasVoid.Should().Be("PG-SPV01");
         response.AlasanVoid.Should().Be("Salah hitung uang tunai");
 
+        _usmanGetUserServiceMock.Verify(x => x.Execute(new UsmanGetUserRequest("spv@email.com", "spvpass", "Bilreg")), Times.Once);
         _kasirShiftRepoMock.Verify(x => x.Save(It.Is<KasirShiftModel>(s =>
             s.ShiftId == shift.ShiftId
             && s.IsOpen
             && s.NoLapKas == string.Empty
             && s.LastVoidedLapKas == originalLapKas
-            && s.PetugasVoid == "SPV-01"
+            && s.PetugasVoid == "PG-SPV01"
             && s.AlasanVoid == "Salah hitung uang tunai")), Times.Once);
+    }
+
+    [Fact]
+    public async Task GivenUsmanUserWithEmptyPegId_WhenHandle_ThenFallbacksToTrimmedSupervisorId()
+    {
+        // Arrange
+        var shift = CreateClosedShift();
+        _kasirShiftRepoMock.Setup(x => x.GetKey(shift.ShiftId)).Returns(shift);
+        _usmanGetUserServiceMock
+            .Setup(x => x.Execute(new UsmanGetUserRequest("SPV-01", "spvpass", "Bilreg")))
+            .Returns(CreateUsmanUser("", "SPV-01", "ksr-spv"));
+        _kasirShiftRepoMock.Setup(x => x.GetActiveShift(shift.KasirId)).Returns((KasirShiftModel?)null);
+
+        var cmd = new ReopenKasirShiftCommand(shift.ShiftId, " SPV-01 ", "spvpass", "Koreksi kas");
+
+        // Act
+        var response = await _sut.Handle(cmd, CancellationToken.None);
+
+        // Assert
+        response.PetugasVoid.Should().Be("SPV-01");
+        _kasirShiftRepoMock.Verify(x => x.Save(It.Is<KasirShiftModel>(s => s.PetugasVoid == "SPV-01")), Times.Once);
     }
 
     [Fact]
@@ -83,9 +122,53 @@ public class ReopenKasirShiftCommandTest
         // Arrange
         var shift = CreateClosedShift();
         _kasirShiftRepoMock.Setup(x => x.GetKey(shift.ShiftId)).Returns(shift);
-        _supervisorAuthDalMock.Setup(x => x.ValidateSupervisor("SPV-01", "wrongpass")).Returns(false);
+        _usmanGetUserServiceMock
+            .Setup(x => x.Execute(new UsmanGetUserRequest("SPV-01", "wrongpass", "Bilreg")))
+            .Returns((UsmanGetUserResponse?)null!);
 
         var cmd = new ReopenKasirShiftCommand(shift.ShiftId, "SPV-01", "wrongpass", "Koreksi kas");
+
+        // Act
+        var act = () => _sut.Handle(cmd, CancellationToken.None);
+
+        // Assert
+        await act.Should().ThrowAsync<BusinessValidationException>()
+            .WithMessage("*Kredensial supervisor tidak valid*");
+        _kasirShiftRepoMock.Verify(x => x.Save(It.IsAny<KasirShiftModel>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task GivenSupervisorWithUnauthorizedRole_WhenHandle_ThenThrowsBusinessValidationException()
+    {
+        // Arrange
+        var shift = CreateClosedShift();
+        _kasirShiftRepoMock.Setup(x => x.GetKey(shift.ShiftId)).Returns(shift);
+        _usmanGetUserServiceMock
+            .Setup(x => x.Execute(new UsmanGetUserRequest("kasir@email.com", "pass123", "Bilreg")))
+            .Returns(CreateUsmanUser("PG-KSR", "kasir@email.com", "ksr-user"));
+
+        var cmd = new ReopenKasirShiftCommand(shift.ShiftId, "kasir@email.com", "pass123", "Koreksi kas");
+
+        // Act
+        var act = () => _sut.Handle(cmd, CancellationToken.None);
+
+        // Assert
+        await act.Should().ThrowAsync<BusinessValidationException>()
+            .WithMessage("*Kredensial supervisor tidak valid*");
+        _kasirShiftRepoMock.Verify(x => x.Save(It.IsAny<KasirShiftModel>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task GivenUsmanServiceThrowsException_WhenHandle_ThenThrowsBusinessValidationException()
+    {
+        // Arrange
+        var shift = CreateClosedShift();
+        _kasirShiftRepoMock.Setup(x => x.GetKey(shift.ShiftId)).Returns(shift);
+        _usmanGetUserServiceMock
+            .Setup(x => x.Execute(new UsmanGetUserRequest("SPV-01", "spvpass", "Bilreg")))
+            .Throws(new InvalidOperationException("Usman service unavailable"));
+
+        var cmd = new ReopenKasirShiftCommand(shift.ShiftId, "SPV-01", "spvpass", "Koreksi kas");
 
         // Act
         var act = () => _sut.Handle(cmd, CancellationToken.None);
@@ -120,7 +203,9 @@ public class ReopenKasirShiftCommandTest
         var otherOpenShift = KasirShiftModel.OpenShift("2", "KASIR-01", "Loket 02", 100_000m, CloseTime.AddMinutes(10));
 
         _kasirShiftRepoMock.Setup(x => x.GetKey(closedShift.ShiftId)).Returns(closedShift);
-        _supervisorAuthDalMock.Setup(x => x.ValidateSupervisor("SPV-01", "spvpass")).Returns(true);
+        _usmanGetUserServiceMock
+            .Setup(x => x.Execute(new UsmanGetUserRequest("SPV-01", "spvpass", "Bilreg")))
+            .Returns(CreateUsmanUser("PG-SPV01", "SPV-01", "ksr-spv"));
         _kasirShiftRepoMock.Setup(x => x.GetActiveShift("KASIR-01")).Returns(otherOpenShift);
 
         var cmd = new ReopenKasirShiftCommand(closedShift.ShiftId, "SPV-01", "spvpass", "Koreksi kas");

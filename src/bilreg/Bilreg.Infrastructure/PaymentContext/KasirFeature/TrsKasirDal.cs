@@ -278,10 +278,16 @@ public class TrsKasirDal : ITrsKasirDal
     {
         const string sql = """
             SELECT
-                ISNULL(SUM(CASE WHEN JenisTrs = 'TERIMA' THEN TotalNilai ELSE 0 END), 0) AS TotalTerima,
-                ISNULL(SUM(CASE WHEN JenisTrs = 'KELUAR' THEN TotalNilai ELSE 0 END), 0) AS TotalKeluar
-            FROM BILRG_TrsKasir WITH (NOLOCK)
-            WHERE ShiftId = @ShiftId AND StatusTrs = 'BERHASIL';
+                ISNULL(SUM(CASE WHEN t.JenisTrs = 'TERIMA' AND UPPER(LTRIM(RTRIM(ISNULL(p.MetodeBayar, '')))) = 'TUNAI' THEN p.NilaiNetto ELSE 0 END), 0) AS TotalTerima,
+                ISNULL(SUM(CASE WHEN t.JenisTrs = 'KELUAR' AND UPPER(LTRIM(RTRIM(ISNULL(p.MetodeBayar, '')))) = 'TUNAI' THEN p.NilaiNetto ELSE 0 END), 0) AS TotalKeluar,
+                ISNULL(SUM(CASE WHEN t.JenisTrs = 'TERIMA' AND UPPER(LTRIM(RTRIM(ISNULL(p.MetodeBayar, '')))) = 'DEBIT' THEN p.NilaiNetto ELSE 0 END), 0) AS TotalDebit,
+                ISNULL(SUM(CASE WHEN t.JenisTrs = 'TERIMA' AND UPPER(LTRIM(RTRIM(ISNULL(p.MetodeBayar, '')))) = 'KREDIT' THEN p.NilaiNetto ELSE 0 END), 0) AS TotalKredit,
+                ISNULL(SUM(CASE WHEN t.JenisTrs = 'TERIMA' AND UPPER(LTRIM(RTRIM(ISNULL(p.MetodeBayar, '')))) = 'QRIS' THEN p.NilaiNetto ELSE 0 END), 0) AS TotalQris,
+                ISNULL(SUM(CASE WHEN t.JenisTrs = 'TERIMA' AND UPPER(LTRIM(RTRIM(ISNULL(p.MetodeBayar, '')))) = 'TRANSFER' THEN p.NilaiNetto ELSE 0 END), 0) AS TotalTransfer,
+                ISNULL(SUM(CASE WHEN t.JenisTrs = 'TERIMA' AND UPPER(LTRIM(RTRIM(ISNULL(p.MetodeBayar, '')))) IN ('DEBIT', 'KREDIT', 'QRIS', 'TRANSFER') THEN p.NilaiNetto ELSE 0 END), 0) AS TotalNonTunai
+            FROM BILRG_TrsKasir t WITH (NOLOCK)
+            LEFT JOIN BILRG_TrsKasirPayment p WITH (NOLOCK) ON t.TrsKasirId = p.TrsKasirId
+            WHERE t.ShiftId = @ShiftId AND t.StatusTrs = 'BERHASIL';
             """;
 
         var dp = new DynamicParameters();

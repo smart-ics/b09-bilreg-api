@@ -1,4 +1,5 @@
 using Ardalis.GuardClauses;
+using Bilreg.Application.Shared.User;
 using Bilreg.Domain.PaymentContext.KasirFeature;
 using Bilreg.Domain.Shared;
 using MediatR;
@@ -44,20 +45,20 @@ public class CloseKasirShiftHandler : IRequestHandler<CloseKasirShiftCommand, Cl
     private readonly IKasirShiftRepo _kasirShiftRepo;
     private readonly ITrsKasirRepo _trsKasirRepo;
     private readonly ITglJamProvider _tglJamProvider;
-    private readonly IKasirSupervisorAuthDal? _supervisorAuthDal;
+    private readonly IUsmanGetUserService _usmanGetUserService;
     private readonly IKasirReceiptContextDal? _receiptContextDal;
 
     public CloseKasirShiftHandler(
         IKasirShiftRepo kasirShiftRepo,
         ITrsKasirRepo trsKasirRepo,
         ITglJamProvider tglJamProvider,
-        IKasirSupervisorAuthDal? supervisorAuthDal = null,
+        IUsmanGetUserService usmanGetUserService,
         IKasirReceiptContextDal? receiptContextDal = null)
     {
         _kasirShiftRepo = kasirShiftRepo;
         _trsKasirRepo = trsKasirRepo;
         _tglJamProvider = tglJamProvider;
-        _supervisorAuthDal = supervisorAuthDal;
+        _usmanGetUserService = usmanGetUserService;
         _receiptContextDal = receiptContextDal;
     }
 
@@ -103,36 +104,40 @@ public class CloseKasirShiftHandler : IRequestHandler<CloseKasirShiftCommand, Cl
 
         var isOwner = string.Equals(shift.KasirId, request.KasirId, StringComparison.OrdinalIgnoreCase);
         var requiresSupervisor = selisihKas != 0 || !isOwner;
-        if (requiresSupervisor)
+        var hasSupervisorCredentials = !string.IsNullOrWhiteSpace(request.SupervisorId)
+            || !string.IsNullOrWhiteSpace(request.SupervisorPassword);
+        var shouldValidateSupervisor = requiresSupervisor || hasSupervisorCredentials;
+        string? resolvedSupervisorPegId = null;
+        if (shouldValidateSupervisor)
         {
             if (string.IsNullOrWhiteSpace(request.SupervisorId) || string.IsNullOrWhiteSpace(request.SupervisorPassword))
             {
                 var reason = !isOwner
                     ? $"Shift kasir {request.ShiftId} bukan milik kasir {request.KasirId} dan memerlukan otorisasi supervisor."
-                    : "Terdapat selisih kas sehingga memerlukan otorisasi supervisor.";
+                    : (selisihKas != 0
+                        ? "Terdapat selisih kas sehingga memerlukan otorisasi supervisor."
+                        : "ID dan password supervisor wajib diisi apabila menyertakan otorisasi supervisor.");
                 throw new BusinessValidationException(reason);
             }
 
-            if (_supervisorAuthDal is null)
-            {
-                throw new InvalidOperationException("IKasirSupervisorAuthDal belum dikonfigurasi.");
-            }
-
-            var isValidSupervisor = _supervisorAuthDal.ValidateSupervisor(
-                request.SupervisorId.Trim(),
-                request.SupervisorPassword.Trim());
+            var (isValidSupervisor, resolvedPegId) = KasirSupervisorUsmanAuthHelper.ValidateSupervisor(
+                _usmanGetUserService,
+                request.SupervisorId,
+                request.SupervisorPassword);
             if (!isValidSupervisor)
             {
                 throw new BusinessValidationException("Kredensial supervisor tidak valid atau user tidak memiliki hak otorisasi.");
             }
+
+            resolvedSupervisorPegId = resolvedPegId;
         }
 
         var hasBerhasilTrs = trsList.Any(t => t.StatusTrs == KasirConst.StatusTrsBerhasil);
         var isLapKasKosong = !hasBerhasilTrs && shift.SaldoAwal == 0m;
         var keteranganSelisih = request.KeteranganSelisih?.Trim() ?? string.Empty;
-        var supervisorId = requiresSupervisor
-            ? request.SupervisorId!.Trim()
-            : (request.SupervisorId?.Trim() ?? string.Empty);
+        var supervisorId = shouldValidateSupervisor
+            ? (!string.IsNullOrWhiteSpace(resolvedSupervisorPegId) ? resolvedSupervisorPegId : request.SupervisorId!.Trim())
+            : string.Empty;
 
         shift.CloseShift(
             saldoAkhirFisik: request.SaldoAkhirFisik,

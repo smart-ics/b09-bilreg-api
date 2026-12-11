@@ -72,6 +72,55 @@ public class GetKasirShiftActiveQueryTest
         response.NamaKasir.Should().Be("Petugas Kasir 01");
         response.NamaLoket.Should().Be("Loket Kasir 01");
         response.NamaShift.Should().Be("Shift 1 - Pagi");
+        response.TotalNonTunai.Should().Be(0m);
+        response.TotalDebit.Should().Be(0m);
+        response.TotalKredit.Should().Be(0m);
+        response.TotalQris.Should().Be(0m);
+        response.TotalTransfer.Should().Be(0m);
+    }
+
+    [Fact]
+    public async Task GivenActiveShiftWithNonCashTotals_WhenHandle_ThenExposesNonCashBreakdownWithoutAffectingSaldoKasBerjalan()
+    {
+        // Arrange
+        var shift = KasirShiftModel.OpenShift(
+            kodeShift: "1",
+            kasirId: "KASIR-01",
+            loket: "Loket 01",
+            saldoAwal: 100_000m,
+            openTime: OpenTime,
+            kasirName: "Petugas Kasir 01");
+
+        _kasirShiftRepoMock
+            .Setup(x => x.GetActiveShift("KASIR-01"))
+            .Returns(shift);
+
+        _trsKasirDalMock
+            .Setup(x => x.GetShiftTotalsAsync(shift.ShiftId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new KasirShiftTotalsDto(
+                TotalTerima: 250_000m,
+                TotalKeluar: 50_000m,
+                TotalDebit: 120_000m,
+                TotalKredit: 80_000m,
+                TotalQris: 45_000m,
+                TotalTransfer: 55_000m,
+                TotalNonTunai: 300_000m));
+
+        var query = new GetKasirShiftActiveQuery("KASIR-01");
+
+        // Act
+        var response = await _sut.Handle(query, CancellationToken.None);
+
+        // Assert
+        response.Should().NotBeNull();
+        response!.TotalTerimaBerjalan.Should().Be(250_000m);
+        response.TotalKeluarBerjalan.Should().Be(50_000m);
+        response.SaldoKasBerjalan.Should().Be(300_000m); // Pure Tunai: 100k + 250k - 50k
+        response.TotalDebit.Should().Be(120_000m);
+        response.TotalKredit.Should().Be(80_000m);
+        response.TotalQris.Should().Be(45_000m);
+        response.TotalTransfer.Should().Be(55_000m);
+        response.TotalNonTunai.Should().Be(300_000m);
     }
 
     [Theory]

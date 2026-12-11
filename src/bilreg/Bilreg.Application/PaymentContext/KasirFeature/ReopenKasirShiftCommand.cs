@@ -1,4 +1,5 @@
 using Ardalis.GuardClauses;
+using Bilreg.Application.Shared.User;
 using Bilreg.Domain.PaymentContext.KasirFeature;
 using Bilreg.Domain.Shared;
 using MediatR;
@@ -25,16 +26,16 @@ public record ReopenKasirShiftResponse(
 public class ReopenKasirShiftHandler : IRequestHandler<ReopenKasirShiftCommand, ReopenKasirShiftResponse>
 {
     private readonly IKasirShiftRepo _kasirShiftRepo;
-    private readonly IKasirSupervisorAuthDal _supervisorAuthDal;
+    private readonly IUsmanGetUserService _usmanGetUserService;
     private readonly ITglJamProvider _tglJamProvider;
 
     public ReopenKasirShiftHandler(
         IKasirShiftRepo kasirShiftRepo,
-        IKasirSupervisorAuthDal supervisorAuthDal,
+        IUsmanGetUserService usmanGetUserService,
         ITglJamProvider tglJamProvider)
     {
         _kasirShiftRepo = kasirShiftRepo;
-        _supervisorAuthDal = supervisorAuthDal;
+        _usmanGetUserService = usmanGetUserService;
         _tglJamProvider = tglJamProvider;
     }
 
@@ -54,9 +55,10 @@ public class ReopenKasirShiftHandler : IRequestHandler<ReopenKasirShiftCommand, 
             throw new BusinessValidationException($"Shift kasir {request.ShiftId} harus berstatus TUTUP untuk dapat di-reopen.");
         }
 
-        var isValidSupervisor = _supervisorAuthDal.ValidateSupervisor(
-            request.SupervisorId.Trim(),
-            request.SupervisorPassword.Trim());
+        var (isValidSupervisor, resolvedPegId) = KasirSupervisorUsmanAuthHelper.ValidateSupervisor(
+            _usmanGetUserService,
+            request.SupervisorId,
+            request.SupervisorPassword);
         if (!isValidSupervisor)
         {
             throw new BusinessValidationException("Kredensial supervisor tidak valid atau user tidak memiliki hak otorisasi.");
@@ -69,8 +71,12 @@ public class ReopenKasirShiftHandler : IRequestHandler<ReopenKasirShiftCommand, 
                 $"Kasir {shift.KasirId} masih memiliki shift aktif {activeShift.ShiftId} berstatus BUKA.");
         }
 
+        var petugasVoid = !string.IsNullOrWhiteSpace(resolvedPegId)
+            ? resolvedPegId
+            : request.SupervisorId.Trim();
+
         shift.ReopenShift(
-            petugasVoid: request.SupervisorId.Trim(),
+            petugasVoid: petugasVoid,
             alasanVoid: request.AlasanVoid.Trim(),
             voidTime: _tglJamProvider.Now);
         _kasirShiftRepo.Save(shift);

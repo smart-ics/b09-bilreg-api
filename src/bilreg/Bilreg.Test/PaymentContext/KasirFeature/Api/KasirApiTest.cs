@@ -713,7 +713,8 @@ public class KasirApiTest
             "", "3000-01-01", "00:00:00", "", "",
             500000m, 1000000m, 0m, 1500000m, 1500000m, 0m,
             new List<KasirPaymentMethodSummaryDto>(),
-            new List<TransaksiKasirSummaryDto>());
+            new List<TransaksiKasirSummaryDto>(),
+            "Petugas Kasir", "Loket Utama", "Shift Pagi");
 
         _mediatorMock
             .Setup(x => x.Send(It.Is<GetKasirShiftClosingReportQuery>(q => q.ShiftId == shiftId), It.IsAny<CancellationToken>()))
@@ -757,7 +758,8 @@ public class KasirApiTest
             new("SH01", "2026-11-07", "1", "KAS01", "LOKET01",
                 "2026-11-07 07:00:00", "2026-11-07 14:00:00",
                 500000m, 1000000m, 0m, 1500000m, 1500000m, 0m,
-                "TUTUP", "LK26110001", false, "", "", "", "3000-01-01", "00:00:00", "", "")
+                "TUTUP", "LK26110001", false, "", "", "", "3000-01-01", "00:00:00", "", "",
+                "Petugas Kasir", "Loket Utama", "Shift Pagi")
         };
 
         _mediatorMock

@@ -26,9 +26,6 @@ public record VoidTransaksiKasirResponse(
 
 public class VoidTransaksiKasirHandler : IRequestHandler<VoidTransaksiKasirCommand, VoidTransaksiKasirResponse>
 {
-    private const string UsmanAppId = "Bilreg";
-    private static readonly string[] AuthorizedVoidRoles = ["celestial", "ksr-spv"];
-
     private readonly ITrsKasirRepo _trsKasirRepo;
     private readonly ITrsKasirLegacyDal _trsKasirLegacyDal;
     private readonly IUsmanGetUserService _usmanGetUserService;
@@ -63,7 +60,10 @@ public class VoidTransaksiKasirHandler : IRequestHandler<VoidTransaksiKasirComma
         }
 
         // Rule 1: Validasi kredensial supervisor murni via Usman (role celestial / ksr-spv)
-        var (isValidSupervisor, resolvedPegId) = ValidateSupervisorViaUsman(request.SupervisorUserId, request.SupervisorPassword);
+        var (isValidSupervisor, resolvedPegId) = KasirSupervisorUsmanAuthHelper.ValidateSupervisor(
+            _usmanGetUserService,
+            request.SupervisorUserId,
+            request.SupervisorPassword);
         if (!isValidSupervisor)
         {
             throw new BusinessValidationException("Kredensial supervisor tidak valid atau user tidak memiliki hak otorisasi void kasir.");
@@ -103,40 +103,5 @@ public class VoidTransaksiKasirHandler : IRequestHandler<VoidTransaksiKasirComma
             AlasanVoid: model.AlasanVoid);
 
         return Task.FromResult(response);
-    }
-
-    private (bool IsValid, string? ResolvedPegId) ValidateSupervisorViaUsman(string supervisorUserId, string supervisorPassword)
-    {
-        try
-        {
-            var usmanRequest = new UsmanGetUserRequest(
-                supervisorUserId.Trim(),
-                supervisorPassword.Trim(),
-                UsmanAppId);
-            var usmanUser = _usmanGetUserService.Execute(usmanRequest);
-            if (usmanUser is not null)
-            {
-                var hasAuthorizedRole = usmanUser.listRole?
-                    .Any(r => !string.IsNullOrWhiteSpace(r?.Role) &&
-                              AuthorizedVoidRoles.Contains(r.Role.Trim(), StringComparer.OrdinalIgnoreCase)) == true;
-
-                if (!hasAuthorizedRole)
-                {
-                    return (false, null);
-                }
-
-                var pegId = !string.IsNullOrWhiteSpace(usmanUser.pegId)
-                    ? usmanUser.pegId.Trim()
-                    : null;
-
-                return (true, pegId);
-            }
-        }
-        catch (Exception)
-        {
-            return (false, null);
-        }
-
-        return (false, null);
     }
 }
