@@ -1,5 +1,7 @@
 using Ardalis.GuardClauses;
+using Bilreg.Application.LabContext.ConfigFeature;
 using Bilreg.Application.LabContext.LabOrderFeature;
+using Bilreg.Domain.LabContext.ConfigFeature;
 using Bilreg.Domain.LabContext.LabOrderFeature;
 using Bilreg.Domain.LabContext.LabResultFeature;
 using Bilreg.Domain.Shared.Param;
@@ -40,7 +42,9 @@ public record LabResultPdfView(
     string HospitalAddress = "",
     string HospitalCity = "",
     string HospitalPhone = "",
-    string HospitalEmail = "");
+    string HospitalEmail = "",
+    string HeaderImageUrl = "",
+    string FooterImageUrl = "");
 
 public record LabResultPdfItemView(
     string TestName,
@@ -65,19 +69,22 @@ public class LabResultPdfHandler : IRequestHandler<LabResultPdfQuery, LabResultP
     private readonly ILabResultPdfRenderer _pdfRenderer;
     private readonly LabResultPdfOptions _pdfOptions;
     private readonly IGetHospitalProfileService _hospitalProfileService;
+    private readonly ILabConfigRepo _labConfigRepo;
 
     public LabResultPdfHandler(
         ILabOrderRepo labOrderRepo,
         ILabResultDocumentRepo labResultDocumentRepo,
         ILabResultPdfRenderer pdfRenderer,
         IOptions<LabResultPdfOptions> pdfOptions,
-        IGetHospitalProfileService hospitalProfileService)
+        IGetHospitalProfileService hospitalProfileService,
+        ILabConfigRepo labConfigRepo)
     {
         _labOrderRepo = labOrderRepo;
         _labResultDocumentRepo = labResultDocumentRepo;
         _pdfRenderer = pdfRenderer;
         _pdfOptions = pdfOptions.Value;
         _hospitalProfileService = hospitalProfileService;
+        _labConfigRepo = labConfigRepo;
     }
 
     public Task<LabResultPdfFile> Handle(LabResultPdfQuery request, CancellationToken cancellationToken)
@@ -130,6 +137,9 @@ public class LabResultPdfHandler : IRequestHandler<LabResultPdfQuery, LabResultP
             ? profile.NamaRs
             : _pdfOptions.HospitalName;
 
+        var headerImageUrl = GetFirstConfigValue(LabConfigKeys.PrintHeaderImageUrl);
+        var footerImageUrl = GetFirstConfigValue(LabConfigKeys.PrintFooterImageUrl);
+
         return new LabResultPdfView(
             HospitalName: hospitalName,
             OrderNo: order.OrderNo,
@@ -156,7 +166,18 @@ public class LabResultPdfHandler : IRequestHandler<LabResultPdfQuery, LabResultP
             HospitalAddress: profile?.Alamat ?? string.Empty,
             HospitalCity: profile?.Kota ?? string.Empty,
             HospitalPhone: profile?.Telepon ?? string.Empty,
-            HospitalEmail: profile?.Email ?? string.Empty);
+            HospitalEmail: profile?.Email ?? string.Empty,
+            HeaderImageUrl: headerImageUrl,
+            FooterImageUrl: footerImageUrl);
+    }
+
+    private string GetFirstConfigValue(string configKey)
+    {
+        var items = _labConfigRepo.ListByKey(configKey);
+        return items
+            .Select(x => x.ConfigValue?.Trim())
+            .FirstOrDefault(v => !string.IsNullOrWhiteSpace(v))
+            ?? string.Empty;
     }
 
     private static LabResultPdfItemView MapItem(
