@@ -18,6 +18,8 @@
         Ubah menjadi @ApplyChanges = 1 setelah hasil preview diverifikasi.
 */
 
+SET ANSI_NULLS ON;
+SET QUOTED_IDENTIFIER ON;
 SET NOCOUNT ON;
 SET XACT_ABORT ON;
 
