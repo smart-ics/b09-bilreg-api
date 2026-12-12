@@ -1,6 +1,7 @@
 using Bilreg.Application.LabContext.LabResultFeature;
 using Bilreg.Application.LabContext.LabResultFeature.UseCases;
 using Bilreg.Domain.LabContext.LabOrderFeature;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Bilreg.Infrastructure.LabContext.LabResultFeature;
 
@@ -21,7 +22,16 @@ public class LabResultPdfRenderer : ILabResultPdfRenderer
     private readonly LabResultMicroPdfRenderer _microRenderer;
 
     public LabResultPdfRenderer()
-        : this(new LabResultPkPdfRenderer(), new LabResultPaPdfRenderer(), new LabResultMicroPdfRenderer())
+        : this(new HttpLabPdfImageFetcher())
+    {
+    }
+
+    [ActivatorUtilitiesConstructor]
+    public LabResultPdfRenderer(ILabPdfImageFetcher imageFetcher)
+        : this(
+            new LabResultPkPdfRenderer(imageFetcher),
+            new LabResultPaPdfRenderer(imageFetcher),
+            new LabResultMicroPdfRenderer(imageFetcher))
     {
     }
 

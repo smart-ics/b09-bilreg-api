@@ -18,10 +18,24 @@ public class LabResultPaPdfRenderer
     private const double Margin = 40;
     private const double LineHeight = 14;
     private static readonly DateTime EmptyDateSentinel = new(3000, 1, 1);
+    private readonly ILabPdfImageFetcher _imageFetcher;
+
+    public LabResultPaPdfRenderer()
+        : this(new HttpLabPdfImageFetcher())
+    {
+    }
+
+    public LabResultPaPdfRenderer(ILabPdfImageFetcher imageFetcher)
+    {
+        _imageFetcher = imageFetcher ?? throw new ArgumentNullException(nameof(imageFetcher));
+    }
 
     public byte[] Render(LabResultPdfView view)
     {
         ArgumentNullException.ThrowIfNull(view);
+
+        using var headerImage = LabResultPdfBrandingHelper.TryLoadImage(view.HeaderImageUrl, _imageFetcher);
+        using var footerImage = LabResultPdfBrandingHelper.TryLoadImage(view.FooterImageUrl, _imageFetcher);
 
         using var document = new PdfDocument();
         document.Info.Title = $"Hasil Patologi Anatomi {view.OrderNo}";
@@ -40,38 +54,9 @@ public class LabResultPaPdfRenderer
 
         var y = Margin;
 
-        // 1. Hospital Kop Header
-        gfx.DrawString(view.HospitalName, fontHospital, XBrushes.Black, new XPoint(Margin, y));
-        y += LineHeight * 1.1;
-
-        var addressText = string.Join(", ", new[] { view.HospitalAddress, view.HospitalCity }.Where(s => !string.IsNullOrWhiteSpace(s)));
-        if (!string.IsNullOrWhiteSpace(addressText))
-        {
-            gfx.DrawString(addressText, fontSmall, new XSolidBrush(XColor.FromArgb(71, 85, 105)), new XPoint(Margin, y));
-            y += LineHeight * 0.9;
-        }
-
-        var contactParts = new List<string>();
-        if (!string.IsNullOrWhiteSpace(view.HospitalPhone)) contactParts.Add($"Telp: {view.HospitalPhone}");
-        if (!string.IsNullOrWhiteSpace(view.HospitalEmail)) contactParts.Add($"Email: {view.HospitalEmail}");
-        var contactText = string.Join(" | ", contactParts);
-        if (!string.IsNullOrWhiteSpace(contactText))
-        {
-            gfx.DrawString(contactText, fontSmall, new XSolidBrush(XColor.FromArgb(71, 85, 105)), new XPoint(Margin, y));
-            y += LineHeight * 0.9;
-        }
-
-        if (!string.IsNullOrWhiteSpace(addressText) || !string.IsNullOrWhiteSpace(contactText))
-        {
-            y += 2;
-            var dividerWidth = page.Width.Point - Margin * 2;
-            gfx.DrawLine(new XPen(XColor.FromArgb(203, 213, 225), 0.75), Margin, y, Margin + dividerWidth, y);
-            y += LineHeight * 0.9;
-        }
-        else
-        {
-            y += LineHeight * 0.5;
-        }
+        // 1. Hospital Kop Header (dynamic image or text fallback)
+        LabResultPdfBrandingHelper.DrawHeader(
+            gfx, page, view, headerImage, fontHospital, fontSmall, Margin, LineHeight, ref y);
 
         // Document Title
         gfx.DrawString("HASIL PEMERIKSAAN PATOLOGI ANATOMI", fontTitle, new XSolidBrush(XColor.FromArgb(15, 23, 42)), new XPoint(Margin, y));
@@ -329,6 +314,14 @@ public class LabResultPaPdfRenderer
             fontSmall,
             XBrushes.Gray,
             new XPoint(Margin, y));
+
+        if (footerImage is not null)
+        {
+            y += LineHeight * 0.8;
+            var footerHeight = LabResultPdfBrandingHelper.GetFooterImageHeight(page, footerImage, Margin);
+            EnsurePageSpace(ref page, ref gfx, document, view, footerHeight + LineHeight, ref y);
+            LabResultPdfBrandingHelper.DrawFooterImage(gfx, page, footerImage, Margin, LineHeight, ref y);
+        }
 
         using var stream = new MemoryStream();
         document.Save(stream, false);

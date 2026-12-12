@@ -1,6 +1,8 @@
+using Bilreg.Application.LabContext.ConfigFeature;
 using Bilreg.Application.LabContext.LabOrderFeature;
 using Bilreg.Application.LabContext.LabResultFeature;
 using Bilreg.Application.LabContext.LabResultFeature.UseCases;
+using Bilreg.Domain.LabContext.ConfigFeature;
 using Bilreg.Domain.LabContext.LabOrderFeature;
 using Bilreg.Domain.LabContext.LabResultFeature;
 using Bilreg.Domain.Shared.Helpers.CommonValueObjects;
@@ -20,6 +22,7 @@ public class LabResultPdfHandlerTest
     private readonly Mock<ILabResultDocumentRepo> _labResultDocumentRepoMock = new();
     private readonly Mock<ILabResultPdfRenderer> _pdfRendererMock = new();
     private readonly Mock<IGetHospitalProfileService> _hospitalProfileServiceMock = new();
+    private readonly Mock<ILabConfigRepo> _labConfigRepoMock = new();
     private readonly LabResultPdfHandler _sut;
 
     public LabResultPdfHandlerTest()
@@ -27,13 +30,16 @@ public class LabResultPdfHandlerTest
         var options = Options.Create(new LabResultPdfOptions { HospitalName = "RS Uji Coba" });
         _hospitalProfileServiceMock.Setup(s => s.Execute())
             .Returns(new HospitalProfileModel("1000", "RS Uji Coba", "Jl. Sehat No. 1", "Surabaya", "031-111", "info@rs.com"));
+        _labConfigRepoMock.Setup(r => r.ListByKey(It.IsAny<string>()))
+            .Returns([]);
 
         _sut = new LabResultPdfHandler(
             _labOrderRepoMock.Object,
             _labResultDocumentRepoMock.Object,
             _pdfRendererMock.Object,
             options,
-            _hospitalProfileServiceMock.Object);
+            _hospitalProfileServiceMock.Object,
+            _labConfigRepoMock.Object);
     }
 
     [Fact]
@@ -464,5 +470,42 @@ public class LabResultPdfHandlerTest
         var items = capturedView!.Items.ToList();
         items[0].FlagLabel.Should().Be("*");
         items[1].FlagLabel.Should().Be("C");
+    }
+
+    [Fact]
+    public async Task Handle_MapsLabConfigHeaderAndFooterImageUrls_ToPdfView()
+    {
+        var snapshot = new PatientSnapshotType(
+            "REG123", "MR123", "Pasien Uji", new DateTime(1990, 5, 10), "L", 35);
+        var order = LabOrderTestSupport.CreateEmrOrder(
+            "LAB12345",
+            lines: [LabOrderTestSupport.ResolvedLine()],
+            snapshot: snapshot,
+            audit: new AuditInfoType("U1", DateTime.Now));
+
+        var audit = new AuditInfoType("USR01", new DateTime(2026, 11, 7, 10, 0, 0));
+        var document = LabResultDocumentModel.CreateInitial(order.OrderId, audit);
+        document.RecordResult(LabResultSourceEnum.Manual, [LabResultTestSupport.Capture(numeric: 15.5m)], "USR01", DateTime.Now);
+        document.MarkRecorded("USR01", DateTime.Now);
+
+        _labOrderRepoMock.Setup(r => r.LoadEntity(It.IsAny<ILabOrderKey>()))
+            .Returns(MayBe.From(order));
+        _labResultDocumentRepoMock.Setup(r => r.LoadByOrderId(order.OrderId))
+            .Returns(MayBe.From(document));
+        _labConfigRepoMock.Setup(r => r.ListByKey(LabConfigKeys.PrintHeaderImageUrl))
+            .Returns([new LabConfigModel(LabConfigKeys.PrintHeaderImageUrl, "https://cdn.rs.test/header.png", "U1", DateTime.Now, "U1", DateTime.Now)]);
+        _labConfigRepoMock.Setup(r => r.ListByKey(LabConfigKeys.PrintFooterImageUrl))
+            .Returns([new LabConfigModel(LabConfigKeys.PrintFooterImageUrl, "https://cdn.rs.test/footer.png", "U1", DateTime.Now, "U1", DateTime.Now)]);
+
+        LabResultPdfView? capturedView = null;
+        _pdfRendererMock.Setup(r => r.Render(It.IsAny<LabResultPdfView>()))
+            .Callback<LabResultPdfView>(v => capturedView = v)
+            .Returns([0x25, 0x50, 0x44, 0x46]);
+
+        await _sut.Handle(new LabResultPdfQuery(order.OrderId), CancellationToken.None);
+
+        capturedView.Should().NotBeNull();
+        capturedView!.HeaderImageUrl.Should().Be("https://cdn.rs.test/header.png");
+        capturedView.FooterImageUrl.Should().Be("https://cdn.rs.test/footer.png");
     }
 }
