@@ -20,7 +20,8 @@ public record PenjualanSearchObatQry(
     string LayananId,
     string? TipeJaminanId = null,
     int Limit = 20,
-    bool IsRanap = false
+    bool IsRanap = false,
+    string? RegId = null
 ) : IRequest<IReadOnlyList<PenjualanSearchObatResponse>>;
 
 /// <summary>
@@ -34,7 +35,8 @@ public record PenjualanSearchObatResponse(
     string SatuanId,
     string SatuanName,
     decimal Stok,
-    decimal? Harga
+    decimal? Harga,
+    bool IsFornas = true
 );
 
 #endregion
@@ -57,19 +59,22 @@ public class PenjualanSearchObatHandler : IRequestHandler<PenjualanSearchObatQry
     private readonly ITrkTarifPricingPort _pricingPort;
     private readonly ITglJamProvider? _tglJamProvider;
     private readonly ILogger<PenjualanSearchObatHandler>? _logger;
+    private readonly IFornasCheckPort? _fornasCheckPort;
 
     public PenjualanSearchObatHandler(
         IBrgRepo brgRepo,
         IPakaiBrgRepo pakaiBrgRepo,
         ITrkTarifPricingPort pricingPort,
         ITglJamProvider? tglJamProvider = null,
-        ILogger<PenjualanSearchObatHandler>? logger = null)
+        ILogger<PenjualanSearchObatHandler>? logger = null,
+        IFornasCheckPort? fornasCheckPort = null)
     {
         _brgRepo = brgRepo;
         _pakaiBrgRepo = pakaiBrgRepo;
         _pricingPort = pricingPort;
         _tglJamProvider = tglJamProvider;
         _logger = logger;
+        _fornasCheckPort = fornasCheckPort;
     }
 
     public Task<IReadOnlyList<PenjualanSearchObatResponse>> Handle(
@@ -101,6 +106,7 @@ public class PenjualanSearchObatHandler : IRequestHandler<PenjualanSearchObatQry
 
         var transactionDate = _tglJamProvider?.Now ?? DateTime.Now;
         var isRanap = request.IsRanap;
+        var regId = request.RegId?.Trim();
         var results = new List<PenjualanSearchObatResponse>(activeItems.Count);
 
         foreach (var item in activeItems)
@@ -111,6 +117,8 @@ public class PenjualanSearchObatHandler : IRequestHandler<PenjualanSearchObatQry
 
             var stok = stokMap.TryGetValue(item.BrgId, out var totalStok) ? totalStok : 0m;
             var harga = ResolveHarga(item.BrgId, effectiveTipeJaminanId, transactionDate, satuanId, isRanap);
+            var isFornas = string.IsNullOrWhiteSpace(regId) || _fornasCheckPort is null
+                || _fornasCheckPort.IsFornas(regId, item.BrgId);
 
             results.Add(new PenjualanSearchObatResponse(
                 BrgId: item.BrgId,
@@ -118,7 +126,8 @@ public class PenjualanSearchObatHandler : IRequestHandler<PenjualanSearchObatQry
                 SatuanId: satuanId,
                 SatuanName: satuanName,
                 Stok: stok,
-                Harga: harga));
+                Harga: harga,
+                IsFornas: isFornas));
         }
 
         return Task.FromResult<IReadOnlyList<PenjualanSearchObatResponse>>(results);

@@ -42,4 +42,11 @@ public record SmassGenerateIgdTriageRequest
     public string TriageColor { get; init; } = string.Empty;
 
     public bool IsManualOverrideBlack { get; init; }
+
+    public int? Sistole { get; init; }
+    public int? Diastole { get; init; }
+    public int? HeartRate { get; init; }
+    public int? RespiratoryRate { get; init; }
+    public int? Spo2 { get; init; }
+    public decimal? BodyTemp { get; init; }
 }

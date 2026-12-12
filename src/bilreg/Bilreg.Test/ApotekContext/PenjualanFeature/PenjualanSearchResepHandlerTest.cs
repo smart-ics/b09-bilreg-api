@@ -1,19 +1,26 @@
+using Bilreg.Application.AdmisiContext.RegFeature;
 using Bilreg.Application.ApotekContext.PenjualanFeature.UseCases;
 using Bilreg.Application.SalesContext.ResepFeature.UseCases;
 using Nuna.Lib.ValidationHelper;
+using Bilreg.Domain.AdmisiContext.JaminanFeature;
 using Bilreg.Domain.AdmisiContext.LayananFeature;
+using Bilreg.Domain.AdmisiContext.PpaFeature;
 using Bilreg.Domain.AdmisiContext.RegFeature;
+using Bilreg.Domain.AdmisiContext.RujukanFeature;
 using Bilreg.Domain.ApotekContext.PenjualanFeature;
 using Bilreg.Domain.ApotekContext.QueueFeature;
 using Bilreg.Domain.ApotekContext.Shared;
 using Bilreg.Domain.ApotekContext.TelaahResepFeature;
+using Bilreg.Domain.BedUsageContext.WardFeature;
 using Bilreg.Domain.BrgContext.BrgFeature;
+using Bilreg.Domain.ChargeContext.TarifFeature;
 using Bilreg.Domain.PasienContext.PasienFeature;
 using Bilreg.Domain.SalesContext.ResepFeature;
 using Bilreg.Domain.Shared.Helpers.CommonValueObjects;
 using Bilreg.Test.ApotekContext.Support;
 using FluentAssertions;
 using Moq;
+using Nuna.Lib.PatternHelper;
 using TipeBrgType = Bilreg.Domain.BrgContext.PricingPolicyFeature.TipeBrgType;
 
 namespace Bilreg.Test.ApotekContext.PenjualanFeature;
@@ -402,7 +409,119 @@ public class PenjualanSearchResepHandlerTest
         item.ListItemRacik.Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task Search_with_regRepo_batch_resolves_distinct_regs_and_populates_jaminan_and_layananStok()
+    {
+        // Arrange
+        var regRepo = new Mock<IRegRepo>();
+        var reg1 = CreateReg("REG-BPJS-1", "JKN00", "BPJS Kesehatan", "1", isRanap: true);
+        regRepo.Setup(x => x.LoadEntity(It.Is<IRegKey>(k => k.RegId == "REG-BPJS-1")))
+            .Returns(MayBe.From(reg1));
+        regRepo.Setup(x => x.LoadEntity(It.Is<IRegKey>(k => k.RegId == "REG-MISSING")))
+            .Returns(MayBe<RegModel>.None);
+
+        var sutWithReg = new PenjualanSearchResepHandler(
+            _resepRepo, _penjualanRepo, _telaahRepo, _mappingRepo, _tglJamProvider.Object, regRepo.Object);
+
+        SeedResepWithDepo("KP-REG-1", "REG-BPJS-1", "MR1", "Pasien A", "APT01", "Depo Rajal");
+        SeedResepWithDepo("KP-REG-2", "REG-BPJS-1", "MR1", "Pasien A", "APT02", "Depo Ranap");
+        SeedResepWithDepo("KP-REG-3", "REG-MISSING", "MR2", "Pasien B", "APT03", "Depo IGD");
+
+        // Act
+        var result = await sutWithReg.Handle(new PenjualanSearchResepQry(string.Empty, DateOnly.FromDateTime(DateTime.Today)), default);
+
+        // Assert
+        result.Should().HaveCount(3);
+        regRepo.Verify(x => x.LoadEntity(It.Is<IRegKey>(k => k.RegId == "REG-BPJS-1")), Times.Once);
+
+        var kp1 = result.Single(x => x.ResepId == "KP-REG-1");
+        kp1.TipeJaminanId.Should().Be("JKN00");
+        kp1.TipeJaminanName.Should().Be("BPJS Kesehatan");
+        kp1.KelasId.Should().Be("1");
+        kp1.IsRanap.Should().BeTrue();
+        kp1.LayananStokId.Should().Be("APT01");
+        kp1.LayananStokName.Should().Be("Depo Rajal");
+
+        var kp3 = result.Single(x => x.ResepId == "KP-REG-3");
+        kp3.TipeJaminanId.Should().Be("00000");
+        kp3.TipeJaminanName.Should().Be("Umum");
+        kp3.KelasId.Should().Be("3");
+        kp3.IsRanap.Should().BeFalse();
+        kp3.LayananStokId.Should().Be("APT03");
+        kp3.LayananStokName.Should().Be("Depo IGD");
+    }
+
+    [Fact]
+    public async Task Search_without_regRepo_defaults_registration_context_gracefully()
+    {
+        // Arrange: _sut uses 5-arg constructor (regRepo = null)
+        SeedResep("KP-NOREG", "REG-999", "MR-999", "Pasien Default", ("B01", "Paracetamol", 5m));
+
+        // Act
+        var result = await _sut.Handle(new PenjualanSearchResepQry("KP-NOREG"), default);
+
+        // Assert
+        result.Should().ContainSingle();
+        result[0].TipeJaminanId.Should().Be("00000");
+        result[0].TipeJaminanName.Should().Be("Umum");
+        result[0].KelasId.Should().Be("3");
+        result[0].IsRanap.Should().BeFalse();
+    }
+
     #region Helpers
+
+    private static RegModel CreateReg(string regId, string tipeJaminanId, string tipeJaminanName, string kelasId, bool isRanap)
+    {
+        return new RegModel(
+            regId,
+            DateOnly.FromDateTime(DateTime.Today),
+            new AuditInfoType("tester", DateTime.Today),
+            AuditInfoType.Default,
+            AuditInfoType.Default,
+            AuditInfoType.Default,
+            isRanap ? JenisRegEnum.RegInap : JenisRegEnum.RegJalan,
+            new PasienReff("MR1", "Pasien A", new DateOnly(1990, 1, 1), "L"),
+            new TipeJaminanReff(tipeJaminanId, tipeJaminanName),
+            PolisModel.Default.ToReff(),
+            new KelasReff(kelasId, $"Kelas {kelasId}"),
+            CaraMasukDkType.Default,
+            RujukanType.Default.ToReff(),
+            new PpaReff("DOK01", "dr. Test"),
+            new LayananReff("POLI01", "Poli Test"),
+            KarcisType.Default.ToReff(),
+            RegEligibilityType.Default,
+            []);
+    }
+
+    private ResepModel SeedResepWithDepo(
+        string resepId,
+        string regId,
+        string pasienId,
+        string pasienName,
+        string layananStokId,
+        string layananStokName)
+    {
+        var regReff = new RegReff(regId, pasienId, pasienName);
+        var resep = new ResepModel(
+            resepId: resepId,
+            reg: regReff,
+            bodyMetric: BodyMetricType.Default(),
+            dokter: DokterType.Default.ToReff(),
+            layanan: LayananType.Default.ToReff(),
+            layananStok: new LayananReff(layananStokId, layananStokName),
+            urgenitas: UrgenitasType.Default,
+            tipeBrg: TipeBrgType.Default.ToReff(),
+            iter: 0,
+            description: "Test Prescription",
+            tglRencanaPeriksa: DateTime.Today,
+            resepAsalReffId: AppConst.DASH,
+            voidReason: AppConst.DASH,
+            auditTrail: AuditTrailType.Create("doctor", DateTime.Now),
+            listObat: []);
+        resep.AddObat(BrgObatType.Default with { BrgId = "B01", BrgName = "Paracetamol" }, SatuanType.Default, 10m, 0, "3x1", "Sesudah Makan", "");
+        _resepRepo.SaveChanges(resep);
+        return resep;
+    }
 
     private ResepModel SeedResep(
         string resepId,

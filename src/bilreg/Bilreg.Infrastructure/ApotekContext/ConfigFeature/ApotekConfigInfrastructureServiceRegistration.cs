@@ -9,6 +9,8 @@ public static class ApotekConfigInfrastructureServiceRegistration
     {
         services.AddScoped<IAptConfigDal, AptConfigDal>();
         services.AddScoped<IAptConfigRepo, AptConfigRepo>();
+        services.AddScoped<IAptConfigLocalDal, AptConfigLocalDal>();
+        services.AddScoped<IAptConfigLocalRepo, AptConfigLocalRepo>();
         return services;
     }
 }

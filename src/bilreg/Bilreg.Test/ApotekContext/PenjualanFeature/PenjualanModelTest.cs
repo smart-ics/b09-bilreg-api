@@ -543,4 +543,67 @@ public class PenjualanModelTest
         model.Items.Should().ContainSingle().Which.IsBeliBebas.Should().BeTrue();
         model.GrandTotal.Should().Be(28000m);
     }
+
+    [Fact]
+    public void CanBeModified_and_Update_reject_registered_transaction_when_isRegKeluar_is_true()
+    {
+        var model = PenjualanModel.CreateDirect(
+            "REG1", "Pasien", "DOK1", "APT1", "00000", "3", "USR1",
+            DateTime.Now, CreateSampleItems());
+
+        model.CanBeModified(tataRekeningAllows: true, isRegKeluar: true).Should().BeFalse();
+
+        var act = () => model.Update(CreateSampleItems(), tataRekeningAllows: true, isRegKeluar: true);
+        act.Should().Throw<ApotekDomainException>()
+            .WithMessage("*REG1*sudah keluar*");
+    }
+
+    [Fact]
+    public void CanBeModified_and_Update_allow_registered_transaction_when_isRegKeluar_is_false()
+    {
+        var model = PenjualanModel.CreateDirect(
+            "REG1", "Pasien", "DOK1", "APT1", "00000", "3", "USR1",
+            DateTime.Now, CreateSampleItems());
+
+        model.CanBeModified(tataRekeningAllows: true, isRegKeluar: false).Should().BeTrue();
+        model.Update(CreateSampleItems(), tataRekeningAllows: true, isRegKeluar: false);
+        model.Items.Should().HaveCount(1);
+    }
+
+    [Fact]
+    public void CanBeModified_Update_and_Void_exempt_WalkInOTC_even_when_isRegKeluar_is_true()
+    {
+        var model = PenjualanModel.CreateWalkIn(
+            "Pembeli OTC", "Alamat", "APT1", "KASIR1",
+            DateTime.Now, CreateSampleItems());
+
+        model.CanBeModified(tataRekeningAllows: true, isRegKeluar: true).Should().BeTrue();
+        model.Update(CreateSampleItems(), tataRekeningAllows: true, isRegKeluar: true);
+        model.Void("SUPERVISOR1", DateTime.Now, "Batal OTC", tataRekeningAllows: true, isRegKeluar: true);
+        model.IsVoid.Should().BeTrue();
+    }
+
+    [Fact]
+    public void Void_rejects_registered_transaction_when_isRegKeluar_is_true()
+    {
+        var model = PenjualanModel.CreateDirect(
+            "REG1", "Pasien", "DOK1", "APT1", "00000", "3", "USR1",
+            DateTime.Now, CreateSampleItems());
+
+        var act = () => model.Void("SUPERVISOR1", DateTime.Now, "Batal", tataRekeningAllows: true, isRegKeluar: true);
+        act.Should().Throw<ApotekDomainException>()
+            .WithMessage("*REG1*sudah keluar*");
+        model.IsVoid.Should().BeFalse();
+    }
+
+    [Fact]
+    public void Void_allows_registered_transaction_when_isRegKeluar_is_false()
+    {
+        var model = PenjualanModel.CreateDirect(
+            "REG1", "Pasien", "DOK1", "APT1", "00000", "3", "USR1",
+            DateTime.Now, CreateSampleItems());
+
+        model.Void("SUPERVISOR1", DateTime.Now, "Batal", tataRekeningAllows: true, isRegKeluar: false);
+        model.IsVoid.Should().BeTrue();
+    }
 }

@@ -642,7 +642,11 @@ public class PenjualanDalTest
         sqlDefault.Should().Contain("LEFT JOIN ta_layanan ly ON aa.fs_kd_layanan = ly.fs_kd_layanan");
         sqlDefault.Should().Contain("LEFT JOIN ta_tipe_jaminan tj ON aa.fs_kd_tipe_jaminan = tj.fs_kd_tipe_jaminan");
         sqlDefault.Should().Contain("LEFT JOIN ta_trs_billing tb ON aa.fs_kd_trs_charge = tb.fs_kd_trs");
+        sqlDefault.Should().Contain("LEFT JOIN ta_registrasi rg ON aa.fs_kd_reg = rg.fs_kd_reg");
         sqlDefault.Should().Contain("IsBillingClosed");
+        sqlDefault.Should().Contain("IsRegKeluar");
+        sqlDefault.Should().Contain("rg.fd_tgl_void");
+        sqlDefault.Should().Contain("rg.fd_tgl_keluar");
         sqlDefault.Should().Contain("FROM tb_trs_dobill_umum2 dd");
         sqlDefault.Should().Contain("COUNT(*) OVER() AS TotalCount");
         sqlDefault.Should().Contain("aa.fd_tgl_trs >= @startDate");
@@ -730,6 +734,20 @@ public class PenjualanDalTest
         otcRes.IsVoid.Should().BeFalse();
         otcRes.Status.Should().Be((int)PenjualanStatusEnum.Issued);
         otcRes.JenisPenjualan.Should().Be((int)JenisPenjualanEnum.WalkInOTC);
+        otcRes.IsRegKeluar.Should().BeFalse();
+
+        var regKeluarRow = new PenjualanHistoryRowDto
+        {
+            fs_kd_trs = "DU004",
+            fd_tgl_trs = "2026-12-09",
+            fd_tgl_void = "3000-01-01",
+            fs_kd_resep = "",
+            fs_kd_reg = "REG004",
+            IsRegKeluar = true,
+            ItemCount = 1,
+            TotalCount = 1
+        };
+        regKeluarRow.ToResponse().IsRegKeluar.Should().BeTrue();
     }
 
     [Fact]

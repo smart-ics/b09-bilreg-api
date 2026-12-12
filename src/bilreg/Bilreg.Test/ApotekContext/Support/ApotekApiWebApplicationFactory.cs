@@ -32,6 +32,7 @@ public sealed class ApotekApiTestHarness
     public FakeTrkTarifPricingPort PricingPort { get; } = new();
     public FakeTrkBillingChargePort BillingChargePort { get; } = new();
     public FakeTataRekeningPermissionPort TataRekeningPermissionPort { get; } = new();
+    public FakeRegistrasiStatusPort RegistrasiStatusPort { get; } = new();
     public FakeFornasCheckPort FornasCheckPort { get; } = new();
     public InMemoryQueueMappingRepo QueueMappingRepo { get; } = new();
     public InMemoryBrgRepo BrgRepo { get; } = new();
@@ -57,6 +58,8 @@ public sealed class ApotekApiTestHarness
         BillingChargePort.CancelledCharges.Clear();
         TataRekeningPermissionPort.AllowModificationResult = true;
         TataRekeningPermissionPort.AllowVoidResult = true;
+        RegistrasiStatusPort.ClosedRegIds.Clear();
+        RegistrasiStatusPort.DefaultIsRegKeluar = false;
         FornasCheckPort.NonFornasItemIds.Clear();
     }
 
@@ -97,6 +100,9 @@ public sealed class ApotekApiTestHarness
 
         services.RemoveAll<ITataRekeningInvoicePermissionPort>();
         services.AddScoped<ITataRekeningInvoicePermissionPort>(_ => TataRekeningPermissionPort);
+
+        services.RemoveAll<IRegistrasiStatusPort>();
+        services.AddScoped<IRegistrasiStatusPort>(_ => RegistrasiStatusPort);
 
         services.RemoveAll<IFornasCheckPort>();
         services.AddScoped<IFornasCheckPort>(_ => FornasCheckPort);

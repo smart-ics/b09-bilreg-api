@@ -240,6 +240,20 @@ public class FakeTataRekeningPermissionPort : ITataRekeningInvoicePermissionPort
     public bool AllowsVoid(PenjualanModel model) => AllowVoidResult;
 }
 
+public class FakeRegistrasiStatusPort : IRegistrasiStatusPort
+{
+    public HashSet<string> ClosedRegIds { get; } = new(StringComparer.OrdinalIgnoreCase);
+    public bool DefaultIsRegKeluar { get; set; }
+
+    public bool IsRegKeluar(string? regId)
+    {
+        if (string.IsNullOrWhiteSpace(regId))
+            return false;
+
+        return ClosedRegIds.Contains(regId.Trim()) || DefaultIsRegKeluar;
+    }
+}
+
 public class FakePaymentClearancePort : IPaymentClearancePort
 {
     public Dictionary<string, PaymentClearanceEvidence> Clearances { get; } = new();
