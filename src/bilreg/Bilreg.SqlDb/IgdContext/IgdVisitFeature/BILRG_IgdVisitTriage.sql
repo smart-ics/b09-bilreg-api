@@ -22,6 +22,12 @@ CREATE TABLE BILRG_IgdVisitTriage (
     VoidUserId VARCHAR(50) NOT NULL CONSTRAINT DF_BILRG_IgdVisitTriage_VoidUserId DEFAULT(''),
     VoidDateTime DATETIME NOT NULL CONSTRAINT DF_BILRG_IgdVisitTriage_VoidDateTime DEFAULT('3000-01-01'),
     VoidReason VARCHAR(500) NOT NULL CONSTRAINT DF_BILRG_IgdVisitTriage_VoidReason DEFAULT(''),
+    Sistole INT NULL,
+    Diastole INT NULL,
+    HeartRate INT NULL,
+    RespiratoryRate INT NULL,
+    Spo2 INT NULL,
+    BodyTemp DECIMAL(4,1) NULL,
 
     CONSTRAINT PK_BILRG_IgdVisitTriage PRIMARY KEY CLUSTERED (IgdVisitId, NoTriage)
 );

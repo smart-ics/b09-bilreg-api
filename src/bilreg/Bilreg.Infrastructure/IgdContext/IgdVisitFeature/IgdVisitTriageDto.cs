@@ -24,7 +24,13 @@ public record IgdVisitTriageDto(
     bool IsVoided,
     string VoidUserId,
     DateTime VoidDateTime,
-    string VoidReason)
+    string VoidReason,
+    int? Sistole = null,
+    int? Diastole = null,
+    int? HeartRate = null,
+    int? RespiratoryRate = null,
+    int? Spo2 = null,
+    decimal? BodyTemp = null)
 {
     public static IgdVisitTriageDto FromModel(string igdVisitId, IgdVisitTriageType triage)
         => new(
@@ -49,7 +55,13 @@ public record IgdVisitTriageDto(
             IsVoided: triage.IsVoided,
             VoidUserId: triage.VoidUserId,
             VoidDateTime: triage.VoidDateTime,
-            VoidReason: triage.VoidReason);
+            VoidReason: triage.VoidReason,
+            Sistole: triage.Sistole,
+            Diastole: triage.Diastole,
+            HeartRate: triage.HeartRate,
+            RespiratoryRate: triage.RespiratoryRate,
+            Spo2: triage.Spo2,
+            BodyTemp: triage.BodyTemp);
 
     public IgdVisitTriageType ToModel()
         => new(
@@ -73,5 +85,11 @@ public record IgdVisitTriageDto(
             IsVoided: IsVoided,
             VoidUserId: VoidUserId,
             VoidDateTime: VoidDateTime,
-            VoidReason: VoidReason);
+            VoidReason: VoidReason,
+            Sistole: Sistole,
+            Diastole: Diastole,
+            HeartRate: HeartRate,
+            RespiratoryRate: RespiratoryRate,
+            Spo2: Spo2,
+            BodyTemp: BodyTemp);
 }

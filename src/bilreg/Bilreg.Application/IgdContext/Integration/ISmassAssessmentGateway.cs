@@ -33,4 +33,13 @@ public interface ISmassAssessmentGateway
     Task<SmassGatewayResult> DeleteAssesment(
         string assessmentId,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Statelessly evaluates IGD triage rules in SMASS (<c>POST /api/Assesment/evaluateIgdTriage</c>).
+    /// Never throws; failures (including missing configuration) are returned as a failed
+    /// <see cref="SmassEvaluateIgdTriageResult"/>.
+    /// </summary>
+    Task<SmassEvaluateIgdTriageResult> EvaluateIgdTriage(
+        SmassEvaluateIgdTriageRequest request,
+        CancellationToken cancellationToken = default);
 }
