@@ -276,6 +276,8 @@ public class RadOrderCreateFromEmrCmdTest
         // ARRANGE
         _radOrderDalMock.Setup(d => d.HasRecentOrder("MR0001", "CR", It.IsAny<IEnumerable<string>>(), 24))
             .Returns(true);
+        _radOrderDalMock.Setup(d => d.ListRecentOrderNos("MR0001", "CR", It.IsAny<IEnumerable<string>>(), 24))
+            .Returns(["RAD26110001", "RAD26110002"]);
 
         var cmd = CreateValidCmd(allowDuplicateConfirmation: false);
 
@@ -287,7 +289,9 @@ public class RadOrderCreateFromEmrCmdTest
         ex.Which.PatientId.Should().Be("MR0001");
         ex.Which.Modality.Should().Be("CR");
         ex.Which.DuplicateTarifIds.Should().Contain("TRF01");
+        ex.Which.ExistingOrderNos.Should().BeEquivalentTo(["RAD26110001", "RAD26110002"]);
         ex.WithMessage("*RAD_DUPLICATE_ORDER_WARNING*");
+        _radOrderDalMock.Verify(d => d.ListRecentOrderNos("MR0001", "CR", It.IsAny<IEnumerable<string>>(), 24), Times.Once);
         _repoMock.Verify(r => r.SaveChanges(It.IsAny<RadOrderModel>()), Times.Never);
     }
 

@@ -108,9 +108,14 @@ public record PenjualanDetailResponse(
     string JamVoid,
     string PetugasVoid,
     string VoidReason,
-    IReadOnlyList<PenjualanItemResponse> Items)
+    IReadOnlyList<PenjualanItemResponse> Items,
+    bool IsBillingClosed = false,
+    bool IsRegKeluar = false)
 {
-    public static PenjualanDetailResponse FromModel(PenjualanModel model) => new(
+    public static PenjualanDetailResponse FromModel(
+        PenjualanModel model,
+        bool isBillingClosed = false,
+        bool isRegKeluar = false) => new(
         model.PenjualanId,
         model.PenjualanDate,
         model.PenjualanTime,
@@ -155,7 +160,9 @@ public record PenjualanDetailResponse(
         model.JamVoid,
         model.PetugasVoid,
         model.VoidReason,
-        model.Items.Select(PenjualanItemResponse.FromModel).ToList());
+        model.Items.Select(PenjualanItemResponse.FromModel).ToList(),
+        isBillingClosed,
+        isRegKeluar);
 }
 
 /// <summary>
@@ -220,7 +227,9 @@ public record PenjualanHistoryItemResponse(
     bool IsVoid,
     DateTime TglSerah,
     string TrsChargeId,
-    int ItemCount);
+    int ItemCount,
+    bool IsBillingClosed = false,
+    bool IsRegKeluar = false);
 
 /// <summary>
 /// Envelope respons paginasi untuk riwayat DU Jual.

@@ -80,4 +80,25 @@ public class BookingRepo : IBookingRepo
         var view = listDto.Select(x => x.ToView()) ?? [];
         return view;
     }
+
+    public IEnumerable<BookingExtView> ListUpcomingByPasien(string pasienId, DateTime fromDate)
+    {
+        var listDto = _bookingDal.ListUpcomingByPasien(pasienId, fromDate)?.ToList() ?? [];
+        return listDto.Select(x =>
+        {
+            var m = x.ToModel(new BookingExternalDto(x.BookingId, "", "", ""));
+            return new BookingExtView(
+                m.BookingId,
+                m.BookingDate,
+                m.TglBerobat.ToDateTime(TimeOnly.MinValue),
+                m.Person,
+                m.Reg,
+                m.Layanan,
+                m.Dokter,
+                m.JamPraktek,
+                m.NoAntrian,
+                m.ExtAppReff,
+                m.CoverageInfo);
+        });
+    }
 }

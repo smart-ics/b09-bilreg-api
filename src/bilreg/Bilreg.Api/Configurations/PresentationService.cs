@@ -190,6 +190,12 @@ public static class PresentationService
             options.AddPolicy(ApotekConfigPolicies.PolicyName, policy =>
                 policy.RequireAuthenticatedUser()
                     .AddRequirements(new CaseInsensitiveRoleRequirement(ApotekConfigPolicies.AllowedRoles)));
+            options.AddPolicy(ApotekConfigLocalPolicies.PolicyName, policy =>
+                policy.RequireAuthenticatedUser()
+                    .AddRequirements(new CaseInsensitiveRoleRequirement(ApotekConfigLocalPolicies.AllowedRoles)));
+            options.AddPolicy(GudangFarConfigPolicies.PolicyName, policy =>
+                policy.RequireAuthenticatedUser()
+                    .AddRequirements(new CaseInsensitiveRoleRequirement(GudangFarConfigPolicies.AllowedRoles)));
         });
         services.AddScoped<IAuthorizationHandler, PermissionAuthorizationHandler>();
         services.AddScoped<IAuthorizationHandler, CaseInsensitiveRoleAuthorizationHandler>();

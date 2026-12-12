@@ -168,4 +168,24 @@ public class OrderMutasiDalTest
         list.Should().Contain(x => x.OrderMutasiId == "OM_L1");
         list.Should().NotContain(x => x.OrderMutasiId == "OM_L2");
     }
+
+    [Fact]
+    public void GetDataForUpdate_WithExplicitTransaction_ShouldReturnLockedRow()
+    {
+        var opt = ConnStringHelper.GetTestEnv().Value;
+        using var conn = new System.Data.SqlClient.SqlConnection(ConnStringHelper.Get(opt));
+        conn.Open();
+        using var trans = conn.BeginTransaction();
+
+        var expected = FakerData("OM_LOCK1", OrderMutasiStateEnum.Approved);
+        _sut.Insert(expected, conn, trans);
+
+        var actual = _sut.GetDataForUpdate(FakerKey("OM_LOCK1"), conn, trans);
+
+        actual.Should().NotBeNull();
+        actual.OrderMutasiId.Should().Be("OM_LOCK1");
+        actual.State.Should().Be(OrderMutasiStateEnum.Approved);
+
+        trans.Rollback();
+    }
 }

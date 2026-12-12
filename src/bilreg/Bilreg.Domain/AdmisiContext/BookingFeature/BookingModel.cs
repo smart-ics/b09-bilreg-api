@@ -5,6 +5,7 @@ using Bilreg.Domain.AdmisiContext.RegFeature;
 using Bilreg.Domain.PasienContext.PasienFeature;
 using Bilreg.Domain.AdmisiContext.JadwalPraktekFeature;
 using Bilreg.Domain.Shared.Helpers.CommonValueObjects;
+using Nuna.Lib.AutoNumberHelper;
 
 namespace Bilreg.Domain.AdmisiContext.BookingFeature;
 
@@ -58,7 +59,7 @@ public class BookingModel : IBookingKey
         if (effective.Status == JadwalPraktekScheduleStatus.CANCELLED)
             throw new ArgumentException("Jadwal praktek dibatalkan untuk tanggal ini");
 
-        var newId = Ulid.NewUlid().ToString();
+        var newId = NunaId.New("BOK");
         return new BookingModel(newId, createdAt, person, "-", RegModel.Default.ToReff(),
             effective.TglPraktek, effective.JamMulai, effective.Layanan, effective.Dokter, -1,
             AuditTrailType.Create(userId, createdAt),
@@ -80,7 +81,7 @@ public class BookingModel : IBookingKey
         if (extAppReff.ExtAppName.Length == 0)
             throw new ArgumentException("Source External Booking tidak boleh kosong");
 
-        var newId = Ulid.NewUlid().ToString();
+        var newId = NunaId.New("BOK");
         return new BookingModel(newId, createdAt, person, "-", RegModel.Default.ToReff(),
             effective.TglPraktek, effective.JamMulai, effective.Layanan, effective.Dokter, -1,
             AuditTrailType.Create(userId, createdAt),
@@ -98,7 +99,7 @@ public class BookingModel : IBookingKey
         if (tglBerobat.DayOfWeek != jadwal.Hari)
             throw new ArgumentException("Tanggal berobat tidak sesuai dengan jadwal");
         
-        var newId = Ulid.NewUlid().ToString();
+        var newId = NunaId.New("BOK");
         var result = new BookingModel(newId, createdAt, person, "-", RegModel.Default.ToReff(),
             tglBerobat, jadwal.JamMulai, jadwal.Layanan, jadwal.Dokter,  -1, 
             AuditTrailType.Create(userId, createdAt),
@@ -119,7 +120,7 @@ public class BookingModel : IBookingKey
         if (extAppReff.ExtAppName.Length == 0)
             throw new ArgumentException("Source External Booking tidak boleh kosong");
         
-        var newId = Ulid.NewUlid().ToString();
+        var newId = NunaId.New("BOK");
         var result = new BookingModel(newId, createdAt, person, "-", RegModel.Default.ToReff(),
             tglBerobat, jadwal.JamMulai, jadwal.Layanan, jadwal.Dokter,  -1, 
             AuditTrailType.Create(userId, createdAt),

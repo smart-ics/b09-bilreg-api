@@ -60,6 +60,13 @@ public class BookingController : ControllerBase
         return Ok(new JSendOk("Done"));
     }
 
+    [HttpPatch("setCoverage")]
+    public async Task<IActionResult> SetCoverage(BookingSetCoverageCmd cmd)
+    {
+        await _mediator.Send(cmd);
+        return Ok(new JSendOk("Done"));
+    }
+
     [HttpDelete]
     [Route("delete")]
     public async Task<IActionResult> Delete(BookingBatalRequestDto req)
@@ -113,6 +120,15 @@ public class BookingController : ControllerBase
     public async Task<IActionResult> SearchByQr(string tglBerobat, string keyword)
     {
         var query = new BookingSearchQuery(tglBerobat, keyword);
+        var result = await _mediator.Send(query);
+        return Ok(new JSendOk(result));
+    }
+
+    [HttpGet]
+    [Route("pasien/{pasienId}/upcoming")]
+    public async Task<IActionResult> ListUpcomingByPasien(string pasienId, [FromQuery] string? fromDate = null)
+    {
+        var query = new BookingPasienUpcomingListQuery(pasienId, fromDate);
         var result = await _mediator.Send(query);
         return Ok(new JSendOk(result));
     }

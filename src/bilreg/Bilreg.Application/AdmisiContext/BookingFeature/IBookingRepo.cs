@@ -13,4 +13,5 @@ public interface IBookingRepo :
 {
     IEnumerable<BookingView> ListDataTglBerobat(Periode periode);
     IEnumerable<BookingExtView> ListDataExtApp(Periode periode);
+    IEnumerable<BookingExtView> ListUpcomingByPasien(string pasienId, DateTime fromDate);
 }

@@ -287,6 +287,8 @@ public class PenjualanHistoryRowDto
     public string fd_tgl_serah { get; set; } = "3000-01-01";
     public string fs_kd_trs_charge { get; set; } = string.Empty;
     public string fs_kd_trs_kwitansi { get; set; } = string.Empty;
+    public bool IsBillingClosed { get; set; }
+    public bool IsRegKeluar { get; set; }
     public int ItemCount { get; set; }
     public int TotalCount { get; set; }
 
@@ -330,6 +332,8 @@ public class PenjualanHistoryRowDto
             isVoid,
             tglSerahDt,
             fs_kd_trs_charge,
-            ItemCount);
+            ItemCount,
+            IsBillingClosed,
+            IsRegKeluar);
     }
 }

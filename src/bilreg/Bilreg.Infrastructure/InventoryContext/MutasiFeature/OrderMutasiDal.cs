@@ -22,6 +22,7 @@ public interface IOrderMutasiDal :
     void Update(OrderMutasiDto dto, IDbConnection conn, IDbTransaction? trans = null);
     void Delete(IOrderMutasiKey key, IDbConnection conn, IDbTransaction? trans = null);
     OrderMutasiDto GetData(IOrderMutasiKey key, IDbConnection conn, IDbTransaction? trans = null);
+    OrderMutasiDto GetDataForUpdate(IOrderMutasiKey key, IDbConnection conn, IDbTransaction trans);
 
     IEnumerable<OrderMutasiDto> ListDraftState();
     IEnumerable<OrderMutasiDto> ListApprovedState(Periode filter);
@@ -138,6 +139,27 @@ public class OrderMutasiDal : IOrderMutasiDal
                 CrtUser, CrtDate, UpdUser, UpdDate, VodUser, VodDate, DecisionReason
             FROM 
                 FARIN_OrderMutasi
+            WHERE 
+                OrderMutasiId = @OrderMutasiId
+            """;
+        var dp = new DynamicParameters();
+        dp.AddParam("@OrderMutasiId", key.OrderMutasiId, SqlDbType.VarChar);
+
+        return conn.QuerySingleOrDefault<OrderMutasiDto>(sql, dp, trans)!;
+    }
+
+    public OrderMutasiDto GetDataForUpdate(IOrderMutasiKey key, IDbConnection conn, IDbTransaction trans)
+    {
+        const string sql = """
+            SELECT 
+                OrderMutasiId, OrderMutasiDate, State, Priority,
+                LayananOrderId, LayananOrderName, 
+                LayananTujuanId, LayananTujuanName, 
+                ApprovalUserId, ApprovalDate, 
+                RejectionUserId, RejectionDate, OrderNote,
+                CrtUser, CrtDate, UpdUser, UpdDate, VodUser, VodDate, DecisionReason
+            FROM 
+                FARIN_OrderMutasi WITH (UPDLOCK, HOLDLOCK)
             WHERE 
                 OrderMutasiId = @OrderMutasiId
             """;

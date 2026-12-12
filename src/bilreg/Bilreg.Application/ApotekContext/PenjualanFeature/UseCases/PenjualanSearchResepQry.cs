@@ -1,8 +1,10 @@
 using Ardalis.GuardClauses;
+using Bilreg.Application.AdmisiContext.RegFeature;
 using Bilreg.Application.ApotekContext.QueueFeature;
 using Bilreg.Application.ApotekContext.TelaahResepFeature;
 using Bilreg.Application.SalesContext.ResepFeature;
 using Bilreg.Application.SalesContext.ResepFeature.UseCases;
+using Bilreg.Domain.AdmisiContext.RegFeature;
 using Bilreg.Domain.ApotekContext.PenjualanFeature;
 using Nuna.Lib.ValidationHelper;
 using Bilreg.Domain.ApotekContext.QueueFeature;
@@ -62,7 +64,14 @@ public record PenjualanSearchResepResponse(
     // Status Penagihan
     bool IsBilled,
     // Daftar Rincian Obat
-    IReadOnlyList<PenjualanSearchResepItemResponse> Items
+    IReadOnlyList<PenjualanSearchResepItemResponse> Items,
+    // Konteks Registrasi & Depo Stok (I0312)
+    string TipeJaminanId = "00000",
+    string TipeJaminanName = "Umum",
+    string KelasId = "3",
+    bool IsRanap = false,
+    string LayananStokId = "",
+    string LayananStokName = ""
 );
 
 /// <summary>
@@ -100,19 +109,22 @@ public class PenjualanSearchResepHandler : IRequestHandler<PenjualanSearchResepQ
     private readonly ITelaahResepRepo _telaahRepo;
     private readonly IPharmacyQueueMappingRepo _mappingRepo;
     private readonly ITglJamProvider _tglJamProvider;
+    private readonly IRegRepo? _regRepo;
 
     public PenjualanSearchResepHandler(
         IResepRepo resepRepo,
         IPenjualanRepo penjualanRepo,
         ITelaahResepRepo telaahRepo,
         IPharmacyQueueMappingRepo mappingRepo,
-        ITglJamProvider tglJamProvider)
+        ITglJamProvider tglJamProvider,
+        IRegRepo? regRepo = null)
     {
         _resepRepo = resepRepo;
         _penjualanRepo = penjualanRepo;
         _telaahRepo = telaahRepo;
         _mappingRepo = mappingRepo;
         _tglJamProvider = tglJamProvider;
+        _regRepo = regRepo;
     }
 
     public Task<IReadOnlyList<PenjualanSearchResepResponse>> Handle(PenjualanSearchResepQry request, CancellationToken cancellationToken)
@@ -135,6 +147,22 @@ public class PenjualanSearchResepHandler : IRequestHandler<PenjualanSearchResepQ
         var mappingMap = _mappingRepo.ListByDemands(
             [QueueDemandKindEnum.Resep, QueueDemandKindEnum.ResepKerja],
             resepIds);
+
+        var regMap = new Dictionary<string, RegModel>(StringComparer.OrdinalIgnoreCase);
+        if (_regRepo is not null)
+        {
+            var distinctRegIds = activeReseps
+                .Select(x => x.Register.RegId)
+                .Where(id => !string.IsNullOrWhiteSpace(id) && id != "-")
+                .Distinct(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var regId in distinctRegIds)
+            {
+                var regOpt = _regRepo.LoadEntity(RegModel.Key(regId));
+                if (regOpt.HasValue)
+                    regMap[regId] = regOpt.Value;
+            }
+        }
 
         var result = new List<PenjualanSearchResepResponse>(activeReseps.Count);
 
@@ -288,6 +316,20 @@ public class PenjualanSearchResepHandler : IRequestHandler<PenjualanSearchResepQ
                 ));
             }
 
+            regMap.TryGetValue(resep.Register.RegId, out var regModel);
+            var tipeJaminanId = !string.IsNullOrWhiteSpace(regModel?.TipeJaminan?.TipeJaminanId)
+                ? regModel.TipeJaminan.TipeJaminanId
+                : "00000";
+            var tipeJaminanName = !string.IsNullOrWhiteSpace(regModel?.TipeJaminan?.TipeJaminanName)
+                ? regModel.TipeJaminan.TipeJaminanName
+                : "Umum";
+            var kelasId = !string.IsNullOrWhiteSpace(regModel?.Kelas?.KelasId)
+                ? regModel.Kelas.KelasId
+                : "3";
+            var isRanap = regModel != null && regModel.JenisReg == JenisRegEnum.RegInap;
+            var layananStokId = resep.LayananStok?.LayananId ?? "";
+            var layananStokName = resep.LayananStok?.LayananName ?? "";
+
             result.Add(new PenjualanSearchResepResponse(
                 ResepId: resep.ResepId,
                 TglJam: resep.AuditTrail.Created.Timestamp,
@@ -320,7 +362,13 @@ public class PenjualanSearchResepHandler : IRequestHandler<PenjualanSearchResepQ
                 PasienHadir: pasienHadir,
                 PasienHadirAt: pasienHadirAt,
                 IsBilled: isBilled,
-                Items: items
+                Items: items,
+                TipeJaminanId: tipeJaminanId,
+                TipeJaminanName: tipeJaminanName,
+                KelasId: kelasId,
+                IsRanap: isRanap,
+                LayananStokId: layananStokId,
+                LayananStokName: layananStokName
             ));
         }
 

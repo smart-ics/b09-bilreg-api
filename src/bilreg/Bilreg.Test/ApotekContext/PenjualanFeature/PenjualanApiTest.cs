@@ -913,5 +913,268 @@ public class PenjualanApiTest
             penjualanId: penjualanId);
     }
 
+    [Fact]
+    public async Task Put_Update_updates_penjualan_and_returns_JSendOk()
+    {
+        var client = _factory.CreateAuthenticatedClient();
+        var penjualan = CreateSamplePenjualan("DU8888881A", regId: "REG_PUT_01");
+        _factory.Harness.PenjualanRepo.SaveChanges(penjualan);
+
+        var response = await client.PutAsJsonAsync($"/api/v1/apotek/penjualan/{penjualan.PenjualanId}", new
+        {
+            dokterId = "DOK99",
+            diskonLain = 500m,
+            biayaLain = 1000m,
+            pembulatan = 0m,
+            items = new[]
+            {
+                new
+                {
+                    brgId = "BRG01",
+                    brgName = "Paracetamol 500mg",
+                    satuanId = "TAB",
+                    satuanName = "Tablet",
+                    qty = 12m,
+                    customHargaSatuan = 5000m,
+                    customDiskon = 0m,
+                    customBiaya = 1000m,
+                    customTaxProsen = 0m,
+                    etiket = "3x1",
+                    etiketQty = 1m,
+                    etiketHari = 4m,
+                    etiketKdPakai = "SESUDAH",
+                    etiketCatatan = "Bila demam",
+                    isRacik = false,
+                    isKomponen = false,
+                    racikId = ""
+                }
+            }
+        });
+
+        response.StatusCode.Should().Be(System.Net.HttpStatusCode.OK);
+        var stored = _factory.Harness.PenjualanRepo.LoadEntity(new PenjualanKey(penjualan.PenjualanId)).Value;
+        stored.DokterId.Should().Be("DOK99");
+        stored.Items.Should().ContainSingle().Which.Qty.Should().Be(12m);
+        stored.GrandTotal.Should().Be(61500m); // 12*5000 + 1000 - 500 + 1000
+    }
+
+    [Fact]
+    public async Task Get_PreviewResep_returns_200_with_pricing_and_fornas_flags()
+    {
+        var reg = SeedReg("REG_PV_API", "JKN00");
+        SeedResep("RSP_PV_API", reg, ("BRG01", "Paracetamol", 10m));
+        SeedTelaah("RSP_PV_API", reg.RegId, TelaahStatusEnum.Approved,
+            ("BRG01", "Paracetamol", 10m, TelaahDispositionEnum.AcceptedAsPrescribed));
+
+        var client = _factory.CreateAuthenticatedClient();
+        var response = await client.GetAsync("/api/v1/apotek/penjualan/resep/RSP_PV_API/preview");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var json = await response.Content.ReadFromJsonAsync<JsonElement>();
+        var data = json.GetProperty("data");
+        data.GetProperty("resepId").GetString().Should().Be("RSP_PV_API");
+        data.GetProperty("tipeJaminanId").GetString().Should().Be("JKN00");
+        data.GetProperty("biayaPerResep_R").GetDecimal().Should().Be(3000m);
+        var items = data.GetProperty("items");
+        items.GetArrayLength().Should().Be(1);
+        items[0].GetProperty("hargaSatuan").GetDecimal().Should().Be(15000m);
+        items[0].GetProperty("isFornas").GetBoolean().Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Post_FromTelaah_with_custom_items_creates_penjualan_with_server_pricing()
+    {
+        var reg = SeedReg("REG_FT_API", "00000");
+        SeedResep("RSP_FT_API", reg, ("BRG01", "Paracetamol", 10m));
+        SeedTelaah("RSP_FT_API", reg.RegId, TelaahStatusEnum.Approved,
+            ("BRG01", "Paracetamol", 10m, TelaahDispositionEnum.AcceptedAsPrescribed));
+
+        var client = _factory.CreateAuthenticatedClient();
+        var response = await client.PostAsJsonAsync("/api/v1/apotek/penjualan/from-telaah", new
+        {
+            resepId = "RSP_FT_API",
+            items = new[]
+            {
+                new
+                {
+                    brgId = "BRG01",
+                    brgName = "Paracetamol",
+                    satuanId = "TAB",
+                    satuanName = "Tablet",
+                    qty = 15m,
+                    customHargaSatuan = 1m,
+                    etiket = "3x1"
+                }
+            }
+        });
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var json = await response.Content.ReadFromJsonAsync<JsonElement>();
+        var createdId = json.GetProperty("data")[0].GetString()!;
+        var stored = _factory.Harness.PenjualanRepo.LoadEntity(new PenjualanKey(createdId)).Value;
+        stored.Items.Should().ContainSingle();
+        stored.Items[0].Qty.Should().Be(15m);
+        stored.Items[0].HargaSatuan.Should().Be(15000m);
+    }
+
+    [Fact]
+    public async Task Post_WalkIn_with_nested_racikComponents_expands_parent_and_children()
+    {
+        var client = _factory.CreateAuthenticatedClient();
+        var response = await client.PostAsJsonAsync("/api/v1/apotek/penjualan/walk-in", new
+        {
+            pembeliName = "Ny. Rina",
+            layananId = "APT01",
+            items = new[]
+            {
+                new
+                {
+                    brgId = "RACIK",
+                    brgName = "Puyer Batuk",
+                    satuanId = "BKS",
+                    satuanName = "Bungkus",
+                    qty = 5m,
+                    isRacik = true,
+                    racikComponents = new[]
+                    {
+                        new
+                        {
+                            brgId = "BRG01",
+                            brgName = "Paracetamol",
+                            satuanId = "TAB",
+                            satuanName = "Tablet",
+                            qty = 3m
+                        }
+                    }
+                }
+            }
+        });
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var json = await response.Content.ReadFromJsonAsync<JsonElement>();
+        var createdId = json.GetProperty("data").GetString()!;
+        var stored = _factory.Harness.PenjualanRepo.LoadEntity(new PenjualanKey(createdId)).Value;
+        stored.Items.Should().HaveCount(2);
+        stored.Items[0].IsRacik.Should().BeTrue();
+        stored.Items[1].IsKomponen.Should().BeTrue();
+        stored.Items[1].RacikId.Should().Be(stored.Items[0].PenjualanItemId);
+    }
+
+    [Fact]
+    public async Task Put_Update_returns_400_when_registrasi_is_keluar_and_allows_WalkInOTC()
+    {
+        var client = _factory.CreateAuthenticatedClient();
+        var closedSale = CreateSamplePenjualan("DU9900001A", regId: "REG_CLOSED_PUT");
+        _factory.Harness.PenjualanRepo.SaveChanges(closedSale);
+        _factory.Harness.RegistrasiStatusPort.ClosedRegIds.Add("REG_CLOSED_PUT");
+
+        var payload = new
+        {
+            dokterId = "DOK99",
+            diskonLain = 0m,
+            biayaLain = 0m,
+            pembulatan = 0m,
+            items = new[]
+            {
+                new
+                {
+                    brgId = "BRG01",
+                    brgName = "Paracetamol 500mg",
+                    satuanId = "TAB",
+                    satuanName = "Tablet",
+                    qty = 2m,
+                    customHargaSatuan = 5000m,
+                    customDiskon = 0m,
+                    customBiaya = 0m,
+                    customTaxProsen = 0m,
+                    etiket = "3x1",
+                    etiketQty = 1m,
+                    etiketHari = 1m,
+                    etiketKdPakai = "SES",
+                    etiketCatatan = "",
+                    isRacik = false,
+                    isKomponen = false,
+                    racikId = ""
+                }
+            }
+        };
+
+        var closedResponse = await client.PutAsJsonAsync($"/api/v1/apotek/penjualan/{closedSale.PenjualanId}", payload);
+        closedResponse.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        var otcSale = PenjualanModel.CreateWalkIn(
+            "Pembeli OTC", "Alamat", "APT01", "USER01", DateTime.Now,
+            new[]
+            {
+                PenjualanItemModel.Create(1, "DU9900002A001", "BRG01", "Paracetamol 500mg", "TAB", "Tablet", 1m, 5000m, isBeliBebas: true)
+            });
+        _factory.Harness.PenjualanRepo.SaveChanges(otcSale);
+
+        var otcResponse = await client.PutAsJsonAsync($"/api/v1/apotek/penjualan/{otcSale.PenjualanId}", payload);
+        otcResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task Post_Void_returns_400_when_registrasi_is_keluar_and_allows_WalkInOTC()
+    {
+        var client = _factory.CreateAuthenticatedClient();
+        var closedSale = CreateSamplePenjualan("DU9900003A", regId: "REG_CLOSED_VOID");
+        _factory.Harness.PenjualanRepo.SaveChanges(closedSale);
+        _factory.Harness.RegistrasiStatusPort.ClosedRegIds.Add("REG_CLOSED_VOID");
+
+        var closedResponse = await client.PostAsJsonAsync($"/api/v1/apotek/penjualan/{closedSale.PenjualanId}/void", new
+        {
+            reason = "Batal"
+        });
+        closedResponse.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        _factory.Harness.PenjualanRepo.LoadEntity(new PenjualanKey(closedSale.PenjualanId)).Value.IsVoid.Should().BeFalse();
+
+        var otcSale = PenjualanModel.CreateWalkIn(
+            "Pembeli OTC", "Alamat", "APT01", "USER01", DateTime.Now,
+            new[]
+            {
+                PenjualanItemModel.Create(1, "DU9900004A001", "BRG01", "Paracetamol 500mg", "TAB", "Tablet", 1m, 5000m, isBeliBebas: true)
+            });
+        _factory.Harness.PenjualanRepo.SaveChanges(otcSale);
+
+        var otcResponse = await client.PostAsJsonAsync($"/api/v1/apotek/penjualan/{otcSale.PenjualanId}/void", new
+        {
+            reason = "Batal OTC"
+        });
+        otcResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        _factory.Harness.PenjualanRepo.LoadEntity(new PenjualanKey(otcSale.PenjualanId)).Value.IsVoid.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Get_ById_returns_isRegKeluar_accurately_for_closed_active_and_WalkInOTC()
+    {
+        var client = _factory.CreateAuthenticatedClient();
+        var closedSale = CreateSamplePenjualan("DU9900005A", regId: "REG_CLOSED_GET");
+        var activeSale = CreateSamplePenjualan("DU9900006A", regId: "REG_ACTIVE_GET");
+        var otcSale = PenjualanModel.CreateWalkIn(
+            "Pembeli OTC", "Alamat", "APT01", "USER01", DateTime.Now,
+            new[]
+            {
+                PenjualanItemModel.Create(1, "DU9900007A001", "BRG01", "Paracetamol 500mg", "TAB", "Tablet", 1m, 5000m, isBeliBebas: true)
+            });
+
+        _factory.Harness.PenjualanRepo.SaveChanges(closedSale);
+        _factory.Harness.PenjualanRepo.SaveChanges(activeSale);
+        _factory.Harness.PenjualanRepo.SaveChanges(otcSale);
+        _factory.Harness.RegistrasiStatusPort.ClosedRegIds.Add("REG_CLOSED_GET");
+
+        var closedJson = await (await client.GetAsync($"/api/v1/apotek/penjualan/{closedSale.PenjualanId}"))
+            .Content.ReadFromJsonAsync<JsonElement>();
+        closedJson.GetProperty("data").GetProperty("isRegKeluar").GetBoolean().Should().BeTrue();
+
+        var activeJson = await (await client.GetAsync($"/api/v1/apotek/penjualan/{activeSale.PenjualanId}"))
+            .Content.ReadFromJsonAsync<JsonElement>();
+        activeJson.GetProperty("data").GetProperty("isRegKeluar").GetBoolean().Should().BeFalse();
+
+        var otcJson = await (await client.GetAsync($"/api/v1/apotek/penjualan/{otcSale.PenjualanId}"))
+            .Content.ReadFromJsonAsync<JsonElement>();
+        otcJson.GetProperty("data").GetProperty("isRegKeluar").GetBoolean().Should().BeFalse();
+    }
+
     #endregion
 }

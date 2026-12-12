@@ -13,6 +13,7 @@ using Bilreg.Application.ChargeContext.TindakanFeature;
 using Bilreg.Application.RadContext.RadJadwalFeature;
 using Bilreg.Application.RadContext.RadOrderFeature;
 using Bilreg.Application.RadContext.RadOrderFeature.Integration;
+using Bilreg.Application.RadContext.RadOwareFeature;
 using Bilreg.Application.LabContext.LabExternalFeature;
 using Bilreg.Application.LabContext.LabMasterFeature;
 using Bilreg.Application.LabContext.LabOrderFeature;
@@ -42,6 +43,7 @@ using Bilreg.Application.PaymentContext.PasienBalanceFeature;
 using Bilreg.Application.PaymentContext.TataRekeningFeature;
 using Bilreg.Application.IgdContext;
 using Bilreg.Application.IgdContext.Integration;
+using Bilreg.Application.IgdContext.TindakanIgdFeature;
 using Bilreg.Application.InventoryContext.PakaiBrgFeature;
 using Bilreg.Application.InventoryContext.StockLedgerFeature;
 using Bilreg.Application.InventoryContext.StockLedgerFeature.Ports;
@@ -56,6 +58,7 @@ using Bilreg.Infrastructure;
 using Bilreg.Infrastructure.AdmisiContext.AntrianFeature;
 using Bilreg.Infrastructure.AdmisiContext.AktivasiBerkasFeature.Integration;
 using Bilreg.Infrastructure.InventoryContext;
+using Bilreg.Infrastructure.InventoryContext.ConfigFeature;
 using Bilreg.Infrastructure.InventoryContext.PakaiBrgFeature;
 using Bilreg.Infrastructure.InventoryContext.StockLedgerFeature;
 using Bilreg.Api.AdmisiContext.AntrianFeature;
@@ -71,6 +74,7 @@ using Bilreg.Infrastructure.ChargeContext.PricingBarangFeature;
 using Bilreg.Infrastructure.ChargeContext.TarifFeature;
 using Bilreg.Infrastructure.ChargeContext.TindakanFeature;
 using Bilreg.Infrastructure.IgdContext.Integration;
+using Bilreg.Infrastructure.IgdContext.TindakanIgdFeature;
 using Bilreg.Infrastructure.LabContext;
 using Bilreg.Infrastructure.LabContext.Integration;
 using Bilreg.Infrastructure.LabContext.LabExternalFeature;
@@ -79,6 +83,7 @@ using Bilreg.Infrastructure.LabContext.LabOrderFeature;
 using Bilreg.Infrastructure.LabContext.LabOwareFeature;
 using Bilreg.Infrastructure.RadContext.RadJadwalFeature;
 using Bilreg.Infrastructure.RadContext.RadOrderFeature;
+using Bilreg.Infrastructure.RadContext.RadOwareFeature;
 using Bilreg.Infrastructure.RadContext.Integration;
 using Bilreg.Infrastructure.AdmisiContext.EmrAntrianOutboundFeature;
 using Bilreg.Infrastructure.AdmisiContext.RegFeature;
@@ -147,9 +152,16 @@ public static class InfrastructureService
             .AddScoped<IRadJadwalRescheduleDal, RadJadwalRescheduleDal>()
             .AddScoped<IRadEquipmentDal, RadEquipmentDal>()
             .AddScoped<IRadTrackerIntegration, RadTrackerIntegration>()
+            .AddScoped<IRadOwareQueueDal, RadOwareQueueDal>()
+            .AddScoped<IRadOwareQueueWorklistDal, RadOwareQueueWorklistDal>()
+            .AddScoped<IRadOwareClient, RadOwareClient>()
+            .AddScoped<IRadOwareQueueProcessor, RadOwareQueueProcessor>()
+            .AddScoped<RadOwareQueueProcessor>()
             .AddScoped<IRegAktifRepo, RegAktifRepo>()
             .AddScoped<Bilreg.Application.AdmisiContext.LayananFeature.ILayananRepo, Bilreg.Infrastructure.AdmisiContext.LayananFeature.LayananRepo>()
             .AddScoped<IRestClientFactory, RestClientFactory>()
+            .AddScoped<IAntrolJetliService, AntrolJetliService>()
+            .AddScoped<IRajalAntrolSyncService, RajalAntrolSyncService>()
             .AddScoped<ILabOrderDal, LabOrderDal>()
             .AddScoped<ILabOrderTableDal, LabOrderDal>()
             .AddScoped<ILabOrderWorklistDal, LabOrderWorklistDal>()
@@ -228,6 +240,7 @@ public static class InfrastructureService
             .AddScoped<IEmrLabelOutboundGateway, EmrLabelOutboundGateway>()
             .AddScoped<EmrLabelQueueProcessor>()
             .AddScoped<ITindakanEmrLabelUpdater, TindakanEmrLabelUpdater>()
+            .AddScoped<ITindakanIgdEmrLabelUpdater, TindakanIgdEmrLabelUpdater>()
             .AddScoped<ILabResultEmrLabelUpdater, LabResultEmrLabelUpdater>()
             .AddScoped<ILabOrderItemEmrLabelUpdater, LabOrderItemEmrLabelUpdater>()
             .AddScoped<ILabResultPdfRenderer, LabResultPdfRenderer>()
@@ -396,6 +409,7 @@ public static class InfrastructureService
 
         // MutasiBrgFeature (BILRG_MutasiBrg, BILRG_MutasiBrgItem)
         services.AddInventoryContext();
+        services.AddInventoryConfigFeature();
 
         services.AddBrgFeature();
         services.AddScoped<IBrgHargaJualDal, BrgHargaJualDal>();

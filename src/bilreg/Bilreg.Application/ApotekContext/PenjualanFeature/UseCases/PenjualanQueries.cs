@@ -49,10 +49,17 @@ public record PenjualanHistoryQry(
 public class PenjualanGetByIdHandler : IRequestHandler<PenjualanGetByIdQry, PenjualanDetailResponse?>
 {
     private readonly IPenjualanRepo _penjualanRepo;
+    private readonly ITataRekeningInvoicePermissionPort? _permissionPort;
+    private readonly IRegistrasiStatusPort? _registrasiStatusPort;
 
-    public PenjualanGetByIdHandler(IPenjualanRepo penjualanRepo)
+    public PenjualanGetByIdHandler(
+        IPenjualanRepo penjualanRepo,
+        ITataRekeningInvoicePermissionPort? permissionPort = null,
+        IRegistrasiStatusPort? registrasiStatusPort = null)
     {
         _penjualanRepo = penjualanRepo;
+        _permissionPort = permissionPort;
+        _registrasiStatusPort = registrasiStatusPort;
     }
 
     public Task<PenjualanDetailResponse?> Handle(PenjualanGetByIdQry request, CancellationToken cancellationToken)
@@ -63,7 +70,13 @@ public class PenjualanGetByIdHandler : IRequestHandler<PenjualanGetByIdQry, Penj
         if (!modelOpt.HasValue)
             return Task.FromResult<PenjualanDetailResponse?>(null);
 
-        var response = PenjualanDetailResponse.FromModel(modelOpt.Value);
+        var model = modelOpt.Value;
+        var isBillingClosed = !string.IsNullOrWhiteSpace(model.TrsChargeId)
+            && !(_permissionPort?.AllowsModification(model.TrsChargeId) ?? true);
+        var isRegKeluar = !string.IsNullOrWhiteSpace(model.RegId)
+            && (_registrasiStatusPort?.IsRegKeluar(model.RegId) ?? false);
+
+        var response = PenjualanDetailResponse.FromModel(model, isBillingClosed, isRegKeluar);
         return Task.FromResult<PenjualanDetailResponse?>(response);
     }
 }

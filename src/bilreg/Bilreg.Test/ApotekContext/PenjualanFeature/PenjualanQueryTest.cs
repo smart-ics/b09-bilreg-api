@@ -227,4 +227,56 @@ public class PenjualanQueryTest
         resMin.TotalPages.Should().Be(3);
         resMin.Items.Should().HaveCount(1);
     }
+
+    [Fact]
+    public async Task GetById_sets_IsBillingClosed_from_permission_port_when_charge_exists()
+    {
+        var date = new DateTime(2026, 10, 18, 9, 30, 0);
+        var model = CreateSampleModel("DU2730030A", date, "REG300", "Siti Rahma");
+        model.SetChargeId("BI0000001A");
+        _repo.SaveChanges(model);
+
+        var denyPermission = new FakeTataRekeningPermissionPort { AllowModificationResult = false };
+        var sutClosed = new PenjualanGetByIdHandler(_repo, denyPermission);
+        var resClosed = await sutClosed.Handle(new PenjualanGetByIdQry("DU2730030A"), default);
+        resClosed!.IsBillingClosed.Should().BeTrue();
+
+        var allowPermission = new FakeTataRekeningPermissionPort { AllowModificationResult = true };
+        var sutOpen = new PenjualanGetByIdHandler(_repo, allowPermission);
+        var resOpen = await sutOpen.Handle(new PenjualanGetByIdQry("DU2730030A"), default);
+        resOpen!.IsBillingClosed.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task GetById_sets_IsRegKeluar_from_registrasi_status_port_and_exempts_WalkInOTC()
+    {
+        var date = new DateTime(2026, 10, 18, 9, 30, 0);
+        var registeredModel = CreateSampleModel("DU2730031A", date, "REG301", "Budi");
+        _repo.SaveChanges(registeredModel);
+
+        var walkInModel = PenjualanModel.CreateWalkIn(
+            "Pembeli OTC", "Alamat", "APT01", "USR01", date,
+            new[]
+            {
+                PenjualanItemModel.Create(1, "DU2730032A001", "BRG01", "Paracetamol", "TAB", "Tablet", 2, 1000m, isBeliBebas: true)
+            });
+        _repo.SaveChanges(walkInModel);
+
+        var sutKeluar = new PenjualanGetByIdHandler(
+            _repo,
+            new AllowTataRekeningInvoicePermissionPort(),
+            new DenyRegistrasiStatusPort());
+        var resRegisteredKeluar = await sutKeluar.Handle(new PenjualanGetByIdQry("DU2730031A"), default);
+        resRegisteredKeluar!.IsRegKeluar.Should().BeTrue();
+
+        var resWalkIn = await sutKeluar.Handle(new PenjualanGetByIdQry(walkInModel.PenjualanId), default);
+        resWalkIn!.IsRegKeluar.Should().BeFalse();
+
+        var sutAktif = new PenjualanGetByIdHandler(
+            _repo,
+            new AllowTataRekeningInvoicePermissionPort(),
+            new AllowRegistrasiStatusPort());
+        var resRegisteredAktif = await sutAktif.Handle(new PenjualanGetByIdQry("DU2730031A"), default);
+        resRegisteredAktif!.IsRegKeluar.Should().BeFalse();
+    }
 }
