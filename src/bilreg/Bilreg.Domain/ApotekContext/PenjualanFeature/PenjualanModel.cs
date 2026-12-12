@@ -487,7 +487,7 @@ public class PenjualanModel : IPenjualanKey
             version);
     }
 
-    public bool CanBeModified(bool tataRekeningAllows)
+    public bool CanBeModified(bool tataRekeningAllows, bool isRegKeluar = false)
     {
         if (IsVoid || Status == PenjualanStatusEnum.Cancelled)
             return false;
@@ -501,10 +501,13 @@ public class PenjualanModel : IPenjualanKey
         if (!string.IsNullOrWhiteSpace(TrsChargeId) && !tataRekeningAllows)
             return false;
 
+        if (!string.IsNullOrWhiteSpace(RegId) && isRegKeluar)
+            return false;
+
         return true;
     }
 
-    private void EnsureCanBeModified(bool tataRekeningAllows)
+    private void EnsureCanBeModified(bool tataRekeningAllows, bool isRegKeluar = false)
     {
         if (IsVoid || Status == PenjualanStatusEnum.Cancelled)
             throw new ApotekDomainException($"Transaksi penjualan '{PenjualanId}' sudah dibatalkan (void) dan tidak dapat diubah.");
@@ -517,6 +520,9 @@ public class PenjualanModel : IPenjualanKey
 
         if (!string.IsNullOrWhiteSpace(TrsChargeId) && !tataRekeningAllows)
             throw new ApotekDomainException($"Perubahan penjualan '{PenjualanId}' ditolak oleh Tata Rekening sesuai aturan ADR-APT-003.");
+
+        if (!string.IsNullOrWhiteSpace(RegId) && isRegKeluar)
+            throw new ApotekDomainException($"Transaksi penjualan '{PenjualanId}' tidak dapat diubah karena registrasi '{RegId}' sudah keluar atau tidak aktif.");
     }
 
     public void Update(
@@ -530,9 +536,10 @@ public class PenjualanModel : IPenjualanKey
         decimal diskonLain = 0,
         decimal biayaLain = 0,
         decimal pembulatan = 0,
-        decimal bulat = 0)
+        decimal bulat = 0,
+        bool isRegKeluar = false)
     {
-        EnsureCanBeModified(tataRekeningAllows);
+        EnsureCanBeModified(tataRekeningAllows, isRegKeluar);
 
         var itemList = items?.ToList() ?? new List<PenjualanItemModel>();
         if (itemList.Count == 0)
@@ -574,7 +581,7 @@ public class PenjualanModel : IPenjualanKey
         RecalculateTotals();
     }
 
-    public void Void(string actorId, DateTime voidAt, string reason, bool tataRekeningAllows)
+    public void Void(string actorId, DateTime voidAt, string reason, bool tataRekeningAllows, bool isRegKeluar = false)
     {
         Guard.Against.NullOrWhiteSpace(actorId, nameof(actorId));
         Guard.Against.NullOrWhiteSpace(reason, nameof(reason));
@@ -584,6 +591,9 @@ public class PenjualanModel : IPenjualanKey
 
         if (!tataRekeningAllows)
             throw new ApotekDomainException($"Pembatalan penjualan '{PenjualanId}' ditolak oleh Tata Rekening sesuai aturan ADR-APT-003.");
+
+        if (!string.IsNullOrWhiteSpace(RegId) && isRegKeluar)
+            throw new ApotekDomainException($"Pembatalan penjualan '{PenjualanId}' ditolak karena registrasi '{RegId}' sudah keluar atau tidak aktif.");
 
         Status = PenjualanStatusEnum.Cancelled;
         IsVoid = true;

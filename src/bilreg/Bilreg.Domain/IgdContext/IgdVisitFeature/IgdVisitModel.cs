@@ -243,7 +243,8 @@ public class IgdVisitModel : IIgdVisitKey
         string overrideByUserId,
         string overrideReason,
         DateTime? nextReTriageAt,
-        AuditInfoType audit)
+        AuditInfoType audit,
+        IgdVisitVitalSignType? vitalSign = null)
     {
         Guard.Against.NullOrWhiteSpace(audit.UserId, nameof(audit.UserId));
         if (level == TriageLevelEnum.Unknown)
@@ -285,7 +286,13 @@ public class IgdVisitModel : IIgdVisitKey
             IsVoided: false,
             VoidUserId: "",
             VoidDateTime: new DateTime(3000, 1, 1),
-            VoidReason: "");
+            VoidReason: "",
+            Sistole: vitalSign?.Sistole,
+            Diastole: vitalSign?.Diastole,
+            HeartRate: vitalSign?.HeartRate,
+            RespiratoryRate: vitalSign?.RespiratoryRate,
+            Spo2: vitalSign?.Spo2,
+            BodyTemp: vitalSign?.BodyTemp);
 
         _listTriage.Add(newTriage);
         Triage = newTriage;

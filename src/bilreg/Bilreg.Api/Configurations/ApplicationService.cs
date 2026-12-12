@@ -40,6 +40,7 @@ public static class ApplicationService
             .AddScoped<INunaCounterBL, NunaCounterBL>()
             .AddScoped<ITriageMethodEngine, AtsTriageEngine>()
             .AddScoped<ITriageMethodEngineResolver, TriageMethodEngineResolver>()
+            .AddScoped<ITriageEvaluationService, TriageEvaluationService>()
             .AddScoped<IAddBillAppService, AddBillAppService>()
             .AddScoped<IAdmissionCurrentLocationResolver, AdmissionCurrentLocationResolver>()
             .AddScoped<IAdmissionRegistrationOrchestrator, AdmissionRegistrationOrchestrator>()
