@@ -38,6 +38,8 @@ using Bilreg.Infrastructure.ApotekContext.QueueFeature;
 using Bilreg.Infrastructure.ApotekContext.TelaahResepFeature;
 using Bilreg.Infrastructure.ApotekContext.WorklistFeature;
 using Bilreg.Infrastructure.ApotekContext.PenjualanFeature;
+using Bilreg.Application.BedUsageContext.KamarOperasiFeature;
+using Bilreg.Infrastructure.BedUsageContext.KamarOperasiFeature;
 using Bilreg.Application.LabContext.LabResultFeature;
 using Bilreg.Application.PaymentContext.PasienBalanceFeature;
 using Bilreg.Application.PaymentContext.TataRekeningFeature;
@@ -94,6 +96,7 @@ using Bilreg.Infrastructure.PaymentContext.TataRekeningFeature;
 using Bilreg.Infrastructure.AccountingContext.JurnalFeature;
 using Bilreg.Infrastructure.PaymentContext.TrsBillingFeature;
 using Bilreg.Infrastructure.PasienContext.PasienFeature;
+using Bilreg.Application.BedUsageContext.KamarOperasiFeature;
 using Bilreg.Infrastructure.BedUsageContext.KamarOperasiFeature;
 using Bilreg.Application.BedUsageContext.Integration;
 using Bilreg.Infrastructure.BedUsageContext.Integration;
@@ -434,6 +437,8 @@ public static class InfrastructureService
         services.AddApotekConfigFeature();
         services.AddApotekPenjualanFeature();
         services.AddApotekQueueFeature();
+        services.AddScoped<IKmoConfigDal, KmoConfigDal>();
+        services.AddScoped<IKmoConfigRepo, KmoConfigRepo>();
 
         services
             .Scan(selector => selector
@@ -518,6 +523,14 @@ public static class InfrastructureService
                     .AsSelfWithInterfaces()
                     .WithScopedLifetime()
             );
+        services.AddScoped<IOperativeProcedureAuditDal, OperativeProcedureAuditDal>();
+        services.AddScoped<IOperativeProcedureAuditRepo, OperativeProcedureAuditRepo>();
+        services.AddScoped<IKmoEarlyExitMaterialRouter, KmoEarlyExitMaterialRouter>();
+        services.AddScoped<IOperationMaterialStagingDal, OperationMaterialStagingDal>();
+        services.AddScoped<IOperationMaterialStagingRepo, OperationMaterialStagingRepo>();
+        services.AddScoped<IKmoMaterialPostingPort, KmoMaterialPostingPort>();
+        services.AddScoped<IKmoOperationSourceReader, KmoOperationSourceReader>();
+        services.AddScoped<IKmoPendingMaterialLookup, KmoPendingMaterialLookup>();
         return services;
     }
 

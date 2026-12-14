@@ -28,7 +28,16 @@ public class OpCaseDalTest
             OrderOpState: 1,
             PasienName: "G",
             TglLahir: "2000-01-01",
-            Gender: "H"
+            Gender: "H",
+            StatusMaterialUsage: "DRAFT_MATERIAL",
+            StatusBilling: "POSTED",
+            StatusEmr: "SIGNED",
+            WhoChecklistJson: "{\"timeOut\":true}",
+            ActualTeamJson: "[{\"actorId\":\"DR-01\"}]",
+            RoomInDate: new DateTime(2025, 1, 4, 8, 45, 0),
+            RoomOutDate: new DateTime(2025, 1, 4, 12, 15, 0),
+            EarlyExitReason: "CONVERSION",
+            EmrReferenceId: "EMR-REF-001"
         );
 
     private static IOrderOpKey FakerKey()

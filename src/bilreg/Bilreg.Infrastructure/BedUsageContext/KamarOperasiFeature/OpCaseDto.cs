@@ -10,7 +10,6 @@ public record OpCaseDto(
     string NamaOperasi,
     string PasienId,
     string RegId,
-
     string ScheduleOpId,
     DateTime ScheduledDate,
     string DischargeOpId,
@@ -18,7 +17,15 @@ public record OpCaseDto(
     DateTime StartedDate,
     DateTime FinishedDate,
     int OrderOpState,
-    //
+    string StatusMaterialUsage,
+    string StatusBilling,
+    string StatusEmr,
+    string WhoChecklistJson,
+    string ActualTeamJson,
+    DateTime RoomInDate,
+    DateTime RoomOutDate,
+    string EarlyExitReason,
+    string EmrReferenceId,
     string PasienName,
     string TglLahir,
     string Gender,
@@ -39,6 +46,9 @@ public record OpCaseDto(
             model.DuranteOp.StartTime,
             model.DuranteOp.FinishTime,
             (int)model.OrderOpState,
+            model.StatusMaterialUsage, model.StatusBilling, model.StatusEmr,
+            model.WhoChecklistJson, model.ActualTeamJson, model.RoomInDate,
+            model.RoomOutDate, model.EarlyExitReason, model.EmrReferenceId,
             model.Pasien.PasienName, tglLahir, model.Pasien.Gender,
             (int)model.UrgencyLevel);
         return result;
@@ -58,7 +68,9 @@ public record OpCaseDto(
         var durante = new DuranteOpReff(StartedDate, FinishedDate);
         var result = new OpCaseModel(OrderOpId, orderOp, pasien, NamaOperasi,
             reg, (UrgencyLevelEnum)UrgencyLevel, schedule, discharge, durante,
-            (OpCaseStateEnum)OrderOpState, listHist, listPpa);
+            (OpCaseStateEnum)OrderOpState, listHist, listPpa,
+            StatusMaterialUsage, StatusBilling, StatusEmr, WhoChecklistJson,
+            ActualTeamJson, RoomInDate, RoomOutDate, EarlyExitReason, EmrReferenceId);
         return result;
     }
 }

@@ -4,15 +4,18 @@ using Nuna.Lib.TransactionHelper;
 
 namespace Bilreg.Application.BedUsageContext.KamarOperasiFeature.UseCases;
 
+[Obsolete("CancelStart is deprecated and not an active target action path.")]
 public record OkCancelStartOpCommand(string OrderOpId,
     string UserId) : IRequest<OkCancelStartOpResponse>, IOrderOpKey;
 
+[Obsolete("CancelStart is deprecated and not an active target action path.")]
 public record OkCancelStartOpResponse(
     string OrderOpId,
     string ScheduleOpId,
     string RegId,
     string PasienId);
 
+[Obsolete("CancelStart is deprecated and not an active target action path.")]
 public class OkCancelStartOpHandler : IRequestHandler<OkCancelStartOpCommand, OkCancelStartOpResponse>
 {
     private readonly IOrderOpRepo _orderOpRepo;

@@ -130,6 +130,10 @@ public class ErrorHandlerMiddleware
                     statusCode = (int)HttpStatusCode.BadRequest;
                     status = "VALIDATION_FAILED";
                     break;
+                case KmoBusinessException kmoEx:
+                    statusCode = kmoEx.StatusCode;
+                    status = kmoEx.Code;
+                    break;
                 case PreOpChecklistIncompleteException preOpEx:
                     statusCode = (int)HttpStatusCode.UnprocessableEntity;
                     status = "KMO_PREOP_CHECKLIST_INCOMPLETE";
@@ -224,6 +228,7 @@ public class ErrorHandlerMiddleware
                 object? dataPayload = error switch
                 {
                     ScheduleWarningException warnEx => new { warnings = warnEx.Warnings, requireOverride = true },
+                    KmoBusinessException kmoEx => kmoEx.DataPayload,
                     _ => null
                 };
                 var payload = new

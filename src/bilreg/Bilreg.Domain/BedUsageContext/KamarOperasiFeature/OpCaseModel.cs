@@ -1,5 +1,6 @@
 using Bilreg.Domain.AdmisiContext.RegFeature;
 using Bilreg.Domain.PasienContext.PasienFeature;
+using System.Text.Json;
 
 namespace Bilreg.Domain.BedUsageContext.KamarOperasiFeature;
 
@@ -18,7 +19,20 @@ public class OpCaseModel : IOrderOpKey
         DuranteOpReff duranteOp,
         OpCaseStateEnum opState,
         IEnumerable<OpCaseStateHistType> listStateHistory, 
-        IEnumerable<OpCasePpaType> listPpa)
+        IEnumerable<OpCasePpaType> listPpa,
+        string statusMaterialUsage = "NO_MATERIAL",
+        string statusBilling = "PENDING",
+        string statusEmr = "NOT_STARTED",
+        string whoChecklistJson = "",
+        string actualTeamJson = "",
+        DateTime roomInDate = default,
+        DateTime roomOutDate = default,
+        string earlyExitReason = "",
+        string emrReferenceId = "",
+        long aggregateVersion = 0,
+        string earlyExitStatus = "",
+        string earlyExitDoctorId = "",
+        string earlyExitNotes = "")
     {
         OrderOpId = orderOpId;
         OrderOp = orderOp;
@@ -33,6 +47,25 @@ public class OpCaseModel : IOrderOpKey
         OrderOpState = opState;
         _listPpa = listPpa?.ToList() ?? [];
         _listStateHistory = listStateHistory?.ToList() ?? [];
+        StatusMaterialUsage = string.IsNullOrWhiteSpace(statusMaterialUsage) ? "NO_MATERIAL" : statusMaterialUsage;
+        StatusBilling = string.IsNullOrWhiteSpace(statusBilling) ? "PENDING" : statusBilling;
+        StatusEmr = string.IsNullOrWhiteSpace(statusEmr) ? "NOT_STARTED" : statusEmr;
+        WhoChecklistJson = whoChecklistJson ?? "";
+        ActualTeamJson = actualTeamJson ?? "";
+        WhoChecklist = WhoChecklistModel.FromJson(WhoChecklistJson);
+        ActualTeam = ActualTeamModel.FromJson(ActualTeamJson);
+        RoomInDate = roomInDate == default ? new DateTime(3000, 1, 1) : roomInDate;
+        RoomOutDate = roomOutDate == default ? new DateTime(3000, 1, 1) : roomOutDate;
+        EarlyExitReason = earlyExitReason ?? "";
+        EmrReferenceId = emrReferenceId ?? "";
+        AggregateVersion = aggregateVersion >= 0 ? aggregateVersion : 0;
+        EarlyExitStatus = !string.IsNullOrWhiteSpace(earlyExitStatus)
+            ? earlyExitStatus.Trim().ToUpperInvariant()
+            : (!string.IsNullOrWhiteSpace(EarlyExitReason) ? StatusEmr : string.Empty);
+        EarlyExitDoctorId = earlyExitDoctorId?.Trim() ?? string.Empty;
+        EarlyExitNotes = !string.IsNullOrWhiteSpace(earlyExitNotes)
+            ? earlyExitNotes.Trim()
+            : EarlyExitReason;
     }
     public static OpCaseModel Default => new OpCaseModel(
         "-", OrderOpModel.Default.ToReff(), PasienModel.Default.ToReff(), "-", 
@@ -66,6 +99,349 @@ public class OpCaseModel : IOrderOpKey
     public DischargeOpReff DischargeOp { get; private set; }
     public DuranteOpReff DuranteOp { get; private set; }
     public OpCaseStateEnum OrderOpState { get; private set; }
+    public string StatusMaterialUsage { get; private set; }
+    public string StatusBilling { get; private set; }
+    public string BillingStatus => StatusBilling;
+    public string StatusEmr { get; private set; }
+    public string EmrStatus => StatusEmr;
+    public string WhoChecklistJson { get; private set; }
+    public string ActualTeamJson { get; private set; }
+    public WhoChecklistModel? WhoChecklist { get; private set; }
+    public ActualTeamModel? ActualTeam { get; private set; }
+    public DateTime RoomInDate { get; private set; }
+    public DateTime RoomOutDate { get; private set; }
+    public DateTime? RoomIn => RoomInDate != default && RoomInDate.Year < 3000 ? RoomInDate : null;
+    public DateTime? RoomOut => RoomOutDate != default && RoomOutDate.Year < 3000 ? RoomOutDate : null;
+    public TimeSpan? OccupancyDuration =>
+        RoomIn.HasValue && RoomOut.HasValue && RoomOut.Value >= RoomIn.Value
+            ? RoomOut.Value - RoomIn.Value
+            : null;
+    public string EarlyExitReason { get; private set; }
+    public string EarlyExitStatus { get; private set; }
+    public string EarlyExitDoctorId { get; private set; }
+    public string EarlyExitNotes { get; private set; }
+    public string EmrReferenceId { get; private set; }
+    public long AggregateVersion { get; private set; }
+
+    public void SaveProgress(DateTime? roomIn, IReadOnlyDictionary<string, string?> values)
+    {
+        EnsureInProgress();
+        if (roomIn.HasValue)
+        {
+            if (roomIn.Value == default || roomIn.Value.Year >= 3000)
+                throw new KmoBusinessException("KMO_INVALID_TIMESTAMP", "Waktu Room In tidak valid.", 422);
+            if (RoomOutDate.Year < 3000 && roomIn.Value >= RoomOutDate)
+                throw new KmoBusinessException("KMO_INVALID_TIMESTAMP", "Waktu Room In harus sebelum Room Out.", 422);
+            RoomInDate = roomIn.Value;
+            DuranteOp = new DuranteOpReff(roomIn.Value, DuranteOp.FinishTime);
+        }
+
+        if (values is null)
+            throw new ArgumentNullException(nameof(values));
+
+        var progress = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
+        if (!string.IsNullOrWhiteSpace(WhoChecklistJson))
+        {
+            try
+            {
+                using var doc = JsonDocument.Parse(WhoChecklistJson);
+                if (doc.RootElement.ValueKind == JsonValueKind.Object)
+                {
+                    foreach (var prop in doc.RootElement.EnumerateObject())
+                    {
+                        progress[prop.Name] = prop.Value.ValueKind switch
+                        {
+                            JsonValueKind.True => true,
+                            JsonValueKind.False => false,
+                            JsonValueKind.Null => null,
+                            JsonValueKind.Number => prop.Value.GetDecimal(),
+                            _ => prop.Value.GetString()
+                        };
+                    }
+                }
+            }
+            catch (JsonException)
+            {
+                progress["rawWhoChecklist"] = WhoChecklistJson;
+            }
+        }
+        foreach (var entry in values)
+            progress[entry.Key] = entry.Value;
+        WhoChecklistJson = JsonSerializer.Serialize(progress);
+        AggregateVersion++;
+    }
+
+    public void SetWhoChecklist(bool timeOutComplete, bool signOutComplete,
+        bool gauzeAndInstrumentCountMatch, string? specimenReference)
+    {
+        EnsureInProgress();
+        var checklist = new WhoChecklistModel(
+            timeOutComplete,
+            signOutComplete,
+            gauzeAndInstrumentCountMatch,
+            specimenReference);
+        ApplyWhoChecklist(checklist);
+    }
+
+    public void SetWhoChecklist(WhoChecklistModel checklist)
+    {
+        EnsureInProgress();
+        if (checklist is null)
+            throw new ArgumentNullException(nameof(checklist));
+        ApplyWhoChecklist(checklist);
+    }
+
+    private void ApplyWhoChecklist(WhoChecklistModel checklist)
+    {
+        var payload = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
+        if (!string.IsNullOrWhiteSpace(WhoChecklistJson))
+        {
+            try
+            {
+                using var doc = JsonDocument.Parse(WhoChecklistJson);
+                if (doc.RootElement.ValueKind == JsonValueKind.Object)
+                {
+                    foreach (var prop in doc.RootElement.EnumerateObject())
+                        payload[prop.Name] = prop.Value.Clone();
+                }
+            }
+            catch (JsonException)
+            {
+                // Ignore non-JSON legacy content
+            }
+        }
+
+        payload["TimeOutComplete"] = checklist.StatusTimeOut;
+        payload["SignOutComplete"] = checklist.StatusSignOut;
+        payload["GauzeAndInstrumentCountMatch"] = checklist.KelengkapanKassa;
+        payload["SpecimenReference"] = checklist.PengambilanSpesimen;
+        payload["CompletedAt"] = checklist.CompletedAt;
+
+        WhoChecklist = checklist;
+        WhoChecklistJson = JsonSerializer.Serialize(payload);
+        AggregateVersion++;
+    }
+
+    public void SetActualTeam(IEnumerable<(string ActorId, string Role, bool CoreTeam)> members)
+    {
+        EnsureInProgress();
+        var list = members?.ToList() ?? throw new ArgumentNullException(nameof(members));
+        if (list.Count == 0 || list.Any(x => string.IsNullOrWhiteSpace(x.ActorId) || string.IsNullOrWhiteSpace(x.Role)))
+            throw new KmoBusinessException("KMO_CORE_TEAM_INCOMPLETE", "Tim aktual operasi wajib memiliki anggota valid.", 422);
+        ActualTeamJson = JsonSerializer.Serialize(list.Select(x => new { x.ActorId, x.Role, x.CoreTeam }));
+        ActualTeam = ActualTeamModel.FromJson(ActualTeamJson);
+        AggregateVersion++;
+    }
+
+    public void SetActualTeam(ActualTeamModel actualTeam)
+    {
+        EnsureInProgress();
+        ActualTeam = actualTeam ?? throw new ArgumentNullException(nameof(actualTeam));
+        ActualTeamJson = actualTeam.ToJson();
+        AggregateVersion++;
+    }
+
+    public void EarlyExit(DateTime roomOut, string instructingDoctorId, string reason, bool hasConfirmedTariffs = false)
+    {
+        EnsureInProgress();
+        if (RoomInDate == default || RoomInDate.Year >= 3000 || roomOut <= RoomInDate)
+            throw new KmoBusinessException("KMO_INVALID_TIMESTAMP", "Waktu Room Out harus setelah Room In.", 422);
+        if (string.IsNullOrWhiteSpace(instructingDoctorId))
+            throw new KmoBusinessException("KMO_INVALID_EARLY_EXIT", "Dokter pemberi instruksi wajib diisi.", 422);
+        if (string.IsNullOrWhiteSpace(reason) || reason.Trim().Length < 10)
+            throw new KmoBusinessException("KMO_INVALID_EARLY_EXIT", "Alasan Early Exit minimal 10 karakter.", 422);
+        var trimmedReason = reason.Trim();
+        RoomOutDate = roomOut;
+        DuranteOp = new DuranteOpReff(DuranteOp.StartTime, roomOut);
+        EarlyExitReason = trimmedReason;
+        EarlyExitNotes = trimmedReason;
+        EarlyExitDoctorId = instructingDoctorId.Trim();
+        EarlyExitStatus = "EARLY_EXIT_PENDING_EMR";
+        StatusEmr = "EARLY_EXIT_PENDING_EMR";
+        StatusBilling = hasConfirmedTariffs ? "BILLED" : "NO_BILLING";
+        OrderOpState = OpCaseStateEnum.RecoveryStarted;
+        UpsertStateHistory(OrderOpState, roomOut);
+        AggregateVersion++;
+    }
+
+    public void UpdateMaterialStatus(StatusMaterialUsageEnum statusMaterialUsage)
+        => UpdateMaterialStatus(statusMaterialUsage.ToString());
+
+    public void UpdateMaterialStatus(string statusMaterialUsage)
+    {
+        StatusMaterialUsage = string.IsNullOrWhiteSpace(statusMaterialUsage)
+            ? "NO_MATERIAL"
+            : statusMaterialUsage.Trim().ToUpperInvariant();
+        AggregateVersion++;
+    }
+
+    public void UpdateBillingStatus(string billingStatus)
+    {
+        StatusBilling = string.IsNullOrWhiteSpace(billingStatus)
+            ? "PENDING"
+            : billingStatus.Trim().ToUpperInvariant();
+        AggregateVersion++;
+    }
+
+    public void UpdateEmrStatus(string emrStatus)
+    {
+        StatusEmr = string.IsNullOrWhiteSpace(emrStatus)
+            ? "NOT_STARTED"
+            : emrStatus.Trim().ToUpperInvariant();
+        AggregateVersion++;
+    }
+
+    public void SavePacuProgress(string recoveryNotes, string transferDestination, string? kamarId)
+    {
+        if (OrderOpState != OpCaseStateEnum.RecoveryStarted)
+            throw new KmoBusinessException(
+                "KMO_INVALID_STATE",
+                $"PACU progress hanya dapat disimpan saat berstatus RecoveryStarted. Status saat ini: {OrderOpState}.",
+                409);
+
+        if (string.IsNullOrWhiteSpace(transferDestination))
+            throw new KmoBusinessException(
+                "KMO_INVALID_PACU_DESTINATION",
+                "Tujuan transfer PACU wajib diisi.",
+                422);
+
+        var payload = ParseWhoChecklistDictionary();
+        payload["PacuRecoveryNotes"] = recoveryNotes?.Trim() ?? string.Empty;
+        payload["PacuTransferDestination"] = transferDestination.Trim();
+        payload["PacuKamarId"] = string.IsNullOrWhiteSpace(kamarId) ? null : kamarId.Trim();
+        WhoChecklistJson = JsonSerializer.Serialize(payload);
+        AggregateVersion++;
+    }
+
+    public (string RecoveryNotes, string TransferDestination, string? KamarId) GetPacuProgress()
+    {
+        if (string.IsNullOrWhiteSpace(WhoChecklistJson))
+            return (string.Empty, string.Empty, null);
+
+        try
+        {
+            using var doc = JsonDocument.Parse(WhoChecklistJson);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object)
+                return (string.Empty, string.Empty, null);
+
+            var notes = doc.RootElement.TryGetProperty("PacuRecoveryNotes", out var n) && n.ValueKind == JsonValueKind.String
+                ? n.GetString() ?? string.Empty
+                : string.Empty;
+            var dest = doc.RootElement.TryGetProperty("PacuTransferDestination", out var d) && d.ValueKind == JsonValueKind.String
+                ? d.GetString() ?? string.Empty
+                : string.Empty;
+            var kamar = doc.RootElement.TryGetProperty("PacuKamarId", out var k) && k.ValueKind == JsonValueKind.String
+                ? k.GetString()
+                : null;
+            return (notes, dest, kamar);
+        }
+        catch (JsonException)
+        {
+            return (string.Empty, string.Empty, null);
+        }
+    }
+
+    public void ApplyEmrCallback(string emrReference, string signOffStatus)
+    {
+        if (string.IsNullOrWhiteSpace(emrReference))
+            throw new KmoBusinessException("KMO_EMR_REFERENCE_MISMATCH", "Referensi EMR wajib diisi.", 422);
+
+        if (string.IsNullOrWhiteSpace(signOffStatus))
+            throw new KmoBusinessException("KMO_INVALID_EMR_STATUS", "Status sign-off EMR wajib diisi.", 422);
+
+        var normalizedRef = emrReference.Trim();
+        if (!string.IsNullOrWhiteSpace(EmrReferenceId) &&
+            EmrReferenceId != "-" &&
+            !string.Equals(EmrReferenceId, normalizedRef, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new KmoBusinessException(
+                "KMO_EMR_REFERENCE_MISMATCH",
+                $"Referensi EMR '{normalizedRef}' tidak cocok dengan operasi '{OrderOpId}'.",
+                422,
+                new { orderOpId = OrderOpId, expectedReference = EmrReferenceId, actualReference = normalizedRef });
+        }
+
+        if (string.IsNullOrWhiteSpace(EmrReferenceId) || EmrReferenceId == "-")
+            EmrReferenceId = normalizedRef;
+
+        var normalizedStatus = signOffStatus.Trim().ToUpperInvariant();
+        if ((string.Equals(StatusEmr, "EARLY_EXIT_PENDING_EMR", StringComparison.OrdinalIgnoreCase) ||
+             string.Equals(EarlyExitStatus, "EARLY_EXIT_PENDING_EMR", StringComparison.OrdinalIgnoreCase)) &&
+            normalizedStatus is "SIGNED_OFF" or "VERIFIED")
+        {
+            StatusEmr = "ABORTED_VERIFIED";
+            EarlyExitStatus = "ABORTED_VERIFIED";
+        }
+        else
+        {
+            StatusEmr = normalizedStatus;
+        }
+
+        AggregateVersion++;
+    }
+
+    private Dictionary<string, object?> ParseWhoChecklistDictionary()
+    {
+        var payload = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
+        if (string.IsNullOrWhiteSpace(WhoChecklistJson))
+            return payload;
+
+        try
+        {
+            using var doc = JsonDocument.Parse(WhoChecklistJson);
+            if (doc.RootElement.ValueKind == JsonValueKind.Object)
+            {
+                foreach (var prop in doc.RootElement.EnumerateObject())
+                {
+                    payload[prop.Name] = prop.Value.ValueKind switch
+                    {
+                        JsonValueKind.True => true,
+                        JsonValueKind.False => false,
+                        JsonValueKind.Null => null,
+                        JsonValueKind.Number => prop.Value.GetDecimal(),
+                        _ => prop.Value.GetString()
+                    };
+                }
+            }
+        }
+        catch (JsonException)
+        {
+            payload["rawWhoChecklist"] = WhoChecklistJson;
+        }
+
+        return payload;
+    }
+
+    private void EnsureInProgress()
+    {
+        if (OrderOpState != OpCaseStateEnum.OpStarted)
+            throw new KmoBusinessException(
+                "KMO_INVALID_STATE",
+                $"Operasi hanya dapat diubah saat berstatus OpStarted. Status saat ini: {OrderOpState}.",
+                409);
+    }
+
+    public bool HasCompleteWhoChecklist()
+    {
+        if (WhoChecklist is not null)
+            return WhoChecklist.IsComplete;
+        if (string.IsNullOrWhiteSpace(WhoChecklistJson)) return false;
+        using var json = JsonDocument.Parse(WhoChecklistJson);
+        var root = json.RootElement;
+        return root.TryGetProperty("TimeOutComplete", out var timeOut) && timeOut.ValueKind == JsonValueKind.True
+            && root.TryGetProperty("SignOutComplete", out var signOut) && signOut.ValueKind == JsonValueKind.True
+            && root.TryGetProperty("GauzeAndInstrumentCountMatch", out var count) && count.ValueKind == JsonValueKind.True;
+    }
+
+    public bool HasCoreTeam()
+    {
+        if (ActualTeam is not null && ActualTeam.HasCoreTeam())
+            return true;
+        if (string.IsNullOrWhiteSpace(ActualTeamJson)) return false;
+        using var json = JsonDocument.Parse(ActualTeamJson);
+        return json.RootElement.ValueKind == JsonValueKind.Array
+            && json.RootElement.EnumerateArray().Count(x => x.TryGetProperty("CoreTeam", out var core) && core.ValueKind == JsonValueKind.True) >= 3;
+    }
 
     public OpCaseReff? ActiveOpCase
     {
@@ -159,11 +535,61 @@ public class OpCaseModel : IOrderOpKey
             throw new ArgumentException("Status Operasi tidak dapat diubah started!");
 
         DuranteOp = new DuranteOpReff(startTime, new DateTime(3000, 1, 1));
+        RoomInDate = startTime;
         OrderOpState = OpCaseStateEnum.OpStarted;
 
         UpsertStateHistory(OrderOpState, startTime);
+        AggregateVersion++;
     }
 
+    public void StartIntraOp(
+        DateTime roomIn,
+        IEnumerable<(string ActorId, string Role, bool CoreTeam)>? seededTeam = null,
+        bool citoOverride = false,
+        string? citoOverrideReason = null,
+        bool pendingEmrSignOff = false)
+    {
+        if (roomIn == default || roomIn.Year >= 3000)
+            throw new KmoBusinessException("KMO_INVALID_TIMESTAMP", "Waktu Room In tidak valid.", 422);
+
+        if (OrderOpState != OpCaseStateEnum.PreOpCleared)
+        {
+            var canCitoBypass = citoOverride
+                && OrderOpState == OpCaseStateEnum.Scheduled
+                && UrgencyLevel == UrgencyLevelEnum.Cito
+                && !string.IsNullOrWhiteSpace(citoOverrideReason)
+                && citoOverrideReason.Trim().Length >= 10;
+            if (!canCitoBypass)
+                throw new KmoBusinessException(
+                    "KMO_PREOP_NOT_CLEARED",
+                    $"Tindakan operasi hanya dapat dimulai setelah Pre-Operative Clearance selesai atau override CITO yang valid. Status saat ini: {OrderOpState}.",
+                    422);
+        }
+
+        DuranteOp = new DuranteOpReff(roomIn, new DateTime(3000, 1, 1));
+        RoomInDate = roomIn;
+        OrderOpState = OpCaseStateEnum.OpStarted;
+        if (citoOverride || pendingEmrSignOff)
+            StatusEmr = "PENDING_EMR_SIGNOFF";
+
+        if (string.IsNullOrWhiteSpace(ActualTeamJson) && seededTeam is not null)
+        {
+            var teamList = seededTeam
+                .Where(x => !string.IsNullOrWhiteSpace(x.ActorId) && !string.IsNullOrWhiteSpace(x.Role))
+                .Select(x => new { x.ActorId, x.Role, x.CoreTeam })
+                .ToList();
+            if (teamList.Count > 0)
+            {
+                ActualTeamJson = JsonSerializer.Serialize(teamList);
+                ActualTeam = ActualTeamModel.FromJson(ActualTeamJson);
+            }
+        }
+
+        UpsertStateHistory(OrderOpState, roomIn);
+        AggregateVersion++;
+    }
+
+    [Obsolete("CancelStart is deprecated and not an active target action path.")]
     public void CancelStart()
     {
         if ((int)OrderOpState >= (int)OpCaseStateEnum.RecoveryStarted)
@@ -184,10 +610,33 @@ public class OpCaseModel : IOrderOpKey
     {
         if ((int)OrderOpState != (int)OpCaseStateEnum.OpStarted)
             throw new ArgumentException("Status Operasi tidak dapat diubah finished!");
+        if (RoomInDate == default || finishTime <= RoomInDate)
+            throw new ArgumentException("Waktu Room Out harus setelah Room In.");
+        RoomOutDate = finishTime;
         DuranteOp = new DuranteOpReff(DuranteOp.StartTime, finishTime);
         OrderOpState = OpCaseStateEnum.RecoveryStarted;
 
         UpsertStateHistory(OrderOpState, finishTime);
+        AggregateVersion++;
+    }
+
+    public void FinishIntraOp(DateTime finishTime)
+    {
+        EnsureInProgress();
+        if (RoomInDate == default || RoomInDate.Year >= 3000 || finishTime <= RoomInDate)
+            throw new KmoBusinessException("KMO_INVALID_TIMESTAMP", "Waktu Room Out harus setelah Room In.", 422);
+        if (!HasCompleteWhoChecklist())
+            throw new KmoBusinessException("KMO_SAFETY_CHECKLIST_INCOMPLETE", "WHO Checklist belum lengkap (Time-Out, Sign-Out, dan hitung kasa/instrumen wajib selesai).", 422);
+        if (!HasCoreTeam())
+            throw new KmoBusinessException("KMO_CORE_TEAM_INCOMPLETE", "Tim inti operasi belum lengkap (minimal 3 anggota inti).", 422);
+
+        RoomOutDate = finishTime;
+        DuranteOp = new DuranteOpReff(DuranteOp.StartTime, finishTime);
+        StatusBilling = "BILLED";
+        OrderOpState = OpCaseStateEnum.RecoveryStarted;
+
+        UpsertStateHistory(OrderOpState, finishTime);
+        AggregateVersion++;
     }
 
     public void Discharge(DischargeOpModel discharge, DateTime dischargedAt = default)
@@ -198,6 +647,21 @@ public class OpCaseModel : IOrderOpKey
         OrderOpState = OpCaseStateEnum.Discharged;
 
         UpsertStateHistory(OrderOpState, dischargedAt);
+    }
+
+    public void DischargePacu(DischargeOpModel discharge, DateTime dischargedAt)
+    {
+        if (OrderOpState != OpCaseStateEnum.RecoveryStarted)
+            throw new KmoBusinessException(
+                "KMO_INVALID_STATE",
+                $"Discharge hanya dapat dilakukan saat berstatus RecoveryStarted. Status saat ini: {OrderOpState}.",
+                409);
+
+        DischargeOp = discharge.ToReff();
+        OrderOpState = OpCaseStateEnum.Discharged;
+
+        UpsertStateHistory(OrderOpState, dischargedAt);
+        AggregateVersion++;
     }
 
     public void CancelSchedule()

@@ -4,7 +4,9 @@ using Bilreg.Application.AdmisiContext.AntrianFeature;
 using Bilreg.Application.AdmisiRanapContext;
 using Bilreg.Application.AdmisiRanapContext.AdmissionFeature;
 using Bilreg.Application.AdmisiRanapContext.AdmissionFeature.UseCases;
+using Bilreg.Application.BedUsageContext.KamarOperasiFeature;
 using Bilreg.Application.BrgContext.PricingPolicyFeature;
+using Bilreg.Application.BedUsageContext.KamarOperasiFeature;
 using Bilreg.Application.BedUsageContext.WardCockpitFeature;
 using Bilreg.Application.ChargeContext.TindakanFeature;
 using Bilreg.Application.InventoryContext.PakaiBrgFeature;
@@ -59,7 +61,11 @@ public static class ApplicationService
             .AddScoped<IEmrLabelDeliveredHandler, LabOrderChargeEmrLabelDeliveredHandler>()
             .AddScoped<ILabOrderBomProcessor, LabOrderBomProcessor>()
             .AddScoped<IIgdBillingPostingOrchestrator, IgdBillingPostingOrchestrator>()
-            .AddScoped<IIgdStockService, IgdStockService>();
+            .AddScoped<IIgdStockService, IgdStockService>()
+            .AddScoped<IKmoConfigResolver, KmoConfigResolver>()
+            .AddScoped<IKmoServiceBillingService, KmoServiceBillingService>()
+            .AddScoped<IKmoMaterialBomPrefillService, KmoMaterialBomPrefillService>()
+            .AddScoped<IKmoBillingGuardService, KmoBillingGuardService>();
         
         services.AddScoped<IAdmissionQueueRefreshPublisher>(sp =>
         {

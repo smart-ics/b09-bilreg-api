@@ -35,12 +35,13 @@ public record TdkCreateTindakanCmd(string RegId,
     IEnumerable<TdkCreateTindakanPpaCmd> ListPpa,
     string PakaiBedId = "", int Qty = 1,
     bool IsDiskonDokter = false,
-    IEnumerable<TdkCreateTindakanKomponenDiskonCmd>? ListKomponenDiskon = null) 
+    IEnumerable<TdkCreateTindakanKomponenDiskonCmd>? ListKomponenDiskon = null,
+    bool SkipAutoBom = false) 
     : IRequest<TindakanCreateRespose>, IRegKey, ILayananKey, INilaiTarifKey
 {
     public TdkCreateTindakanCmd(string regId, string layananId, string nilaiTarifId, string userId,
         IEnumerable<TdkCreateTindakanPpaCmd> listPpa, int qty, bool isDiskonDokter = false)
-        : this(regId, layananId, nilaiTarifId, userId, listPpa, "", qty, isDiskonDokter, null)
+        : this(regId, layananId, nilaiTarifId, userId, listPpa, "", qty, isDiskonDokter, null, false)
     {
     }
 }
@@ -205,7 +206,7 @@ public class TindakanCreateHandler : IRequestHandler<TdkCreateTindakanCmd, Tinda
         _jurnalRepo.SaveChanges(jurnal);
 
         // BOM Expansion & Stock Allocation / Pending / Separate Billing
-        if (_tindakanBomProcessor != null)
+        if (!request.SkipAutoBom && _tindakanBomProcessor != null)
         {
             var bomResult = await _tindakanBomProcessor.Process(tindakan, reg, request.UserId, cancellationToken);
             if (bomResult.IsChargeBarang && bomResult.Items.Count > 0)

@@ -35,13 +35,17 @@ public class OpCaseDal : IOpCaseDal
                 ScheduleOpId, ScheduledDate,
                 DischargeOpId, DischargedDate,
                 StartedDate, FinishedDate,
-                OrderOpState)
+                OrderOpState, StatusMaterialUsage, StatusBilling, StatusEmr,
+                WhoChecklistJson, ActualTeamJson, RoomInDate, RoomOutDate,
+                EarlyExitReason, EmrReferenceId)
             VALUES( 
                 @OrderOpId, @OrderDate, @NamaOperasi, @PasienId, @RegId, 
                 @ScheduleOpId, @ScheduledDate,
                 @DischargeOpId, @DischargedDate,
                 @StartedDate, @FinishedDate,
-                @OrderOpState)
+                @OrderOpState, @StatusMaterialUsage, @StatusBilling, @StatusEmr,
+                @WhoChecklistJson, @ActualTeamJson, @RoomInDate, @RoomOutDate,
+                @EarlyExitReason, @EmrReferenceId)
             """;
 
         var dp = new DynamicParameters();
@@ -57,6 +61,15 @@ public class OpCaseDal : IOpCaseDal
         dp.AddParam("@StartedDate", dto.StartedDate, SqlDbType.DateTime);
         dp.AddParam("@FinishedDate", dto.FinishedDate, SqlDbType.DateTime);
         dp.AddParam("@OrderOpState", dto.OrderOpState, SqlDbType.Int);
+        dp.AddParam("@StatusMaterialUsage", dto.StatusMaterialUsage, SqlDbType.VarChar);
+        dp.AddParam("@StatusBilling", dto.StatusBilling, SqlDbType.VarChar);
+        dp.AddParam("@StatusEmr", dto.StatusEmr, SqlDbType.VarChar);
+        dp.AddParam("@WhoChecklistJson", dto.WhoChecklistJson, SqlDbType.VarChar);
+        dp.AddParam("@ActualTeamJson", dto.ActualTeamJson, SqlDbType.VarChar);
+        dp.AddParam("@RoomInDate", dto.RoomInDate, SqlDbType.DateTime);
+        dp.AddParam("@RoomOutDate", dto.RoomOutDate, SqlDbType.DateTime);
+        dp.AddParam("@EarlyExitReason", dto.EarlyExitReason, SqlDbType.VarChar);
+        dp.AddParam("@EmrReferenceId", dto.EmrReferenceId, SqlDbType.VarChar);
 
         using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
         conn.Execute(sql, dp);
@@ -78,7 +91,16 @@ public class OpCaseDal : IOpCaseDal
                DischargedDate = @DischargedDate,
                StartedDate = @StartedDate,
                FinishedDate = @FinishedDate,
-               OrderOpState = @OrderOpState
+               OrderOpState = @OrderOpState,
+               StatusMaterialUsage = @StatusMaterialUsage,
+               StatusBilling = @StatusBilling,
+               StatusEmr = @StatusEmr,
+               WhoChecklistJson = @WhoChecklistJson,
+               ActualTeamJson = @ActualTeamJson,
+               RoomInDate = @RoomInDate,
+               RoomOutDate = @RoomOutDate,
+               EarlyExitReason = @EarlyExitReason,
+               EmrReferenceId = @EmrReferenceId
            WHERE
                OrderOpId = @OrderOpId";
 
@@ -95,6 +117,15 @@ public class OpCaseDal : IOpCaseDal
         dp.AddParam("@StartedDate", dto.StartedDate, SqlDbType.DateTime);
         dp.AddParam("@FinishedDate", dto.FinishedDate, SqlDbType.DateTime);
         dp.AddParam("@OrderOpState", dto.OrderOpState, SqlDbType.Int);
+        dp.AddParam("@StatusMaterialUsage", dto.StatusMaterialUsage, SqlDbType.VarChar);
+        dp.AddParam("@StatusBilling", dto.StatusBilling, SqlDbType.VarChar);
+        dp.AddParam("@StatusEmr", dto.StatusEmr, SqlDbType.VarChar);
+        dp.AddParam("@WhoChecklistJson", dto.WhoChecklistJson, SqlDbType.VarChar);
+        dp.AddParam("@ActualTeamJson", dto.ActualTeamJson, SqlDbType.VarChar);
+        dp.AddParam("@RoomInDate", dto.RoomInDate, SqlDbType.DateTime);
+        dp.AddParam("@RoomOutDate", dto.RoomOutDate, SqlDbType.DateTime);
+        dp.AddParam("@EarlyExitReason", dto.EarlyExitReason, SqlDbType.VarChar);
+        dp.AddParam("@EmrReferenceId", dto.EmrReferenceId, SqlDbType.VarChar);
 
         using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
         conn.Execute(sql, dp);
@@ -123,6 +154,15 @@ public class OpCaseDal : IOpCaseDal
                aa.ScheduleOpId, aa.ScheduledDate, aa.DischargeOpId, aa.DischargedDate,
                aa.StartedDate, aa.FinishedDate,
                aa.OrderOpState,
+               ISNULL(aa.StatusMaterialUsage, 'NO_MATERIAL') AS StatusMaterialUsage,
+               ISNULL(aa.StatusBilling, 'PENDING') AS StatusBilling,
+               ISNULL(aa.StatusEmr, 'NOT_STARTED') AS StatusEmr,
+               ISNULL(aa.WhoChecklistJson, '') AS WhoChecklistJson,
+               ISNULL(aa.ActualTeamJson, '') AS ActualTeamJson,
+               ISNULL(aa.RoomInDate, '3000-01-01') AS RoomInDate,
+               ISNULL(aa.RoomOutDate, '3000-01-01') AS RoomOutDate,
+               ISNULL(aa.EarlyExitReason, '') AS EarlyExitReason,
+               ISNULL(aa.EmrReferenceId, '') AS EmrReferenceId,
                ISNULL(bb.fs_nm_pasien, '') AS PasienName,
                ISNULL(bb.fd_tgl_lahir, '') AS TglLahir,
                ISNULL(bb.fs_jns_kelamin, '') AS Gender,
@@ -150,7 +190,9 @@ public class OpCaseDal : IOpCaseDal
                 aa.OrderOpId, aa.OrderDate, aa.NamaOperasi, aa.PasienId, aa.RegId,
                 aa.ScheduleOpId, aa.ScheduledDate, aa.DischargeOpId, aa.DischargedDate,
                 aa.StartedDate, aa.FinishedDate,
-                aa.OrderOpState,
+                aa.OrderOpState, aa.StatusMaterialUsage, aa.StatusBilling, aa.StatusEmr,
+                aa.WhoChecklistJson, aa.ActualTeamJson, aa.RoomInDate, aa.RoomOutDate,
+                aa.EarlyExitReason, aa.EmrReferenceId,
                 ISNULL(bb.fs_nm_pasien, '') AS PasienName,
                 ISNULL(bb.fd_tgl_lahir, '') AS TglLahir,
                 ISNULL(bb.fs_jns_kelamin, '') AS Gender,

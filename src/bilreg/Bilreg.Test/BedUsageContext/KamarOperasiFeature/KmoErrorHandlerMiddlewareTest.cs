@@ -337,5 +337,38 @@ public class KmoErrorHandlerMiddlewareTest
         root.GetProperty("data").GetString().Should().Be(expectedMessage);
         root.TryGetProperty("message", out _).Should().BeFalse();
     }
+
+    [Theory]
+    [InlineData("/api/Operation/Start", "KMO_ROOM_OCCUPIED", 409, "fail", "Kamar OK masih terpakai.")]
+    [InlineData("/api/Operation/Finish", "KMO_SAFETY_CHECKLIST_INCOMPLETE", 422, "fail", "WHO checklist belum lengkap.")]
+    [InlineData("/api/Operation/CockpitList", "KMO_DEPENDENCY_FAILURE", 502, "error", "Dependency KMO-PREOP gagal.")]
+    [InlineData("/api/Operation/Detail/OP-1", "KMO_DEPENDENCY_TIMEOUT", 504, "error", "Dependency TRK timeout.")]
+    public async Task Invoke_WhenOperationRoute_AndKmoBusinessException_MapsTargetErrorEnvelope(
+        string path,
+        string expectedCode,
+        int expectedStatusCode,
+        string expectedEnvelopeStatus,
+        string expectedMessage)
+    {
+        var context = CreateHttpContext(path);
+        var payloadData = new { dependency = "TRK", orderOpId = "OP-1" };
+
+        RequestDelegate next = _ => throw new KmoBusinessException(expectedCode, expectedMessage, expectedStatusCode, payloadData);
+        var middleware = new ErrorHandlerMiddleware(next, _logger);
+
+        await middleware.Invoke(context);
+
+        context.Response.StatusCode.Should().Be(expectedStatusCode);
+        context.Response.ContentType.Should().StartWith("application/json");
+
+        using var jsonDoc = await ReadResponseBodyAsync(context);
+        var root = jsonDoc.RootElement;
+
+        root.GetProperty("status").GetString().Should().Be(expectedEnvelopeStatus);
+        root.GetProperty("code").GetString().Should().Be(expectedCode);
+        root.GetProperty("message").GetString().Should().Be(expectedMessage);
+        root.GetProperty("data").GetProperty("dependency").GetString().Should().Be("TRK");
+        root.GetProperty("data").GetProperty("orderOpId").GetString().Should().Be("OP-1");
+    }
 }
 

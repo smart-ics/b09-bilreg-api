@@ -193,9 +193,28 @@ public static class PresentationService
             options.AddPolicy(GudangFarConfigPolicies.PolicyName, policy =>
                 policy.RequireAuthenticatedUser()
                     .AddRequirements(new CaseInsensitiveRoleRequirement(GudangFarConfigPolicies.AllowedRoles)));
+            options.AddPolicy(KmoAuthorizationPolicies.OperationPolicy, policy =>
+                policy.RequireAuthenticatedUser()
+                    .AddRequirements(new CaseInsensitiveRoleRequirement(KmoAuthorizationPolicies.OperationAllowedRoles)));
+            options.AddPolicy(KmoAuthorizationPolicies.MaterialPolicy, policy =>
+                policy.RequireAuthenticatedUser()
+                    .AddRequirements(new CaseInsensitiveRoleRequirement(KmoAuthorizationPolicies.MaterialAllowedRoles)));
+            options.AddPolicy(KmoAuthorizationPolicies.PacuPolicy, policy =>
+                policy.RequireAuthenticatedUser()
+                    .AddRequirements(new CaseInsensitiveRoleRequirement(KmoAuthorizationPolicies.PacuAllowedRoles)));
+            options.AddPolicy(KmoAuthorizationPolicies.EmrCallbackPolicy, policy =>
+                policy.RequireAuthenticatedUser()
+                    .AddRequirements(new KmoEmrCallbackRequirement()));
+            options.AddPolicy(KmoAuthorizationPolicies.SupervisorOverridePolicy, policy =>
+                policy.RequireAuthenticatedUser()
+                    .AddRequirements(new CaseInsensitiveRoleRequirement(KmoAuthorizationPolicies.SupervisorOverrideAllowedRoles)));
+            options.AddPolicy(KmoAuthorizationPolicies.ConfigPolicy, policy =>
+                policy.RequireAuthenticatedUser()
+                    .AddRequirements(new CaseInsensitiveRoleRequirement(KmoAuthorizationPolicies.ConfigAllowedRoles)));
         });
         services.AddScoped<IAuthorizationHandler, PermissionAuthorizationHandler>();
         services.AddScoped<IAuthorizationHandler, CaseInsensitiveRoleAuthorizationHandler>();
+        services.AddScoped<IAuthorizationHandler, KmoEmrCallbackAuthorizationHandler>();
         services.AddSignalR();
         services.AddScoped<IWardCockpitEventPublisher, SignalRWardCockpitEventPublisher>();
         services.AddScoped<ICurrentUserContext, HttpCurrentUserContext>();

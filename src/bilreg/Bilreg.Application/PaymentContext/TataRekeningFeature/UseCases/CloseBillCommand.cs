@@ -1,4 +1,5 @@
 using Ardalis.GuardClauses;
+using Bilreg.Application.BedUsageContext.KamarOperasiFeature;
 using Bilreg.Application.PaymentContext.TataRekeningFeature.Dtos;
 using Bilreg.Application.Shared;
 using Bilreg.Domain.AdmisiContext.RegFeature;
@@ -15,16 +16,23 @@ public class CloseBillHandler : IRequestHandler<CloseBillCommand, CloseBillRespo
 {
     private readonly ITataRekeningRepo _tataRekeningRepo;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly IKmoBillingGuardService? _kmoBillingGuardService;
 
-    public CloseBillHandler(ITataRekeningRepo tataRekeningRepo, IUnitOfWork unitOfWork)
+    public CloseBillHandler(
+        ITataRekeningRepo tataRekeningRepo,
+        IUnitOfWork unitOfWork,
+        IKmoBillingGuardService? kmoBillingGuardService = null)
     {
         _tataRekeningRepo = tataRekeningRepo;
         _unitOfWork = unitOfWork;
+        _kmoBillingGuardService = kmoBillingGuardService;
     }
 
     public Task<CloseBillResponse> Handle(CloseBillCommand request, CancellationToken cancellationToken)
     {
         Guard.Against.NullOrWhiteSpace(request.RegId);
+
+        _kmoBillingGuardService?.EnsureCanCloseBill(request.RegId);
 
         using var scope = _unitOfWork.Begin();
 
