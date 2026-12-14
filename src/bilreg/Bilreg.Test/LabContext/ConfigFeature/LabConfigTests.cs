@@ -160,4 +160,26 @@ public class LabConfigTests
             .Single();
         authAttr.Policy.Should().Be(LabConfigPolicies.PolicyName);
     }
+
+    [Fact]
+    public async Task SigneeConfigKeys_ShouldHaveExpectedConstantsAndWorkWithHandlers()
+    {
+        LabConfigKeys.PrintSigneeType.Should().Be("PRINT_SIGNEE_TYPE");
+        LabConfigKeys.PrintDefaultDokterLab.Should().Be("PRINT_DEFAULT_DOKTER_LAB");
+
+        var now = TestTglJamProvider.Instance.Now;
+        _repo.Setup(x => x.ListByKey(LabConfigKeys.PrintSigneeType))
+            .Returns([new LabConfigModel(LabConfigKeys.PrintSigneeType, "petugas-entry", "SYS", now, "SYS", now)]);
+        _repo.Setup(x => x.ListByKey(LabConfigKeys.PrintDefaultDokterLab))
+            .Returns([new LabConfigModel(LabConfigKeys.PrintDefaultDokterLab, "dr. Budi Sp.PK", "SYS", now, "SYS", now)]);
+
+        var getHandler = new GetLabConfigHandler(_repo.Object);
+        var signeeRes = await getHandler.Handle(new GetLabConfigQry(" print_signee_type "), CancellationToken.None);
+        var dokterRes = await getHandler.Handle(new GetLabConfigQry(" print_default_dokter_lab "), CancellationToken.None);
+
+        signeeRes.ConfigKey.Should().Be(LabConfigKeys.PrintSigneeType);
+        signeeRes.Values.Should().Equal("petugas-entry");
+        dokterRes.ConfigKey.Should().Be(LabConfigKeys.PrintDefaultDokterLab);
+        dokterRes.Values.Should().Equal("dr. Budi Sp.PK");
+    }
 }

@@ -1,6 +1,8 @@
 using Ardalis.GuardClauses;
+using Bilreg.Application.AdmisiContext.PpaFeature;
 using Bilreg.Application.LabContext.ConfigFeature;
 using Bilreg.Application.LabContext.LabOrderFeature;
+using Bilreg.Domain.AdmisiContext.PpaFeature;
 using Bilreg.Domain.LabContext.ConfigFeature;
 using Bilreg.Domain.LabContext.LabOrderFeature;
 using Bilreg.Domain.LabContext.LabResultFeature;
@@ -44,7 +46,10 @@ public record LabResultPdfView(
     string HospitalPhone = "",
     string HospitalEmail = "",
     string HeaderImageUrl = "",
-    string FooterImageUrl = "");
+    string FooterImageUrl = "",
+    string SigneeType = "dokter-lab",
+    string RecordedUserId = "",
+    string DefaultDokterLabName = "");
 
 public record LabResultPdfItemView(
     string TestName,
@@ -70,6 +75,7 @@ public class LabResultPdfHandler : IRequestHandler<LabResultPdfQuery, LabResultP
     private readonly LabResultPdfOptions _pdfOptions;
     private readonly IGetHospitalProfileService _hospitalProfileService;
     private readonly ILabConfigRepo _labConfigRepo;
+    private readonly IPpaRepo _ppaRepo;
 
     public LabResultPdfHandler(
         ILabOrderRepo labOrderRepo,
@@ -77,7 +83,8 @@ public class LabResultPdfHandler : IRequestHandler<LabResultPdfQuery, LabResultP
         ILabResultPdfRenderer pdfRenderer,
         IOptions<LabResultPdfOptions> pdfOptions,
         IGetHospitalProfileService hospitalProfileService,
-        ILabConfigRepo labConfigRepo)
+        ILabConfigRepo labConfigRepo,
+        IPpaRepo ppaRepo)
     {
         _labOrderRepo = labOrderRepo;
         _labResultDocumentRepo = labResultDocumentRepo;
@@ -85,6 +92,7 @@ public class LabResultPdfHandler : IRequestHandler<LabResultPdfQuery, LabResultP
         _pdfOptions = pdfOptions.Value;
         _hospitalProfileService = hospitalProfileService;
         _labConfigRepo = labConfigRepo;
+        _ppaRepo = ppaRepo;
     }
 
     public Task<LabResultPdfFile> Handle(LabResultPdfQuery request, CancellationToken cancellationToken)
@@ -139,6 +147,11 @@ public class LabResultPdfHandler : IRequestHandler<LabResultPdfQuery, LabResultP
 
         var headerImageUrl = GetFirstConfigValue(LabConfigKeys.PrintHeaderImageUrl);
         var footerImageUrl = GetFirstConfigValue(LabConfigKeys.PrintFooterImageUrl);
+        var rawSigneeType = GetFirstConfigValue(LabConfigKeys.PrintSigneeType);
+        var signeeType = string.Equals(rawSigneeType, "petugas-entry", StringComparison.OrdinalIgnoreCase)
+            ? "petugas-entry"
+            : "dokter-lab";
+        var defaultDokterLabName = GetFirstConfigValue(LabConfigKeys.PrintDefaultDokterLab);
 
         return new LabResultPdfView(
             HospitalName: hospitalName,
@@ -154,7 +167,7 @@ public class LabResultPdfHandler : IRequestHandler<LabResultPdfQuery, LabResultP
             ResultStatus: (int)result.ResultStatus,
             ResultStatusLabel: statusLabel,
             VerifiedDate: result.VerifiedDate,
-            VerifiedUserId: result.VerifiedUserId,
+            VerifiedUserId: ResolvePegName(result.VerifiedUserId),
             AmendmentReason: result.AmendmentReason,
             PreviousVersionNo: previousVersionNo,
             Items: items,
@@ -168,7 +181,25 @@ public class LabResultPdfHandler : IRequestHandler<LabResultPdfQuery, LabResultP
             HospitalPhone: profile?.Telepon ?? string.Empty,
             HospitalEmail: profile?.Email ?? string.Empty,
             HeaderImageUrl: headerImageUrl,
-            FooterImageUrl: footerImageUrl);
+            FooterImageUrl: footerImageUrl,
+            SigneeType: signeeType,
+            RecordedUserId: ResolvePegName(result.RecordedUserId),
+            DefaultDokterLabName: defaultDokterLabName);
+    }
+
+    private string ResolvePegName(string? userId)
+    {
+        if (string.IsNullOrWhiteSpace(userId))
+            return string.Empty;
+
+        var trimmed = userId.Trim();
+        if (trimmed.StartsWith("lis:", StringComparison.OrdinalIgnoreCase))
+            return trimmed;
+
+        var ppa = _ppaRepo.LoadEntity(PpaType.Key(trimmed));
+        return ppa.HasValue && !string.IsNullOrWhiteSpace(ppa.Value.PpaName)
+            ? ppa.Value.PpaName
+            : trimmed;
     }
 
     private string GetFirstConfigValue(string configKey)

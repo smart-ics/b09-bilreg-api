@@ -92,7 +92,7 @@ public class LabResultPkPdfRenderer
         DrawField(gfx, fontSmallBold, fontSmall, col1LabelX, col1ValX, ref y, "Nama Pasien", view.PatientName);
         DrawField(gfx, fontSmallBold, fontSmall, col1LabelX, col1ValX, ref y, "JK / Usia", $"{view.Gender} / {view.AgeAtOrder} th");
         var birthDateStr = view.BirthDate.Date != EmptyDateSentinel.Date
-            ? view.BirthDate.ToString("yyyy-MM-dd")
+            ? view.BirthDate.ToString("dd-MM-yyyy")
             : "-";
         DrawField(gfx, fontSmallBold, fontSmall, col1LabelX, col1ValX, ref y, "Tgl. Lahir", birthDateStr);
 
@@ -340,46 +340,38 @@ public class LabResultPkPdfRenderer
             }
 
             var verifierX = page.Width.Point - Margin - 220;
-            gfx.DrawString("Dokter Spesialis Patologi Klinik (Sp.PK):", fontSmall, XBrushes.Black, new XPoint(verifierX, y));
+            var (roleLabel, signerName) = LabResultPdfBrandingHelper.ResolveSignerInfo(
+                view,
+                "Dokter Spesialis Patologi Klinik (Sp.PK):",
+                "(Validator)",
+                "Validator LIS");
+
+            gfx.DrawString(roleLabel, fontSmall, XBrushes.Black, new XPoint(verifierX, y));
             y += LineHeight * 1.3;
             gfx.DrawString("[ Terverifikasi Digital / LIS ]", fontSmall, XBrushes.Gray, new XPoint(verifierX, y));
             y += LineHeight * 1.1;
 
-            var verifierUserId = view.VerifiedUserId;
-            var verifierLabel = string.IsNullOrWhiteSpace(verifierUserId)
-                ? "(Validator)"
-                : verifierUserId.StartsWith("lis:", StringComparison.OrdinalIgnoreCase)
-                    ? $"Validator LIS: {verifierUserId[4..].Trim()}"
-                    : verifierUserId;
-
-            gfx.DrawString(verifierLabel, fontBodyBold, XBrushes.Black, new XPoint(verifierX, y));
+            gfx.DrawString(signerName, fontBodyBold, XBrushes.Black, new XPoint(verifierX, y));
             if (view.VerifiedDate.Date != EmptyDateSentinel.Date)
             {
                 y += LineHeight * 0.9;
-                gfx.DrawString($"Tanggal: {view.VerifiedDate:yyyy-MM-dd HH:mm}", fontSmall, XBrushes.Gray, new XPoint(verifierX, y));
+                gfx.DrawString($"Tanggal: {view.VerifiedDate:dd-MM-yyyy HH:mm}", fontSmall, XBrushes.Gray, new XPoint(verifierX, y));
             }
             y += LineHeight;
         }
 
-        // 7. Footer
-        y += LineHeight;
-        gfx.DrawString(
-            $"Generated {DateTime.Now:yyyy-MM-dd HH:mm} — operational copy, not a legal document.",
+        // 7. Footer (anchored at bottom of page)
+        LabResultPdfBrandingHelper.DrawBottomFooter(
+            document,
+            ref page,
+            ref gfx,
+            $"Generated {DateTime.Now:dd-MM-yyyy HH:mm} — operational copy, not a legal document.",
+            footerImage,
             fontSmall,
-            XBrushes.Gray,
-            new XPoint(Margin, y));
-
-        if (footerImage is not null)
-        {
-            y += LineHeight * 0.6;
-            var footerHeight = LabResultPdfBrandingHelper.GetFooterImageHeight(page, footerImage, Margin);
-            if (y + footerHeight > page.Height.Point - Margin)
-            {
-                (page, gfx) = CreatePage(document, isVerifiedOrReleased);
-                y = Margin;
-            }
-            LabResultPdfBrandingHelper.DrawFooterImage(gfx, page, footerImage, Margin, LineHeight, ref y);
-        }
+            Margin,
+            LineHeight,
+            y,
+            () => CreatePage(document, isVerifiedOrReleased));
 
         using var stream = new MemoryStream();
         document.Save(stream, false);

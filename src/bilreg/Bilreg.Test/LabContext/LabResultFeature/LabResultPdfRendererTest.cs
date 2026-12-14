@@ -565,6 +565,90 @@ public class LabResultPdfRendererTest
         h2.Should().BeApproximately(50, 0.01);
     }
 
+    [Fact]
+    public void ResolveSignerInfo_WhenPetugasEntry_UsesPetugasLabelAndRecordedUserIdWithFallback()
+    {
+        var withRecorded = CreateSampleView(LaboratoryServiceType.ClinicalPathology) with
+        {
+            SigneeType = "petugas-entry",
+            RecordedUserId = "ANALIS_01",
+            VerifiedUserId = "dr. Hendra Sp.PK"
+        };
+        var (label1, name1) = LabResultPdfBrandingHelper.ResolveSignerInfo(
+            withRecorded, "Dokter Spesialis Patologi Klinik (Sp.PK):", "(Validator)", "Validator LIS");
+        label1.Should().Be("Petugas Laboratorium:");
+        name1.Should().Be("ANALIS_01");
+
+        var fallbackVerified = withRecorded with { RecordedUserId = "" };
+        var (label2, name2) = LabResultPdfBrandingHelper.ResolveSignerInfo(
+            fallbackVerified, "Dokter Spesialis Patologi Klinik (Sp.PK):", "(Validator)", "Validator LIS");
+        label2.Should().Be("Petugas Laboratorium:");
+        name2.Should().Be("dr. Hendra Sp.PK");
+
+        var fallbackPlaceholder = withRecorded with { RecordedUserId = "", VerifiedUserId = "" };
+        var (label3, name3) = LabResultPdfBrandingHelper.ResolveSignerInfo(
+            fallbackPlaceholder, "Dokter Spesialis Patologi Klinik (Sp.PK):", "(Validator)", "Validator LIS");
+        label3.Should().Be("Petugas Laboratorium:");
+        name3.Should().Be("(Petugas Laboratorium)");
+    }
+
+    [Fact]
+    public void ResolveSignerInfo_WhenDokterLab_UsesVerifiedUserIdOrDefaultDokterLabFallback()
+    {
+        var withVerified = CreateSampleView(LaboratoryServiceType.ClinicalPathology) with
+        {
+            SigneeType = "dokter-lab",
+            VerifiedUserId = "dr. Maya Sp.PK",
+            DefaultDokterLabName = "dr. Default Sp.PK"
+        };
+        var (label1, name1) = LabResultPdfBrandingHelper.ResolveSignerInfo(
+            withVerified, "Dokter Spesialis Patologi Klinik (Sp.PK):", "(Validator)", "Validator LIS");
+        label1.Should().Be("Dokter Spesialis Patologi Klinik (Sp.PK):");
+        name1.Should().Be("dr. Maya Sp.PK");
+
+        var withDefaultFallback = withVerified with { VerifiedUserId = "" };
+        var (label2, name2) = LabResultPdfBrandingHelper.ResolveSignerInfo(
+            withDefaultFallback, "Dokter Spesialis Patologi Klinik (Sp.PK):", "(Validator)", "Validator LIS");
+        label2.Should().Be("Dokter Spesialis Patologi Klinik (Sp.PK):");
+        name2.Should().Be("dr. Default Sp.PK");
+
+        var withPlaceholder = withVerified with { VerifiedUserId = "", DefaultDokterLabName = "" };
+        var (label3, name3) = LabResultPdfBrandingHelper.ResolveSignerInfo(
+            withPlaceholder, "Dokter Spesialis Patologi Klinik (Sp.PK):", "(Validator)", "Validator LIS");
+        label3.Should().Be("Dokter Spesialis Patologi Klinik (Sp.PK):");
+        name3.Should().Be("(Validator)");
+    }
+
+    [Theory]
+    [InlineData(LaboratoryServiceType.ClinicalPathology, "HASIL PEMERIKSAAN PATOLOGI KLINIK")]
+    [InlineData(LaboratoryServiceType.AnatomicalPathology, "Hasil Patologi Anatomi")]
+    [InlineData(LaboratoryServiceType.Microbiology, "HASIL PEMERIKSAAN MIKROBIOLOGI")]
+    public void Render_WithPetugasEntryAndDefaultDokterLab_RendersAllServiceTypesSuccessfully(
+        LaboratoryServiceType serviceType,
+        string expectedTitlePrefix)
+    {
+        var renderer = new LabResultPdfRenderer();
+
+        var petugasView = CreateSampleView(serviceType) with
+        {
+            SigneeType = "petugas-entry",
+            RecordedUserId = "ANALIS_LAB"
+        };
+        var petugasBytes = renderer.Render(petugasView);
+        AssertValidPdfBytes(petugasBytes);
+        AssertPdfTitle(petugasBytes, expectedTitlePrefix);
+
+        var defaultDokterView = CreateSampleView(serviceType) with
+        {
+            SigneeType = "dokter-lab",
+            VerifiedUserId = "",
+            DefaultDokterLabName = "dr. Default Lab"
+        };
+        var dokterBytes = renderer.Render(defaultDokterView);
+        AssertValidPdfBytes(dokterBytes);
+        AssertPdfTitle(dokterBytes, expectedTitlePrefix);
+    }
+
     private static LabResultPdfView CreateSampleView(LaboratoryServiceType serviceType) => new(
         HospitalName: "RS Tes",
         OrderNo: "LAB000099",

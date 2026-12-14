@@ -97,7 +97,7 @@ public class LabResultPaPdfRenderer
         y += LineHeight * 1.15;
 
         // Row 4: Gender / Usia & Status Hasil
-        var birthText = view.BirthDate.Date != EmptyDateSentinel.Date ? $" ({view.BirthDate:dd/MM/yyyy})" : "";
+        var birthText = view.BirthDate.Date != EmptyDateSentinel.Date ? $" ({view.BirthDate:dd-MM-yyyy})" : "";
         gfx.DrawString("Gender / Usia", fontHeader, XBrushes.Black, new XPoint(col1Key, y));
         gfx.DrawString($": {view.Gender} / {view.AgeAtOrder} th{birthText}", fontBody, XBrushes.Black, new XPoint(col1Val, y));
         gfx.DrawString("Status Hasil", fontHeader, XBrushes.Black, new XPoint(col2Key, y));
@@ -277,8 +277,13 @@ public class LabResultPaPdfRenderer
 
         y += LineHeight * 0.8;
         var verifierX = page.Width.Point - Margin - 230;
+        var (roleLabel, signerName) = LabResultPdfBrandingHelper.ResolveSignerInfo(
+            view,
+            "Dokter Spesialis Patologi Anatomi (Sp.PA):",
+            "(Dokter Sp.PA)",
+            "Validator PA");
 
-        gfx.DrawString("Dokter Spesialis Patologi Anatomi (Sp.PA):", fontHeader, XBrushes.Black, new XPoint(verifierX, y));
+        gfx.DrawString(roleLabel, fontHeader, XBrushes.Black, new XPoint(verifierX, y));
         y += LineHeight * 1.3;
 
         if (isVerifiedOrReleased)
@@ -286,42 +291,37 @@ public class LabResultPaPdfRenderer
             gfx.DrawString("[ Terverifikasi Klinis PA ]", fontSmallBold, new XSolidBrush(XColor.FromArgb(16, 185, 129)), new XPoint(verifierX, y));
             y += LineHeight * 1.1;
 
-            var verifierLabel = !string.IsNullOrWhiteSpace(view.VerifiedUserId)
-                ? (view.VerifiedUserId.StartsWith("lis:", StringComparison.OrdinalIgnoreCase)
-                    ? $"Validator PA: {view.VerifiedUserId[4..].Trim()}"
-                    : view.VerifiedUserId)
-                : "(Dokter Sp.PA)";
-
-            gfx.DrawString(verifierLabel, fontBodyBold, XBrushes.Black, new XPoint(verifierX, y));
+            gfx.DrawString(signerName, fontBodyBold, XBrushes.Black, new XPoint(verifierX, y));
             if (view.VerifiedDate.Date != EmptyDateSentinel.Date)
             {
                 y += LineHeight * 0.95;
-                gfx.DrawString($"Tanggal: {view.VerifiedDate:yyyy-MM-dd HH:mm}", fontSmall, XBrushes.Gray, new XPoint(verifierX, y));
+                gfx.DrawString($"Tanggal: {view.VerifiedDate:dd-MM-yyyy HH:mm}", fontSmall, XBrushes.Gray, new XPoint(verifierX, y));
             }
         }
         else
         {
             gfx.DrawString("[ DRAFT - Belum Diverifikasi ]", fontSmallBold, new XSolidBrush(XColor.FromArgb(234, 88, 12)), new XPoint(verifierX, y));
             y += LineHeight * 1.1;
-            gfx.DrawString("(Dokter Sp.PA)", fontBody, XBrushes.Gray, new XPoint(verifierX, y));
+            gfx.DrawString(signerName, fontBody, XBrushes.Gray, new XPoint(verifierX, y));
         }
 
-        // 12. Footer
-        y += LineHeight * 1.5;
-        EnsurePageSpace(ref page, ref gfx, document, view, LineHeight * 2, ref y);
-        gfx.DrawString(
-            $"Generated {DateTime.Now:yyyy-MM-dd HH:mm} — Laporan Diagnostik Patologi Anatomi resmi.",
+        // 12. Footer (anchored at bottom of page)
+        LabResultPdfBrandingHelper.DrawBottomFooter(
+            document,
+            ref page,
+            ref gfx,
+            $"Generated {DateTime.Now:dd-MM-yyyy HH:mm} — Laporan Diagnostik Patologi Anatomi resmi.",
+            footerImage,
             fontSmall,
-            XBrushes.Gray,
-            new XPoint(Margin, y));
-
-        if (footerImage is not null)
-        {
-            y += LineHeight * 0.8;
-            var footerHeight = LabResultPdfBrandingHelper.GetFooterImageHeight(page, footerImage, Margin);
-            EnsurePageSpace(ref page, ref gfx, document, view, footerHeight + LineHeight, ref y);
-            LabResultPdfBrandingHelper.DrawFooterImage(gfx, page, footerImage, Margin, LineHeight, ref y);
-        }
+            Margin,
+            LineHeight,
+            y,
+            () =>
+            {
+                var nextPage = document.AddPage();
+                var nextGfx = XGraphics.FromPdfPage(nextPage);
+                return (nextPage, nextGfx);
+            });
 
         using var stream = new MemoryStream();
         document.Save(stream, false);
