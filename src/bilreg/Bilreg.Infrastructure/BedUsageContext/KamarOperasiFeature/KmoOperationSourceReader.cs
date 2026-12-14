@@ -79,7 +79,7 @@ public sealed class KmoOperationSourceReader : IKmoOperationSourceReader
             """;
 
         var dp = new DynamicParameters();
-        dp.AddParam("@BusinessDate", businessDate.ToDateTime(TimeOnly.MinValue), SqlDbType.Date);
+        dp.AddParam("@BusinessDate", businessDate.ToDateTime(TimeOnly.MinValue), SqlDbType.DateTime);
         dp.AddParam("@IncludeOvernight", includeOvernight ? 1 : 0, SqlDbType.Int);
         dp.AddParam("@IncludePendingMaterial", includePendingMaterial ? 1 : 0, SqlDbType.Int);
 
