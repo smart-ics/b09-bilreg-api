@@ -10,9 +10,24 @@ namespace Bilreg.Infrastructure.InventoryContext.OpnameFeature.Services;
 
 public class OpnameItemInfoProvider : IOpnameItemInfoProvider
 {
+    internal const string SqlTbStokHpp = """
+        SELECT TOP 1 fn_hpp
+        FROM tb_stok
+        WHERE fs_kd_barang = @BrgId AND fn_hpp > 0
+        ORDER BY fd_tgl_mutasi DESC, fs_jam_mutasi DESC
+        """;
+
+    internal const string SqlTbBukuHpp = """
+        SELECT TOP 1 fn_hpp
+        FROM tb_buku
+        WHERE fs_kd_barang = @BrgId AND fn_hpp > 0
+        ORDER BY fd_tgl_jam_mutasi DESC, fs_kd_trs DESC
+        """;
+
     private readonly ISqlDatabase? _sqlDatabase;
     private readonly Func<string, object?, decimal?>? _hppExecutor;
     private readonly Func<string, object?, string?>? _satuanExecutor;
+    private readonly Func<string, object?, decimal?>? _sqlHppQueryExecutor;
 
     public OpnameItemInfoProvider(ISqlDatabase sqlDatabase)
     {
@@ -32,6 +47,11 @@ public class OpnameItemInfoProvider : IOpnameItemInfoProvider
         _satuanExecutor = satuanExecutor;
     }
 
+    internal OpnameItemInfoProvider(Func<string, object?, decimal?> sqlHppQueryExecutor)
+    {
+        _sqlHppQueryExecutor = sqlHppQueryExecutor ?? throw new ArgumentNullException(nameof(sqlHppQueryExecutor));
+    }
+
     public decimal GetHpp(string brgId)
     {
         if (string.IsNullOrWhiteSpace(brgId))
@@ -43,27 +63,27 @@ public class OpnameItemInfoProvider : IOpnameItemInfoProvider
             return executedHpp.GetValueOrDefault(0m);
         }
 
-        using var conn = _sqlDatabase!.GetConnection();
-        const string sqlTbStok = """
-            SELECT TOP 1 fn_hpp
-            FROM tb_stok
-            WHERE fs_kd_barang = @BrgId AND fn_hpp > 0
-            ORDER BY fd_tgl_mutasi DESC, fs_jam_mutasi DESC
-            """;
+        if (_sqlHppQueryExecutor != null)
+            return QueryHppFromLegacyTables(brgId.Trim(), _sqlHppQueryExecutor);
 
-        var hpp = conn.QueryFirstOrDefault<decimal?>(sqlTbStok, new { BrgId = brgId.Trim() });
+        using var conn = _sqlDatabase!.GetConnection();
+        return QueryHppFromLegacyTables(
+            brgId.Trim(),
+            (sql, param) => conn.QueryFirstOrDefault<decimal?>(sql, param));
+    }
+
+    private static decimal QueryHppFromLegacyTables(
+        string trimmedBrgId,
+        Func<string, object?, decimal?> queryFirstOrDefault)
+    {
+        var param = new { BrgId = trimmedBrgId };
+
+        var hpp = queryFirstOrDefault(SqlTbStokHpp, param);
         if (hpp.HasValue && hpp.Value > 0)
             return hpp.Value;
 
-        const string sqlBatch = """
-            SELECT TOP 1 Hpp
-            FROM BILRG_StokBatch
-            WHERE BrgId = @BrgId AND Hpp > 0
-            ORDER BY CrtDate DESC
-            """;
-
-        var batchHpp = conn.QueryFirstOrDefault<decimal?>(sqlBatch, new { BrgId = brgId.Trim() });
-        return batchHpp.GetValueOrDefault(0m);
+        var bukuHpp = queryFirstOrDefault(SqlTbBukuHpp, param);
+        return bukuHpp.HasValue && bukuHpp.Value > 0 ? bukuHpp.Value : 0m;
     }
 
     public string GetBaseSatuan(string brgId)

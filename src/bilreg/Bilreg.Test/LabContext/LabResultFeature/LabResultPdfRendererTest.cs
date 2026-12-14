@@ -488,4 +488,201 @@ public class LabResultPdfRendererTest
         act2.Should().Throw<ArgumentNullException>();
         act3.Should().Throw<ArgumentNullException>();
     }
+
+    [Theory]
+    [InlineData(LaboratoryServiceType.ClinicalPathology)]
+    [InlineData(LaboratoryServiceType.AnatomicalPathology)]
+    [InlineData(LaboratoryServiceType.Microbiology)]
+    public void Render_WithValidHeaderAndFooterImages_RendersPdfSuccessfully(LaboratoryServiceType serviceType)
+    {
+        var validPng = Convert.FromBase64String(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==");
+
+        var fetcher = new StubLabPdfImageFetcher(url => url switch
+        {
+            "https://cdn.rs.test/header.png" => validPng,
+            "https://cdn.rs.test/footer.png" => validPng,
+            _ => null
+        });
+
+        var view = CreateSampleView(serviceType) with
+        {
+            HeaderImageUrl = "https://cdn.rs.test/header.png",
+            FooterImageUrl = "https://cdn.rs.test/footer.png"
+        };
+
+        var bytes = new LabResultPdfRenderer(fetcher).Render(view);
+
+        AssertValidPdfBytes(bytes);
+        fetcher.RequestedUrls.Should().Contain("https://cdn.rs.test/header.png");
+        fetcher.RequestedUrls.Should().Contain("https://cdn.rs.test/footer.png");
+    }
+
+    [Fact]
+    public void Render_WhenHeaderImageFetchFailsOrThrows_FallbacksToTextHeaderSuccessfully()
+    {
+        var fetcher = new StubLabPdfImageFetcher(_ => throw new HttpRequestException("Timeout"));
+
+        var view = CreateSampleView(LaboratoryServiceType.ClinicalPathology) with
+        {
+            HeaderImageUrl = "https://cdn.rs.test/missing-header.png",
+            FooterImageUrl = "https://cdn.rs.test/missing-footer.png"
+        };
+
+        var bytes = new LabResultPdfRenderer(fetcher).Render(view);
+
+        AssertValidPdfBytes(bytes);
+        AssertPdfTitle(bytes, "HASIL PEMERIKSAAN PATOLOGI KLINIK");
+    }
+
+    [Fact]
+    public void Render_WhenHeaderAndFooterImagesAreCorruptBytes_FallbacksAndSkipsSafely()
+    {
+        var corruptBytes = new byte[] { 0x01, 0x02, 0x03, 0x04 };
+        var fetcher = new StubLabPdfImageFetcher(_ => corruptBytes);
+
+        var view = CreateSampleView(LaboratoryServiceType.ClinicalPathology) with
+        {
+            HeaderImageUrl = "https://cdn.rs.test/corrupt-header.png",
+            FooterImageUrl = "https://cdn.rs.test/corrupt-footer.png"
+        };
+
+        var bytes = new LabResultPdfRenderer(fetcher).Render(view);
+
+        AssertValidPdfBytes(bytes);
+        AssertPdfTitle(bytes, "HASIL PEMERIKSAAN PATOLOGI KLINIK");
+    }
+
+    [Fact]
+    public void CalculateProportionalSize_RespectsMaxWidthAndMaxHeight()
+    {
+        var (w1, h1) = LabResultPdfBrandingHelper.CalculateProportionalSize(1000, 200, 500, 80);
+        w1.Should().BeApproximately(400, 0.01);
+        h1.Should().BeApproximately(80, 0.01);
+
+        var (w2, h2) = LabResultPdfBrandingHelper.CalculateProportionalSize(1000, 100, 500, 80);
+        w2.Should().BeApproximately(500, 0.01);
+        h2.Should().BeApproximately(50, 0.01);
+    }
+
+    [Fact]
+    public void ResolveSignerInfo_WhenPetugasEntry_UsesPetugasLabelAndRecordedUserIdWithFallback()
+    {
+        var withRecorded = CreateSampleView(LaboratoryServiceType.ClinicalPathology) with
+        {
+            SigneeType = "petugas-entry",
+            RecordedUserId = "ANALIS_01",
+            VerifiedUserId = "dr. Hendra Sp.PK"
+        };
+        var (label1, name1) = LabResultPdfBrandingHelper.ResolveSignerInfo(
+            withRecorded, "Dokter Spesialis Patologi Klinik (Sp.PK):", "(Validator)", "Validator LIS");
+        label1.Should().Be("Petugas Laboratorium:");
+        name1.Should().Be("ANALIS_01");
+
+        var fallbackVerified = withRecorded with { RecordedUserId = "" };
+        var (label2, name2) = LabResultPdfBrandingHelper.ResolveSignerInfo(
+            fallbackVerified, "Dokter Spesialis Patologi Klinik (Sp.PK):", "(Validator)", "Validator LIS");
+        label2.Should().Be("Petugas Laboratorium:");
+        name2.Should().Be("dr. Hendra Sp.PK");
+
+        var fallbackPlaceholder = withRecorded with { RecordedUserId = "", VerifiedUserId = "" };
+        var (label3, name3) = LabResultPdfBrandingHelper.ResolveSignerInfo(
+            fallbackPlaceholder, "Dokter Spesialis Patologi Klinik (Sp.PK):", "(Validator)", "Validator LIS");
+        label3.Should().Be("Petugas Laboratorium:");
+        name3.Should().Be("(Petugas Laboratorium)");
+    }
+
+    [Fact]
+    public void ResolveSignerInfo_WhenDokterLab_UsesVerifiedUserIdOrDefaultDokterLabFallback()
+    {
+        var withVerified = CreateSampleView(LaboratoryServiceType.ClinicalPathology) with
+        {
+            SigneeType = "dokter-lab",
+            VerifiedUserId = "dr. Maya Sp.PK",
+            DefaultDokterLabName = "dr. Default Sp.PK"
+        };
+        var (label1, name1) = LabResultPdfBrandingHelper.ResolveSignerInfo(
+            withVerified, "Dokter Spesialis Patologi Klinik (Sp.PK):", "(Validator)", "Validator LIS");
+        label1.Should().Be("Dokter Spesialis Patologi Klinik (Sp.PK):");
+        name1.Should().Be("dr. Maya Sp.PK");
+
+        var withDefaultFallback = withVerified with { VerifiedUserId = "" };
+        var (label2, name2) = LabResultPdfBrandingHelper.ResolveSignerInfo(
+            withDefaultFallback, "Dokter Spesialis Patologi Klinik (Sp.PK):", "(Validator)", "Validator LIS");
+        label2.Should().Be("Dokter Spesialis Patologi Klinik (Sp.PK):");
+        name2.Should().Be("dr. Default Sp.PK");
+
+        var withPlaceholder = withVerified with { VerifiedUserId = "", DefaultDokterLabName = "" };
+        var (label3, name3) = LabResultPdfBrandingHelper.ResolveSignerInfo(
+            withPlaceholder, "Dokter Spesialis Patologi Klinik (Sp.PK):", "(Validator)", "Validator LIS");
+        label3.Should().Be("Dokter Spesialis Patologi Klinik (Sp.PK):");
+        name3.Should().Be("(Validator)");
+    }
+
+    [Theory]
+    [InlineData(LaboratoryServiceType.ClinicalPathology, "HASIL PEMERIKSAAN PATOLOGI KLINIK")]
+    [InlineData(LaboratoryServiceType.AnatomicalPathology, "Hasil Patologi Anatomi")]
+    [InlineData(LaboratoryServiceType.Microbiology, "HASIL PEMERIKSAAN MIKROBIOLOGI")]
+    public void Render_WithPetugasEntryAndDefaultDokterLab_RendersAllServiceTypesSuccessfully(
+        LaboratoryServiceType serviceType,
+        string expectedTitlePrefix)
+    {
+        var renderer = new LabResultPdfRenderer();
+
+        var petugasView = CreateSampleView(serviceType) with
+        {
+            SigneeType = "petugas-entry",
+            RecordedUserId = "ANALIS_LAB"
+        };
+        var petugasBytes = renderer.Render(petugasView);
+        AssertValidPdfBytes(petugasBytes);
+        AssertPdfTitle(petugasBytes, expectedTitlePrefix);
+
+        var defaultDokterView = CreateSampleView(serviceType) with
+        {
+            SigneeType = "dokter-lab",
+            VerifiedUserId = "",
+            DefaultDokterLabName = "dr. Default Lab"
+        };
+        var dokterBytes = renderer.Render(defaultDokterView);
+        AssertValidPdfBytes(dokterBytes);
+        AssertPdfTitle(dokterBytes, expectedTitlePrefix);
+    }
+
+    private static LabResultPdfView CreateSampleView(LaboratoryServiceType serviceType) => new(
+        HospitalName: "RS Tes",
+        OrderNo: "LAB000099",
+        OrderId: "LBO000000099",
+        RegId: "REG1",
+        PatientId: "MR1",
+        PatientName: "Pasien",
+        BirthDate: new DateTime(1990, 5, 1),
+        Gender: "L",
+        AgeAtOrder: 35,
+        VersionNo: 1,
+        ResultStatus: (int)LabResultStatusEnum.Verified,
+        ResultStatusLabel: "Verified",
+        VerifiedDate: new DateTime(2026, 11, 7, 10, 0, 0),
+        VerifiedUserId: "dr. Sp.PK",
+        AmendmentReason: "",
+        PreviousVersionNo: 0,
+        Items: [new LabResultPdfItemView("Hemoglobin", "", "14", "g/dL", "12-16", "")],
+        ServiceType: serviceType);
+
+    private sealed class StubLabPdfImageFetcher : ILabPdfImageFetcher
+    {
+        private readonly Func<string?, byte[]?> _handler;
+        public List<string?> RequestedUrls { get; } = [];
+
+        public StubLabPdfImageFetcher(Func<string?, byte[]?> handler)
+        {
+            _handler = handler;
+        }
+
+        public byte[]? Fetch(string? url)
+        {
+            RequestedUrls.Add(url);
+            return _handler(url);
+        }
+    }
 }

@@ -51,7 +51,9 @@ public class BulkVerifyMinorVariancesHandler
         if (session.Status != SessionStatusEnum.Verifying)
             throw new InvalidOperationException($"Cannot verify variances when session status is {session.Status}. Expected Verifying.");
 
-        var verifiedAt = request.VerifiedAt ?? DateTime.Now;
+        var verifiedAt = request.VerifiedAt.HasValue
+            ? StockOpnameSessionModel.NormalizeToUtc(request.VerifiedAt.Value)
+            : DateTime.UtcNow;
         var verifiedIds = new List<string>();
 
         var candidates = session.VarianceItems

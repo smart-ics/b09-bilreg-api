@@ -58,14 +58,16 @@ public class AntrianMapWithRegResolver :  IAntrianMapWithRegResolver
                             PpaType.Key(jadwal.Dokter.PpaId),
                             jadwal.JamMulai,
                             new JadwalPraktekResolveOptions(AllowSynthetic: true))),
-                        tgl)
-                    : AntrianMapModel.CreateFromJadwal(jadwal, tgl)
+                        tgl,
+                        seedMap: false)
+                    : AntrianMapModel.CreateFromJadwal(jadwal, tgl, seedMap: false)
             );
 
         if (!antrianMap.ListMap.Any())
         {
             var listDetilDb = _antrianMapRepo.ListDetil(jadwal, tgl)?.ToList() ?? [];
-            antrianMap.AttachDetil(listDetilDb);
+            if (listDetilDb.Count > 0)
+                antrianMap.AttachDetil(listDetilDb);
         }
         
         if (!antrianMap.ListMap.Any())

@@ -32,4 +32,6 @@ public record IgdVisitView(
     string BedIgdId,
     string BedIgdName,
     bool HasPendingBilling = false,
-    string PasienName = "");
+    string PasienName = "",
+    string TglLahir = "3000-01-01",
+    string VisitorKontak = "-");

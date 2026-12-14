@@ -1,5 +1,6 @@
 using Bilreg.Application.InventoryContext.LogistikMedisFeature;
 using Bilreg.Application.InventoryContext.LogistikMedisFeature.UseCases;
+using Bilreg.Application.InventoryContext.StockLedgerFeature.Ports;
 using Bilreg.Domain.InventoryContext.MutasiFeature;
 using FluentAssertions;
 using Moq;
@@ -219,5 +220,55 @@ public class LogistikMedisListQueriesTest
         await act1.Should().ThrowAsync<ArgumentException>();
         await act2.Should().ThrowAsync<ArgumentException>();
         await act3.Should().ThrowAsync<ArgumentException>();
+    }
+
+    [Fact]
+    public async Task CrossUnitStock_EmptyBrgIds_ReturnsEmptyWithoutCallingPort()
+    {
+        var portMock = new Mock<ILegacyStockReadPort>();
+        var sut = new LogistikMedisCrossUnitStockHandler(portMock.Object);
+
+        var result = await sut.Handle(
+            new LogistikMedisCrossUnitStockQuery(["", "  "], "LY01"),
+            CancellationToken.None);
+
+        result.LayananList.Should().BeEmpty();
+        portMock.Verify(
+            x => x.ListCrossUnitStockSummary(It.IsAny<IReadOnlyList<string>>(), It.IsAny<string?>()),
+            Times.Never);
+    }
+
+    [Fact]
+    public async Task CrossUnitStock_GroupsByLayanan_SortsByAvailableItemCountDescThenLayananNameAsc()
+    {
+        var portMock = new Mock<ILegacyStockReadPort>();
+        portMock
+            .Setup(x => x.ListCrossUnitStockSummary(
+                It.Is<IReadOnlyList<string>>(ids => ids.SequenceEqual(new[] { "BRG01", "BRG02" })),
+                "LY_A"))
+            .Returns(
+            [
+                new LegacyCrossUnitStockSummaryReadModel("GD02", "Gudang B", "BRG01", "Paracetamol", 50m, "TAB", "Tablet"),
+                new LegacyCrossUnitStockSummaryReadModel("GD01", "Gudang A", "BRG02", "Amoxicillin", 20m, "TAB", "Tablet"),
+                new LegacyCrossUnitStockSummaryReadModel("GD01", "Gudang A", "BRG01", "Paracetamol", 40m, "TAB", "Tablet"),
+                new LegacyCrossUnitStockSummaryReadModel("AP01", "Apotek C", "BRG01", "Paracetamol", 15m, "TAB", "Tablet"),
+            ]);
+
+        var sut = new LogistikMedisCrossUnitStockHandler(portMock.Object);
+
+        var result = await sut.Handle(
+            new LogistikMedisCrossUnitStockQuery([" BRG01 ", "BRG02", "BRG01"], " LY_A "),
+            CancellationToken.None);
+
+        result.LayananList.Should().HaveCount(3);
+        result.LayananList[0].LayananId.Should().Be("GD01");
+        result.LayananList[0].AvailableItemCount.Should().Be(2);
+        result.LayananList[0].Items.Select(x => x.BrgId).Should().Equal("BRG02", "BRG01");
+
+        result.LayananList[1].LayananId.Should().Be("AP01");
+        result.LayananList[1].AvailableItemCount.Should().Be(1);
+
+        result.LayananList[2].LayananId.Should().Be("GD02");
+        result.LayananList[2].AvailableItemCount.Should().Be(1);
     }
 }

@@ -1,6 +1,7 @@
 using Bilreg.Application.AdmisiContext.LayananFeature;
 using Bilreg.Application.InventoryContext.MutasiFeature;
 using Bilreg.Application.InventoryContext.MutasiFeature.UseCases;
+using Bilreg.Application.InventoryContext.RequestStokFeature;
 using Bilreg.Domain.AdmisiContext.LayananFeature;
 using Bilreg.Domain.BrgContext.BrgFeature;
 using Bilreg.Domain.InventoryContext.MutasiFeature;
@@ -475,6 +476,51 @@ public class OrderMutasiLifecycleCommandsTest
         savedDraft.Should().NotBeNull();
         savedDraft!.OrderMutasiDate.Should().Be(businessNow);
         savedDraft.AuditTrail.Created.Timestamp.Should().Be(businessNow);
+    }
+
+    [Fact]
+    public async Task LifecycleHandlers_Success_NotifyRequestStokRefreshForLayananOrder()
+    {
+        var notifierMock = new Mock<IRequestStokRefreshNotifier>();
+
+        // 1. Submit
+        var draft = CreateTestOrder("OM001", OrderMutasiStateEnum.Draft);
+        _orderMutasiRepoMock.Setup(x => x.LoadEntity(It.Is<IOrderMutasiKey>(k => k.OrderMutasiId == "OM001")))
+            .Returns(MayBe.From(draft));
+        _layananRepoMock.Setup(x => x.LoadEntity(It.Is<ILayananKey>(k => k.LayananId == "LAY02")))
+            .Returns(MayBe.From(UnitTujuan));
+
+        await new OrderMutasiSubmitHandler(_orderMutasiRepoMock.Object, _layananRepoMock.Object, refreshNotifier: notifierMock.Object)
+            .Handle(new OrderMutasiSubmitCommand("OM001", "LAY02", "USER01"), CancellationToken.None);
+
+        // 2. Approve
+        var submitted = CreateTestOrder("OM002", OrderMutasiStateEnum.Submitted);
+        _orderMutasiRepoMock.Setup(x => x.LoadEntity(It.Is<IOrderMutasiKey>(k => k.OrderMutasiId == "OM002")))
+            .Returns(MayBe.From(submitted));
+
+        await new OrderMutasiApproveHandler(_orderMutasiRepoMock.Object, refreshNotifier: notifierMock.Object)
+            .Handle(new OrderMutasiApproveCommand("OM002", "APP01"), CancellationToken.None);
+
+        // 3. Cancel
+        var submittedToCancel = CreateTestOrder("OM003", OrderMutasiStateEnum.Submitted);
+        _orderMutasiRepoMock.Setup(x => x.LoadEntity(It.Is<IOrderMutasiKey>(k => k.OrderMutasiId == "OM003")))
+            .Returns(MayBe.From(submittedToCancel));
+
+        await new OrderMutasiCancelHandler(_orderMutasiRepoMock.Object, refreshNotifier: notifierMock.Object)
+            .Handle(new OrderMutasiCancelCommand("OM003", "Tidak jadi", "USER01"), CancellationToken.None);
+
+        // 4. ForceClose
+        var partial = CreateTestOrder("OM004", OrderMutasiStateEnum.PartiallyFulfilled, initialQty: 10m, fulfilledQty: 3m);
+        _orderMutasiRepoMock.Setup(x => x.LoadEntity(It.Is<IOrderMutasiKey>(k => k.OrderMutasiId == "OM004")))
+            .Returns(MayBe.From(partial));
+
+        await new OrderMutasiForceCloseHandler(_orderMutasiRepoMock.Object, refreshNotifier: notifierMock.Object)
+            .Handle(new OrderMutasiForceCloseCommand("OM004", "Stok habis", "SPV01"), CancellationToken.None);
+
+        notifierMock.Verify(x => x.NotifyRefreshAsync(UnitPeminta.LayananId, "OrderMutasiSubmit", It.IsAny<CancellationToken>()), Times.Once);
+        notifierMock.Verify(x => x.NotifyRefreshAsync(UnitPeminta.LayananId, "OrderMutasiApprove", It.IsAny<CancellationToken>()), Times.Once);
+        notifierMock.Verify(x => x.NotifyRefreshAsync(UnitPeminta.LayananId, "OrderMutasiCancel", It.IsAny<CancellationToken>()), Times.Once);
+        notifierMock.Verify(x => x.NotifyRefreshAsync(UnitPeminta.LayananId, "OrderMutasiForceClose", It.IsAny<CancellationToken>()), Times.Once);
     }
     #endregion
 }

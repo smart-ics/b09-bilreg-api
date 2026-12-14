@@ -28,7 +28,7 @@ public sealed class PharmacyQueueOperationRepo : IPharmacyQueueOperationRepo
     public MayBe<PharmacyLoketSession> GetLoket(string loketKey)
     {
         const string sql = """
-            SELECT LoketKey, LoketType, DisplayName, DepoFarmasiId, AntrianId, NoUrut,
+            SELECT LoketKey, LoketType, DisplayName, LayananId, AntrianId, NoUrut,
                    ClaimState, IsActive, AnnouncementVersion, CalledAt, ServiceStartedAt, ReleasedAt, RowVersion
             FROM BILRG_AptLoketCurrentCall
             WHERE LoketKey = @loketKey;
@@ -41,18 +41,18 @@ public sealed class PharmacyQueueOperationRepo : IPharmacyQueueOperationRepo
             : MayBe.From(dto.ToSession());
     }
 
-    public IReadOnlyList<PharmacyLoketSession> ListLoketByDepo(string depoFarmasiId)
+    public IReadOnlyList<PharmacyLoketSession> ListLoketByDepo(string LayananId)
     {
         const string sql = """
-            SELECT LoketKey, LoketType, DisplayName, DepoFarmasiId, AntrianId, NoUrut,
+            SELECT LoketKey, LoketType, DisplayName, LayananId, AntrianId, NoUrut,
                    ClaimState, IsActive, AnnouncementVersion, CalledAt, ServiceStartedAt, ReleasedAt, RowVersion
             FROM BILRG_AptLoketCurrentCall
-            WHERE DepoFarmasiId = @depoFarmasiId
+            WHERE LayananId = @LayananId
             ORDER BY LoketType, LoketKey;
             """;
 
         using var c = Open();
-        var dtos = c.Query<AptLoketCurrentCallDto>(sql, new { depoFarmasiId });
+        var dtos = c.Query<AptLoketCurrentCallDto>(sql, new { LayananId });
         return dtos.Select(d => d.ToSession()).ToList();
     }
 
@@ -85,9 +85,9 @@ public sealed class PharmacyQueueOperationRepo : IPharmacyQueueOperationRepo
                 -- 2. Inspect target loket
                 DECLARE @loketType INT = 1;
                 DECLARE @loketExists BIT = 0;
-                DECLARE @depoFarmasiId VARCHAR(26) = '';
+                DECLARE @LayananId VARCHAR(26) = '';
 
-                SELECT @loketType = LoketType, @loketExists = 1, @depoFarmasiId = DepoFarmasiId
+                SELECT @loketType = LoketType, @loketExists = 1, @LayananId = LayananId
                 FROM BILRG_AptLoketCurrentCall WITH (UPDLOCK, HOLDLOCK)
                 WHERE LoketKey = @loketKey;
 
@@ -172,19 +172,19 @@ public sealed class PharmacyQueueOperationRepo : IPharmacyQueueOperationRepo
                 END
                 ELSE
                 BEGIN
-                    SELECT @depoFarmasiId = sp.DepoFarmasiId
+                    SELECT @LayananId = sp.LayananId
                     FROM BILRG_AptQueueEntry qe
                     JOIN BILRG_AptServicePoint sp ON qe.ServicePointId = sp.ServicePointId
                     WHERE qe.AntrianId = @antrianId AND qe.NoUrut = @noUrut;
 
                     INSERT INTO BILRG_AptLoketCurrentCall (
-                        LoketKey, LoketType, DisplayName, DepoFarmasiId,
+                        LoketKey, LoketType, DisplayName, LayananId,
                         AntrianId, NoUrut, ClaimState, IsActive,
                         AnnouncementVersion, CalledAt, ServiceStartedAt, ReleasedAt,
                         CrtUser, CrtDate, UpdUser, UpdDate, VodUser, VodDate
                     )
                     VALUES (
-                        @loketKey, 1, @loketKey, ISNULL(@depoFarmasiId, ''),
+                        @loketKey, 1, @loketKey, ISNULL(@LayananId, ''),
                         @antrianId, @noUrut, 1, 1,
                         1, @at, '3000-01-01', '3000-01-01',
                         @userId, @at, @userId, @at, '', '3000-01-01'
@@ -530,7 +530,7 @@ public sealed class PharmacyQueueOperationRepo : IPharmacyQueueOperationRepo
         public string LoketKey { get; set; } = string.Empty;
         public int LoketType { get; set; } = 1;
         public string DisplayName { get; set; } = string.Empty;
-        public string DepoFarmasiId { get; set; } = string.Empty;
+        public string LayananId { get; set; } = string.Empty;
         public string AntrianId { get; set; } = string.Empty;
         public int NoUrut { get; set; } = 0;
         public int ClaimState { get; set; } = 0;
@@ -545,7 +545,7 @@ public sealed class PharmacyQueueOperationRepo : IPharmacyQueueOperationRepo
             LoketKey,
             (LoketTypeEnum)LoketType,
             DisplayName,
-            DepoFarmasiId,
+            LayananId,
             AntrianId,
             NoUrut,
             (LoketClaimStateEnum)ClaimState,

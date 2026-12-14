@@ -4,6 +4,7 @@ using Bilreg.Application.AdmisiContext.LayananFeature;
 using Bilreg.Application.BrgContext.BrgFeature;
 using Bilreg.Application.InventoryContext.MutasiFeature;
 using Bilreg.Application.InventoryContext.MutasiFeature.UseCases;
+using Bilreg.Application.InventoryContext.StockLedgerFeature.Ports;
 using Bilreg.Domain.AdmisiContext.LayananFeature;
 using Bilreg.Domain.BrgContext.BrgFeature;
 using Bilreg.Domain.InventoryContext.MutasiFeature;
@@ -24,7 +25,7 @@ public class MutasiBrgDraftCommandsTest
     private readonly Mock<ISatuanRepo> _satuanRepoMock = new();
     private readonly Mock<ITglJamProvider> _tglJamProviderMock = new();
     private readonly Mock<ISqlDatabase> _sqlDatabaseMock = new();
-    private readonly Mock<IStokLokasiDal> _stokLokasiDalMock = new();
+    private readonly Mock<ILegacyStockReadPort> _legacyStockReadPortMock = new();
 
     public MutasiBrgDraftCommandsTest()
     {
@@ -44,14 +45,22 @@ public class MutasiBrgDraftCommandsTest
     private MutasiBrgCreateDraftHandler CreateCreateDraftWithStockHandler() =>
         new(_layananRepoMock.Object, _orderMutasiRepoMock.Object, _mutasiBrgRepoMock.Object,
             _tglJamProviderMock.Object, _brgRepoMock.Object, _satuanRepoMock.Object, _sqlDatabaseMock.Object,
-            _stokLokasiDalMock.Object);
+            _legacyStockReadPortMock.Object);
 
     private MutasiBrgAddItemHandler CreateAddItemHandler() =>
         new(_mutasiBrgRepoMock.Object, _brgRepoMock.Object, _satuanRepoMock.Object, _sqlDatabaseMock.Object);
 
     private MutasiBrgAddItemHandler CreateAddItemWithStockHandler() =>
         new(_mutasiBrgRepoMock.Object, _brgRepoMock.Object, _satuanRepoMock.Object, _sqlDatabaseMock.Object,
-            _stokLokasiDalMock.Object);
+            _legacyStockReadPortMock.Object);
+
+    private static LegacyStockBalanceReadModel Balance(
+        string brgId,
+        string layananId,
+        string noBatch,
+        DateTime tglEd,
+        decimal qty) =>
+        new("STK01", brgId, "DO01", layananId, tglEd, noBatch, qty, 1000m, new DateTime(2026, 1, 1));
 
     private MutasiBrgRemoveItemHandler CreateRemoveItemHandler() =>
         new(_mutasiBrgRepoMock.Object, _sqlDatabaseMock.Object);
@@ -696,6 +705,264 @@ public class MutasiBrgDraftCommandsTest
             It.IsAny<IDbTransaction>()), Times.Once);
     }
 
+    [Fact]
+    public async Task CreateDraft_AtomicWithSqlDatabase_LocksOrderMutasiViaLoadEntityForUpdate()
+    {
+        // Arrange
+        var asal = LayananType.Default with { LayananId = "GUD01", LayananName = "Gudang Sentral" };
+        var tujuan = LayananType.Default with { LayananId = "POLI01", LayananName = "Poli Gigi" };
+
+        _layananRepoMock.Setup(x => x.LoadEntity(It.Is<ILayananKey>(k => k.LayananId == "GUD01")))
+            .Returns(MayBe.From(asal));
+        _layananRepoMock.Setup(x => x.LoadEntity(It.Is<ILayananKey>(k => k.LayananId == "POLI01")))
+            .Returns(MayBe.From(tujuan));
+
+        var orderMutasi = new OrderMutasiModel(
+            orderMutasiId: "ORD_LOCK_01",
+            orderMutasiDate: DateTime.Now.AddDays(-1),
+            state: OrderMutasiStateEnum.Approved,
+            layananOrder: tujuan.ToReff(),
+            layananTujuan: asal.ToReff(),
+            approval: new ApprovalType("APPROVER", DateTime.Now),
+            rejection: ApprovalType.Default,
+            orderNote: "Permintaan",
+            auditTrail: AuditTrailType.Default,
+            listItem: []);
+
+        _orderMutasiRepoMock.Setup(x => x.LoadEntityForUpdate(
+                It.Is<IOrderMutasiKey>(k => k.OrderMutasiId == "ORD_LOCK_01"),
+                It.IsAny<IDbConnection>(),
+                It.IsAny<IDbTransaction>()))
+            .Returns(MayBe.From(orderMutasi));
+        _mutasiBrgRepoMock.Setup(x => x.FindActiveDraftIdByOrderMutasi(
+                "ORD_LOCK_01",
+                It.IsAny<IDbConnection?>(),
+                It.IsAny<IDbTransaction?>()))
+            .Returns((string?)null);
+
+        var handler = CreateCreateDraftAtomicHandler();
+        var command = new MutasiBrgCreateDraftCommand("GUD01", "POLI01", OrderMutasiId: "ORD_LOCK_01", UserId: "USER01");
+
+        // Act
+        var response = await handler.Handle(command, CancellationToken.None);
+
+        // Assert
+        response.MutasiBrgId.Should().NotBeNullOrWhiteSpace();
+        _orderMutasiRepoMock.Verify(x => x.LoadEntityForUpdate(
+            It.Is<IOrderMutasiKey>(k => k.OrderMutasiId == "ORD_LOCK_01"),
+            It.IsAny<IDbConnection>(),
+            It.IsAny<IDbTransaction>()), Times.Once);
+        _orderMutasiRepoMock.Verify(x => x.LoadEntity(It.IsAny<IOrderMutasiKey>()), Times.Never);
+        _mutasiBrgRepoMock.Verify(x => x.SaveChanges(
+            It.Is<MutasiBrgModel>(m => m.OrderMutasiId == "ORD_LOCK_01"),
+            It.IsAny<IDbConnection>(),
+            It.IsAny<IDbTransaction>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task CreateDraft_WhenActiveDraftAlreadyExistsForOrderMutasi_ThrowsInvalidOperationException_AndDoesNotSave()
+    {
+        // Arrange
+        var asal = LayananType.Default with { LayananId = "GUD01", LayananName = "Gudang Sentral" };
+        var tujuan = LayananType.Default with { LayananId = "POLI01", LayananName = "Poli Gigi" };
+
+        _layananRepoMock.Setup(x => x.LoadEntity(It.Is<ILayananKey>(k => k.LayananId == "GUD01")))
+            .Returns(MayBe.From(asal));
+        _layananRepoMock.Setup(x => x.LoadEntity(It.Is<ILayananKey>(k => k.LayananId == "POLI01")))
+            .Returns(MayBe.From(tujuan));
+
+        var orderMutasi = new OrderMutasiModel(
+            orderMutasiId: "ORD_DUP_01",
+            orderMutasiDate: DateTime.Now.AddDays(-1),
+            state: OrderMutasiStateEnum.Approved,
+            layananOrder: tujuan.ToReff(),
+            layananTujuan: asal.ToReff(),
+            approval: new ApprovalType("APPROVER", DateTime.Now),
+            rejection: ApprovalType.Default,
+            orderNote: "Permintaan",
+            auditTrail: AuditTrailType.Default,
+            listItem: []);
+
+        _orderMutasiRepoMock.Setup(x => x.LoadEntityForUpdate(
+                It.Is<IOrderMutasiKey>(k => k.OrderMutasiId == "ORD_DUP_01"),
+                It.IsAny<IDbConnection>(),
+                It.IsAny<IDbTransaction>()))
+            .Returns(MayBe.From(orderMutasi));
+        _mutasiBrgRepoMock.Setup(x => x.FindActiveDraftIdByOrderMutasi(
+                "ORD_DUP_01",
+                It.IsAny<IDbConnection?>(),
+                It.IsAny<IDbTransaction?>()))
+            .Returns("MT_ACTIVE_01");
+
+        var handler = CreateCreateDraftAtomicHandler();
+        var command = new MutasiBrgCreateDraftCommand("GUD01", "POLI01", OrderMutasiId: "ORD_DUP_01", UserId: "USER01");
+
+        // Act
+        Func<Task> act = () => handler.Handle(command, CancellationToken.None);
+
+        // Assert
+        await act.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("*ORD_DUP_01*MT_ACTIVE_01*");
+        _mutasiBrgRepoMock.Verify(x => x.SaveChanges(It.IsAny<MutasiBrgModel>()), Times.Never);
+        _mutasiBrgRepoMock.Verify(x => x.SaveChanges(It.IsAny<MutasiBrgModel>(), It.IsAny<IDbConnection>(), It.IsAny<IDbTransaction>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task CreateDraft_WhenUpdatingExistingDraft_OnApprovedOrderMutasi_SucceedsEvenIfActiveDraftExists()
+    {
+        // Arrange
+        var asal = LayananType.Default with { LayananId = "GUD01", LayananName = "Gudang Sentral" };
+        var tujuan = LayananType.Default with { LayananId = "POLI01", LayananName = "Poli Gigi" };
+
+        _layananRepoMock.Setup(x => x.LoadEntity(It.Is<ILayananKey>(k => k.LayananId == "GUD01")))
+            .Returns(MayBe.From(asal));
+        _layananRepoMock.Setup(x => x.LoadEntity(It.Is<ILayananKey>(k => k.LayananId == "POLI01")))
+            .Returns(MayBe.From(tujuan));
+
+        var orderMutasi = new OrderMutasiModel(
+            orderMutasiId: "ORD_UPD_01",
+            orderMutasiDate: DateTime.Now.AddDays(-1),
+            state: OrderMutasiStateEnum.Approved,
+            layananOrder: tujuan.ToReff(),
+            layananTujuan: asal.ToReff(),
+            approval: new ApprovalType("APPROVER", DateTime.Now),
+            rejection: ApprovalType.Default,
+            orderNote: "Permintaan",
+            auditTrail: AuditTrailType.Default,
+            listItem: []);
+
+        var existingDraft = MutasiBrgModel.Create(
+            "MT2600088A", DateTime.Now, asal.ToReff(), tujuan.ToReff(), "ORD_UPD_01", "Old Note", "USER01");
+
+        _orderMutasiRepoMock.Setup(x => x.LoadEntityForUpdate(
+                It.Is<IOrderMutasiKey>(k => k.OrderMutasiId == "ORD_UPD_01"),
+                It.IsAny<IDbConnection>(),
+                It.IsAny<IDbTransaction>()))
+            .Returns(MayBe.From(orderMutasi));
+        _mutasiBrgRepoMock.Setup(x => x.LoadEntityForUpdate(
+                It.Is<IMutasiBrgKey>(k => k.MutasiBrgId == "MT2600088A"),
+                It.IsAny<IDbConnection>(),
+                It.IsAny<IDbTransaction>()))
+            .Returns(MayBe.From(existingDraft));
+
+        var handler = CreateCreateDraftAtomicHandler();
+        var command = new MutasiBrgCreateDraftCommand(
+            "GUD01", "POLI01", OrderMutasiId: "ORD_UPD_01", DispatchNote: "Updated Note", MutasiBrgId: "MT2600088A");
+
+        // Act
+        var response = await handler.Handle(command, CancellationToken.None);
+
+        // Assert
+        response.MutasiBrgId.Should().Be("MT2600088A");
+        _mutasiBrgRepoMock.Verify(x => x.FindActiveDraftIdByOrderMutasi(
+            It.IsAny<string>(), It.IsAny<IDbConnection?>(), It.IsAny<IDbTransaction?>()), Times.Never);
+        _mutasiBrgRepoMock.Verify(x => x.SaveChanges(
+            It.Is<MutasiBrgModel>(m => m.MutasiBrgId == "MT2600088A" && m.DispatchNote == "Updated Note"),
+            It.IsAny<IDbConnection>(),
+            It.IsAny<IDbTransaction>()), Times.Once);
+    }
+
+    [Theory]
+    [InlineData(OrderMutasiStateEnum.Completed, "")]
+    [InlineData(OrderMutasiStateEnum.ForceClosed, "")]
+    [InlineData(OrderMutasiStateEnum.Cancelled, "")]
+    [InlineData(OrderMutasiStateEnum.Completed, "MT_ORPHAN_01")]
+    [InlineData(OrderMutasiStateEnum.ForceClosed, "MT_ORPHAN_02")]
+    [InlineData(OrderMutasiStateEnum.Cancelled, "MT_ORPHAN_03")]
+    public async Task CreateDraft_WhenOrderMutasiIsTerminal_ThrowsInvalidOperationException(
+        OrderMutasiStateEnum terminalState,
+        string mutasiBrgId)
+    {
+        // Arrange
+        var asal = LayananType.Default with { LayananId = "GUD01", LayananName = "Gudang Sentral" };
+        var tujuan = LayananType.Default with { LayananId = "POLI01", LayananName = "Poli Gigi" };
+
+        _layananRepoMock.Setup(x => x.LoadEntity(It.Is<ILayananKey>(k => k.LayananId == "GUD01")))
+            .Returns(MayBe.From(asal));
+        _layananRepoMock.Setup(x => x.LoadEntity(It.Is<ILayananKey>(k => k.LayananId == "POLI01")))
+            .Returns(MayBe.From(tujuan));
+
+        var terminalOrder = new OrderMutasiModel(
+            orderMutasiId: "ORD_TERM_01",
+            orderMutasiDate: DateTime.Now.AddDays(-1),
+            state: terminalState,
+            layananOrder: tujuan.ToReff(),
+            layananTujuan: asal.ToReff(),
+            approval: new ApprovalType("APPROVER", DateTime.Now),
+            rejection: ApprovalType.Default,
+            orderNote: "Permintaan",
+            auditTrail: AuditTrailType.Default,
+            listItem: []);
+
+        _orderMutasiRepoMock.Setup(x => x.LoadEntityForUpdate(
+                It.Is<IOrderMutasiKey>(k => k.OrderMutasiId == "ORD_TERM_01"),
+                It.IsAny<IDbConnection>(),
+                It.IsAny<IDbTransaction>()))
+            .Returns(MayBe.From(terminalOrder));
+
+        var handler = CreateCreateDraftAtomicHandler();
+        var command = new MutasiBrgCreateDraftCommand(
+            "GUD01", "POLI01", OrderMutasiId: "ORD_TERM_01", MutasiBrgId: mutasiBrgId, UserId: "USER01");
+
+        // Act
+        Func<Task> act = () => handler.Handle(command, CancellationToken.None);
+
+        // Assert
+        await act.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage($"*{terminalState}*");
+        _mutasiBrgRepoMock.Verify(x => x.SaveChanges(
+            It.IsAny<MutasiBrgModel>(), It.IsAny<IDbConnection>(), It.IsAny<IDbTransaction>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task CreateDraft_WhenOrderMutasiIsPartiallyFulfilled_AndNoActiveDraftExists_CreatesNewDraftSuccessfully()
+    {
+        // Arrange
+        var asal = LayananType.Default with { LayananId = "GUD01", LayananName = "Gudang Sentral" };
+        var tujuan = LayananType.Default with { LayananId = "POLI01", LayananName = "Poli Gigi" };
+
+        _layananRepoMock.Setup(x => x.LoadEntity(It.Is<ILayananKey>(k => k.LayananId == "GUD01")))
+            .Returns(MayBe.From(asal));
+        _layananRepoMock.Setup(x => x.LoadEntity(It.Is<ILayananKey>(k => k.LayananId == "POLI01")))
+            .Returns(MayBe.From(tujuan));
+
+        var partialOrder = new OrderMutasiModel(
+            orderMutasiId: "ORD_PART_01",
+            orderMutasiDate: DateTime.Now.AddDays(-1),
+            state: OrderMutasiStateEnum.PartiallyFulfilled,
+            layananOrder: tujuan.ToReff(),
+            layananTujuan: asal.ToReff(),
+            approval: new ApprovalType("APPROVER", DateTime.Now),
+            rejection: ApprovalType.Default,
+            orderNote: "Permintaan bertahap",
+            auditTrail: AuditTrailType.Default,
+            listItem: []);
+
+        _orderMutasiRepoMock.Setup(x => x.LoadEntityForUpdate(
+                It.Is<IOrderMutasiKey>(k => k.OrderMutasiId == "ORD_PART_01"),
+                It.IsAny<IDbConnection>(),
+                It.IsAny<IDbTransaction>()))
+            .Returns(MayBe.From(partialOrder));
+        _mutasiBrgRepoMock.Setup(x => x.FindActiveDraftIdByOrderMutasi(
+                "ORD_PART_01",
+                It.IsAny<IDbConnection?>(),
+                It.IsAny<IDbTransaction?>()))
+            .Returns((string?)null);
+
+        var handler = CreateCreateDraftAtomicHandler();
+        var command = new MutasiBrgCreateDraftCommand("GUD01", "POLI01", OrderMutasiId: "ORD_PART_01", UserId: "USER01");
+
+        // Act
+        var response = await handler.Handle(command, CancellationToken.None);
+
+        // Assert
+        response.MutasiBrgId.Should().NotBeNullOrWhiteSpace();
+        _mutasiBrgRepoMock.Verify(x => x.SaveChanges(
+            It.Is<MutasiBrgModel>(m => m.OrderMutasiId == "ORD_PART_01" && m.State == MutasiBrgStateEnum.Draft),
+            It.IsAny<IDbConnection>(),
+            It.IsAny<IDbTransaction>()), Times.Once);
+    }
+
     #endregion
 
     #region ADD ITEM COMMAND TESTS
@@ -1166,8 +1433,8 @@ public class MutasiBrgDraftCommandsTest
     {
         // Arrange
         SetupCreateDraftMasterData("MED01");
-        _stokLokasiDalMock.Setup(x => x.GetBatchAvailableQty("MED01", "4FM02", "BATCH-A"))
-            .Returns(10m);
+        _legacyStockReadPortMock.Setup(x => x.ListBalancesAtLocation("MED01", "4FM02"))
+            .Returns([Balance("MED01", "4FM02", "BATCH-A", new DateTime(2027, 1, 1), 10m)]);
 
         var handler = CreateCreateDraftWithStockHandler();
         var command = new MutasiBrgCreateDraftCommand(
@@ -1187,8 +1454,8 @@ public class MutasiBrgDraftCommandsTest
     {
         // Arrange
         SetupCreateDraftMasterData("6.GELA.H", groupRekDkId: "BHP");
-        _stokLokasiDalMock.Setup(x => x.GetBatchAvailableQty("6.GELA.H", "4FM02", ""))
-            .Returns(12m);
+        _legacyStockReadPortMock.Setup(x => x.ListBalancesAtLocation("6.GELA.H", "4FM02"))
+            .Returns([Balance("6.GELA.H", "4FM02", "", new DateTime(3000, 1, 1), 12m)]);
 
         var handler = CreateCreateDraftWithStockHandler();
         var command = new MutasiBrgCreateDraftCommand(
@@ -1208,8 +1475,8 @@ public class MutasiBrgDraftCommandsTest
     {
         // Arrange
         SetupCreateDraftMasterData("6.GELA.H", groupRekDkId: "BHP");
-        _stokLokasiDalMock.Setup(x => x.GetBatchAvailableQty("6.GELA.H", "4FM02", "e"))
-            .Returns(0m);
+        _legacyStockReadPortMock.Setup(x => x.ListBalancesAtLocation("6.GELA.H", "4FM02"))
+            .Returns([]);
 
         var handler = CreateCreateDraftWithStockHandler();
         var command = new MutasiBrgCreateDraftCommand(
@@ -1230,8 +1497,8 @@ public class MutasiBrgDraftCommandsTest
     {
         // Arrange
         SetupCreateDraftMasterData("MED01");
-        _stokLokasiDalMock.Setup(x => x.GetBatchAvailableQty("MED01", "4FM02", "BATCH-A"))
-            .Returns(10m);
+        _legacyStockReadPortMock.Setup(x => x.ListBalancesAtLocation("MED01", "4FM02"))
+            .Returns([Balance("MED01", "4FM02", "BATCH-A", new DateTime(2027, 1, 1), 10m)]);
 
         var handler = CreateCreateDraftWithStockHandler();
         var command = new MutasiBrgCreateDraftCommand(
@@ -1267,8 +1534,8 @@ public class MutasiBrgDraftCommandsTest
             .Returns(MayBe.From(brg));
         _satuanRepoMock.Setup(x => x.LoadEntity(It.Is<ISatuanKey>(k => k.SatuanId == "PCS")))
             .Returns(MayBe.From(new SatuanType("PCS", "Pcs")));
-        _stokLokasiDalMock.Setup(x => x.GetBatchAvailableQty("MED01", "4FM02", "BATCH-A"))
-            .Returns(10m);
+        _legacyStockReadPortMock.Setup(x => x.ListBalancesAtLocation("MED01", "4FM02"))
+            .Returns([Balance("MED01", "4FM02", "BATCH-A", new DateTime(2027, 1, 1), 10m)]);
 
         var handler = CreateAddItemWithStockHandler();
         var command = new MutasiBrgAddItemCommand("MT2000001A", "MED01", "BATCH-A", "2027-01-01", 4m, "PCS");
@@ -1299,8 +1566,8 @@ public class MutasiBrgDraftCommandsTest
             .Returns(MayBe.From(brg));
         _satuanRepoMock.Setup(x => x.LoadEntity(It.Is<ISatuanKey>(k => k.SatuanId == "PCS")))
             .Returns(MayBe.From(new SatuanType("PCS", "Pcs")));
-        _stokLokasiDalMock.Setup(x => x.GetBatchAvailableQty("6.GELA.H", "4FM02", ""))
-            .Returns(8m);
+        _legacyStockReadPortMock.Setup(x => x.ListBalancesAtLocation("6.GELA.H", "4FM02"))
+            .Returns([Balance("6.GELA.H", "4FM02", "", new DateTime(3000, 1, 1), 8m)]);
 
         var handler = CreateAddItemWithStockHandler();
         var command = new MutasiBrgAddItemCommand("MT2000002A", "6.GELA.H", "", "3000-01-01", 3m, "PCS");
@@ -1331,8 +1598,8 @@ public class MutasiBrgDraftCommandsTest
             .Returns(MayBe.From(brg));
         _satuanRepoMock.Setup(x => x.LoadEntity(It.Is<ISatuanKey>(k => k.SatuanId == "PCS")))
             .Returns(MayBe.From(new SatuanType("PCS", "Pcs")));
-        _stokLokasiDalMock.Setup(x => x.GetBatchAvailableQty("6.GELA.H", "4FM02", "e"))
-            .Returns(0m);
+        _legacyStockReadPortMock.Setup(x => x.ListBalancesAtLocation("6.GELA.H", "4FM02"))
+            .Returns([]);
 
         var handler = CreateAddItemWithStockHandler();
         var command = new MutasiBrgAddItemCommand("MT2000003A", "6.GELA.H", "e", "3000-01-01", 1m, "PCS");
@@ -1362,8 +1629,8 @@ public class MutasiBrgDraftCommandsTest
             .Returns(MayBe.From(brg));
         _satuanRepoMock.Setup(x => x.LoadEntity(It.Is<ISatuanKey>(k => k.SatuanId == "PCS")))
             .Returns(MayBe.From(new SatuanType("PCS", "Pcs")));
-        _stokLokasiDalMock.Setup(x => x.GetBatchAvailableQty("6.GELA.H", "4FM02", ""))
-            .Returns(0m);
+        _legacyStockReadPortMock.Setup(x => x.ListBalancesAtLocation("6.GELA.H", "4FM02"))
+            .Returns([]);
 
         var handler = CreateAddItemWithStockHandler();
         var command = new MutasiBrgAddItemCommand("MT2000004A", "6.GELA.H", "", "3000-01-01", 1m, "PCS");
@@ -1396,8 +1663,8 @@ public class MutasiBrgDraftCommandsTest
             .Returns(MayBe.From(brg));
         _satuanRepoMock.Setup(x => x.LoadEntity(It.Is<ISatuanKey>(k => k.SatuanId == "PCS")))
             .Returns(MayBe.From(satuan));
-        _stokLokasiDalMock.Setup(x => x.GetBatchAvailableQty("MED01", "4FM02", "BATCH-A"))
-            .Returns(10m);
+        _legacyStockReadPortMock.Setup(x => x.ListBalancesAtLocation("MED01", "4FM02"))
+            .Returns([Balance("MED01", "4FM02", "BATCH-A", new DateTime(2027, 1, 1), 10m)]);
 
         var handler = CreateAddItemWithStockHandler();
         var command = new MutasiBrgAddItemCommand("MT2000005A", "MED01", "BATCH-A", "2027-01-01", 4m, "PCS");
@@ -1420,12 +1687,12 @@ public class MutasiBrgDraftCommandsTest
     {
         // Arrange
         SetupCreateDraftMasterData("6.GELA.H", groupRekDkId: groupRekDkId);
-        _stokLokasiDalMock.Setup(x => x.GetBatchAvailableQty("6.GELA.H", "4FM02", ""))
-            .Returns(12m);
-        _stokLokasiDalMock.Setup(x => x.GetBatchLotAvailableQty("6.GELA.H", "4FM02", "", "3000-01-01"))
-            .Returns(5m);
-        _stokLokasiDalMock.Setup(x => x.GetBatchLotAvailableQty("6.GELA.H", "4FM02", "", ""))
-            .Returns(5m);
+        _legacyStockReadPortMock.Setup(x => x.ListBalancesAtLocation("6.GELA.H", "4FM02"))
+            .Returns(
+            [
+                Balance("6.GELA.H", "4FM02", "", new DateTime(3000, 1, 1), 5m),
+                Balance("6.GELA.H", "4FM02", "", new DateTime(2028, 1, 1), 7m)
+            ]);
 
         MutasiBrgModel? saved = null;
         _mutasiBrgRepoMock
@@ -1452,10 +1719,8 @@ public class MutasiBrgDraftCommandsTest
     {
         // Arrange
         SetupCreateDraftMasterData("1.FURO", groupRekDkId: "OBT");
-        _stokLokasiDalMock.Setup(x => x.GetBatchAvailableQty("1.FURO", "4FM02", ""))
-            .Returns(50m);
-        _stokLokasiDalMock.Setup(x => x.GetBatchLotAvailableQty("1.FURO", "4FM02", "", "3000-01-01"))
-            .Returns(0m);
+        _legacyStockReadPortMock.Setup(x => x.ListBalancesAtLocation("1.FURO", "4FM02"))
+            .Returns([Balance("1.FURO", "4FM02", "", new DateTime(2029, 4, 1), 50m)]);
 
         var handler = CreateCreateDraftWithStockHandler();
         var command = new MutasiBrgCreateDraftCommand(
@@ -1476,8 +1741,8 @@ public class MutasiBrgDraftCommandsTest
     {
         // Arrange
         SetupCreateDraftMasterData("6.GELA.H", groupRekDkId: "BHP");
-        _stokLokasiDalMock.Setup(x => x.GetBatchLotAvailableQty("6.GELA.H", "4FM02", "", "3000-01-01"))
-            .Returns(5m);
+        _legacyStockReadPortMock.Setup(x => x.ListBalancesAtLocation("6.GELA.H", "4FM02"))
+            .Returns([Balance("6.GELA.H", "4FM02", "", new DateTime(3000, 1, 1), 5m)]);
 
         var handler = CreateCreateDraftWithStockHandler();
         var command = new MutasiBrgCreateDraftCommand(
@@ -1497,10 +1762,12 @@ public class MutasiBrgDraftCommandsTest
     {
         // Arrange
         SetupCreateDraftMasterData("1.FURO", groupRekDkId: "OBT");
-        _stokLokasiDalMock.Setup(x => x.GetBatchAvailableQty("1.FURO", "4FM02", ""))
-            .Returns(70m);
-        _stokLokasiDalMock.Setup(x => x.GetBatchLotAvailableQty("1.FURO", "4FM02", "", "2029-04-01"))
-            .Returns(50m);
+        _legacyStockReadPortMock.Setup(x => x.ListBalancesAtLocation("1.FURO", "4FM02"))
+            .Returns(
+            [
+                Balance("1.FURO", "4FM02", "", new DateTime(2029, 4, 1), 50m),
+                Balance("1.FURO", "4FM02", "", new DateTime(2029, 8, 1), 20m)
+            ]);
 
         var handler = CreateCreateDraftWithStockHandler();
         var command = new MutasiBrgCreateDraftCommand(
@@ -1531,12 +1798,8 @@ public class MutasiBrgDraftCommandsTest
             .Returns(MayBe.From(brg));
         _satuanRepoMock.Setup(x => x.LoadEntity(It.Is<ISatuanKey>(k => k.SatuanId == "PCS")))
             .Returns(MayBe.From(new SatuanType("PCS", "Pcs")));
-        _stokLokasiDalMock.Setup(x => x.GetBatchAvailableQty("2 CATS 3", "4FM02", ""))
-            .Returns(10m);
-        _stokLokasiDalMock.Setup(x => x.GetBatchLotAvailableQty("2 CATS 3", "4FM02", "", "3000-01-01"))
-            .Returns(10m);
-        _stokLokasiDalMock.Setup(x => x.GetBatchLotAvailableQty("2 CATS 3", "4FM02", "", ""))
-            .Returns(10m);
+        _legacyStockReadPortMock.Setup(x => x.ListBalancesAtLocation("2 CATS 3", "4FM02"))
+            .Returns([Balance("2 CATS 3", "4FM02", "", new DateTime(3000, 1, 1), 10m)]);
 
         var handler = CreateAddItemWithStockHandler();
         var command = new MutasiBrgAddItemCommand("MT2000006A", "2 CATS 3", "", "", 3m, "PCS");
@@ -1567,10 +1830,8 @@ public class MutasiBrgDraftCommandsTest
             .Returns(MayBe.From(brg));
         _satuanRepoMock.Setup(x => x.LoadEntity(It.Is<ISatuanKey>(k => k.SatuanId == "PCS")))
             .Returns(MayBe.From(new SatuanType("PCS", "Pcs")));
-        _stokLokasiDalMock.Setup(x => x.GetBatchAvailableQty("1.FURO", "4FM02", ""))
-            .Returns(50m);
-        _stokLokasiDalMock.Setup(x => x.GetBatchLotAvailableQty("1.FURO", "4FM02", "", "3000-01-01"))
-            .Returns(0m);
+        _legacyStockReadPortMock.Setup(x => x.ListBalancesAtLocation("1.FURO", "4FM02"))
+            .Returns([Balance("1.FURO", "4FM02", "", new DateTime(2029, 4, 1), 50m)]);
 
         var handler = CreateAddItemWithStockHandler();
         var command = new MutasiBrgAddItemCommand("MT2000007A", "1.FURO", "", "", 3m, "PCS");
@@ -1588,10 +1849,8 @@ public class MutasiBrgDraftCommandsTest
     {
         // Arrange
         SetupCreateDraftMasterData("ATK01", groupRekDkId: "ATK");
-        _stokLokasiDalMock.Setup(x => x.GetBatchAvailableQty("ATK01", "4FM02", ""))
-            .Returns(10m);
-        _stokLokasiDalMock.Setup(x => x.GetBatchLotAvailableQty("ATK01", "4FM02", "", ""))
-            .Returns(0m);
+        _legacyStockReadPortMock.Setup(x => x.ListBalancesAtLocation("ATK01", "4FM02"))
+            .Returns([Balance("ATK01", "4FM02", "", new DateTime(2028, 1, 1), 10m)]);
 
         var handler = CreateCreateDraftWithStockHandler();
         var command = new MutasiBrgCreateDraftCommand(
@@ -1623,10 +1882,8 @@ public class MutasiBrgDraftCommandsTest
             .Returns(MayBe.From(brg));
         _satuanRepoMock.Setup(x => x.LoadEntity(It.Is<ISatuanKey>(k => k.SatuanId == "PCS")))
             .Returns(MayBe.From(new SatuanType("PCS", "Pcs")));
-        _stokLokasiDalMock.Setup(x => x.GetBatchAvailableQty("ATK01", "4FM02", "BATCH-X"))
-            .Returns(5m);
-        _stokLokasiDalMock.Setup(x => x.GetBatchLotAvailableQty("ATK01", "4FM02", "BATCH-X", ""))
-            .Returns(0m);
+        _legacyStockReadPortMock.Setup(x => x.ListBalancesAtLocation("ATK01", "4FM02"))
+            .Returns([Balance("ATK01", "4FM02", "BATCH-X", new DateTime(2028, 1, 1), 5m)]);
 
         var handler = CreateAddItemWithStockHandler();
         var command = new MutasiBrgAddItemCommand("MT2000008A", "ATK01", "BATCH-X", "", 1m, "PCS");

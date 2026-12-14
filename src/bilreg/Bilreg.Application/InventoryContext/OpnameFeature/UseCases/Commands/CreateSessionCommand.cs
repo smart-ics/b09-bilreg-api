@@ -54,7 +54,7 @@ public class CreateSessionHandler : IRequestHandler<CreateSessionCommand, Create
 
         var sessionId = !string.IsNullOrWhiteSpace(request.SessionId)
             ? request.SessionId.Trim()
-            : $"SO{DateTime.Now:yyyyMMdd}{Guid.NewGuid():N}"[..20];
+            : $"SO{DateTime.UtcNow:yyyyMMdd}{Guid.NewGuid():N}"[..20];
 
         if (sessionId.Length > 20)
         {
@@ -62,8 +62,8 @@ public class CreateSessionHandler : IRequestHandler<CreateSessionCommand, Create
         }
 
         var cutoffDate = request.CutoffDate <= new DateTime(1753, 1, 1)
-            ? DateTime.Now
-            : request.CutoffDate;
+            ? DateTime.UtcNow
+            : StockOpnameSessionModel.NormalizeToUtc(request.CutoffDate);
 
         var scopeItems = new List<StockOpnameScopeItemModel>();
         if (request.ScopeMode == SessionScopeEnum.Partial && request.ScopeItems != null)
@@ -88,7 +88,7 @@ public class CreateSessionHandler : IRequestHandler<CreateSessionCommand, Create
             scopeMode: request.ScopeMode,
             cutoffDate: cutoffDate,
             createdBy: request.CreatedBy,
-            createdAt: DateTime.Now,
+            createdAt: DateTime.UtcNow,
             scopeItems: scopeItems);
 
         _sessionRepo.SaveChanges(session);

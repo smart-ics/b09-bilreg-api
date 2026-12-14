@@ -101,6 +101,107 @@ public class PostGoodsReceiptConsequenceHandlerTest
         await act.Should().ThrowAsync<ArgumentException>();
     }
 
+    [Fact]
+    public async Task Handle_SameTglEdAndQty_DifferentNoBatch_WritesTwoLines()
+    {
+        StockLedgerV2SchemaFixture.EnsureSchema();
+        using var trans = TransHelper.NewScope();
+
+        var sut = CreateHandler();
+        var first = await sut.Handle(
+            NewCommand(trsReffId: "TRSD20004", qty: 5, hpp: 100m) with { NoBatch = "BATCH-A" },
+            default);
+        first.Outcome.Should().Be(PostGoodsReceiptOutcomeEnum.Success);
+
+        var second = await sut.Handle(
+            NewCommand(trsReffId: "TRSD20004", qty: 5, hpp: 100m) with { NoBatch = "BATCH-B" },
+            default);
+        second.Outcome.Should().Be(PostGoodsReceiptOutcomeEnum.Success);
+        second.LegacyBukuId.Should().NotBe(first.LegacyBukuId);
+        second.LegacyStokId.Should().NotBe(first.LegacyStokId);
+
+        var journals = _legacyRead.ListJournalsBySource("TRSD20004", BrgId, LayananId, "DO");
+        journals.Should().HaveCount(2);
+        journals.Sum(x => x.QtyIn).Should().Be(10);
+
+        var balances = _legacyRead.ListBalances(BrgId, DoId);
+        balances.Should().Contain(x => x.LegacyStokId == first.LegacyStokId && x.NoBatch.Trim() == "BATCH-A");
+        balances.Should().Contain(x => x.LegacyStokId == second.LegacyStokId && x.NoBatch.Trim() == "BATCH-B");
+    }
+
+    [Fact]
+    public async Task Handle_SameTglEdAndNoBatch_RegularAndBonus_WritesTwoLines()
+    {
+        StockLedgerV2SchemaFixture.EnsureSchema();
+        using var trans = TransHelper.NewScope();
+
+        var sut = CreateHandler();
+        var regular = await sut.Handle(
+            NewCommand(trsReffId: "TRSD20005", qty: 5, hpp: 100m) with { NoBatch = "BATCH-SAME" },
+            default);
+        regular.Outcome.Should().Be(PostGoodsReceiptOutcomeEnum.Success);
+
+        var bonus = await sut.Handle(
+            NewCommand(trsReffId: "TRSD20005", qty: 5, hpp: 0m) with { NoBatch = "BATCH-SAME" },
+            default);
+        bonus.Outcome.Should().Be(PostGoodsReceiptOutcomeEnum.Success);
+        bonus.LegacyBukuId.Should().NotBe(regular.LegacyBukuId);
+        bonus.LegacyStokId.Should().NotBe(regular.LegacyStokId);
+
+        var journals = _legacyRead.ListJournalsBySource("TRSD20005", BrgId, LayananId, "DO");
+        journals.Should().HaveCount(2);
+        journals.Should().Contain(x => x.Hpp == 100m && x.QtyIn == 5);
+        journals.Should().Contain(x => x.Hpp == 0m && x.QtyIn == 5);
+
+        var balances = _legacyRead.ListBalances(BrgId, DoId);
+        balances.Should().Contain(x => x.LegacyStokId == regular.LegacyStokId && x.Hpp == 100m);
+        balances.Should().Contain(x => x.LegacyStokId == bonus.LegacyStokId && x.Hpp == 0m);
+    }
+
+    [Fact]
+    public async Task Handle_IdempotentRetry_CaseInsensitiveTrimmedBatchAndSameHpp_ReturnsIdempotent()
+    {
+        StockLedgerV2SchemaFixture.EnsureSchema();
+        using var trans = TransHelper.NewScope();
+
+        var sut = CreateHandler();
+        var first = await sut.Handle(
+            NewCommand(trsReffId: "TRSD20006", qty: 8, hpp: 120m) with { NoBatch = "B-CASE-1" },
+            default);
+        first.Outcome.Should().Be(PostGoodsReceiptOutcomeEnum.Success);
+
+        var retry = await sut.Handle(
+            NewCommand(trsReffId: "TRSD20006", qty: 8, hpp: 120m) with { NoBatch = "  b-case-1  " },
+            default);
+        retry.Outcome.Should().Be(PostGoodsReceiptOutcomeEnum.Idempotent);
+        retry.LegacyBukuId.Should().Be(first.LegacyBukuId);
+
+        _legacyRead.ListJournalsBySource("TRSD20006", BrgId, LayananId, "DO")
+            .Should().ContainSingle();
+    }
+
+    [Theory]
+    [InlineData("1234567890123456", "PO001", "TAB")]
+    [InlineData("B01", "PO123456789", "TAB")]
+    [InlineData("B01", "PO001", "TAB1")]
+    public async Task Handle_LegacyWidthExceeded_ThrowsArgumentException(
+        string noBatch,
+        string poReffId,
+        string satuanId)
+    {
+        var sut = CreateHandler();
+        var cmd = NewCommand(trsReffId: "TRSD20007", qty: 5, hpp: 10m) with
+        {
+            NoBatch = noBatch,
+            PoReffId = poReffId,
+            SatuanId = satuanId
+        };
+
+        var act = () => sut.Handle(cmd, default);
+
+        await act.Should().ThrowAsync<ArgumentException>();
+    }
+
     private PostGoodsReceiptConsequenceHandler CreateHandler() =>
         new(_legacyRead, new LegacyOnlyUow(_writer));
 

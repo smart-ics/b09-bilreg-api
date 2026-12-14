@@ -9,9 +9,11 @@ using Bilreg.Application.BedUsageContext.WardCockpitFeature;
 using Bilreg.Application.ChargeContext.TindakanFeature;
 using Bilreg.Application.InventoryContext.PakaiBrgFeature;
 using Bilreg.Application.LabContext.LabOrderFeature;
+using Bilreg.Application.LabContext.LabResultFeature;
 using Bilreg.Application.IgdContext;
 using Bilreg.Application.IgdContext.IgdVisitFeature;
 using Bilreg.Application.IgdContext.IgdVisitFeature.TriageEngine;
+using Bilreg.Application.IgdContext.TindakanIgdFeature;
 using Bilreg.Application.PaymentContext.PasienBalanceFeature;
 using Bilreg.Application.PaymentContext.TrsBillingFeature;
 using Bilreg.Application.Shared.EmrLabelFeature;
@@ -38,6 +40,7 @@ public static class ApplicationService
             .AddScoped<INunaCounterBL, NunaCounterBL>()
             .AddScoped<ITriageMethodEngine, AtsTriageEngine>()
             .AddScoped<ITriageMethodEngineResolver, TriageMethodEngineResolver>()
+            .AddScoped<ITriageEvaluationService, TriageEvaluationService>()
             .AddScoped<IAddBillAppService, AddBillAppService>()
             .AddScoped<IAdmissionCurrentLocationResolver, AdmissionCurrentLocationResolver>()
             .AddScoped<IAdmissionRegistrationOrchestrator, AdmissionRegistrationOrchestrator>()
@@ -49,7 +52,12 @@ public static class ApplicationService
             .AddScoped<IPakaiBrgInternalService, PakaiBrgInternalService>()
             .AddScoped<ITindakanBomProcessor, TindakanBomProcessor>()
             .AddScoped<ITindakanEmrLabelPayloadBuilder, TindakanEmrLabelPayloadBuilder>()
+            .AddScoped<ITindakanIgdEmrLabelPayloadBuilder, TindakanIgdEmrLabelPayloadBuilder>()
+            .AddScoped<ILabOrderEmrLabelPayloadBuilder, LabOrderEmrLabelPayloadBuilder>()
             .AddScoped<IEmrLabelDeliveredHandler, TindakanEmrLabelDeliveredHandler>()
+            .AddScoped<IEmrLabelDeliveredHandler, TindakanIgdEmrLabelDeliveredHandler>()
+            .AddScoped<IEmrLabelDeliveredHandler, LabEmrLabelDeliveredHandler>()
+            .AddScoped<IEmrLabelDeliveredHandler, LabOrderChargeEmrLabelDeliveredHandler>()
             .AddScoped<ILabOrderBomProcessor, LabOrderBomProcessor>()
             .AddScoped<IIgdBillingPostingOrchestrator, IgdBillingPostingOrchestrator>()
             .AddScoped<IIgdStockService, IgdStockService>();

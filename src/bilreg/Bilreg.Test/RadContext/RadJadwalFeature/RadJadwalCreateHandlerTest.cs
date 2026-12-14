@@ -29,6 +29,10 @@ public class RadJadwalCreateHandlerTest
             .Setup(s => s.GetNextNoUrut(RadJadwalModel.ScheduleNoPrefix))
             .Returns(1);
 
+        _jadwalRepoMock
+            .Setup(r => r.LoadActiveByOrderId(It.IsAny<string>()))
+            .Returns(MayBe<RadJadwalModel>.None);
+
         _jadwalDalMock
             .Setup(d => d.IsSlotOverlapping(
                 It.IsAny<string>(),
@@ -285,9 +289,8 @@ public class RadJadwalCreateHandlerTest
 
     [Theory]
     [InlineData(RadOrderStatusEnum.Scheduled)]
-    [InlineData(RadOrderStatusEnum.Charged)]
     [InlineData(RadOrderStatusEnum.Cancelled)]
-    public async Task Handle_WhenOrderStatusNotRequested_ThrowsInvalidOperationException(RadOrderStatusEnum status)
+    public async Task Handle_WhenOrderStatusNotRequestedOrCharged_ThrowsInvalidOperationException(RadOrderStatusEnum status)
     {
         // Arrange
         var order = CreateTestOrder(status: status);
@@ -302,6 +305,85 @@ public class RadJadwalCreateHandlerTest
         // Assert
         await act.Should().ThrowAsync<InvalidOperationException>();
         _jadwalRepoMock.Verify(r => r.SaveChanges(It.IsAny<RadJadwalModel>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Handle_ValidChargedOrder_CreatesSchedulePreservesChargedStatusAndModifiesAuditTrail()
+    {
+        // Arrange
+        var order = CreateTestOrder(modality: RadModalityEnum.CT, status: RadOrderStatusEnum.Charged, itemCount: 1);
+        _orderRepoMock.Setup(r => r.LoadEntity(It.Is<IRadOrderKey>(k => k.OrderId == order.OrderId)))
+            .Returns(MayBe.From(order));
+        _equipmentDalMock.Setup(d => d.GetData("EQ-CT01"))
+            .Returns(CreateEquipment("EQ-CT01", "CT", isActive: true));
+
+        RadJadwalModel? savedJadwal = null;
+        _jadwalRepoMock.Setup(r => r.SaveChanges(It.IsAny<RadJadwalModel>()))
+            .Callback<RadJadwalModel>(j => savedJadwal = j);
+
+        var cmd = CreateValidCmd();
+
+        // Act
+        var result = await _sut.Handle(cmd, CancellationToken.None);
+
+        // Assert
+        result.Should().NotBeNull();
+        result.OrderId.Should().Be("RDO0000000001");
+        result.Status.Should().Be((int)RadJadwalStatusEnum.Scheduled);
+
+        order.RadOrderStatus.Should().Be(RadOrderStatusEnum.Charged);
+        order.AuditTrail.Modified.UserId.Should().Be("RAD_ADMIN");
+        order.AuditTrail.Modified.Timestamp.Should().Be(_now);
+
+        savedJadwal.Should().NotBeNull();
+        _jadwalRepoMock.Verify(r => r.LoadActiveByOrderId(order.OrderId), Times.Once);
+        _jadwalRepoMock.Verify(r => r.SaveChanges(It.IsAny<RadJadwalModel>()), Times.Once);
+        _orderRepoMock.Verify(r => r.SaveChanges(order), Times.Once);
+        _trackerMock.Verify(t => t.PublishMilestoneAsync(
+            "REG001",
+            savedJadwal!.JadwalRadId,
+            "Scheduled",
+            It.IsAny<string>(),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Theory]
+    [InlineData(RadOrderStatusEnum.Requested)]
+    [InlineData(RadOrderStatusEnum.Charged)]
+    public async Task Handle_WhenOrderAlreadyHasActiveSchedule_ThrowsInvalidOperationException(RadOrderStatusEnum status)
+    {
+        // Arrange
+        var order = CreateTestOrder(modality: RadModalityEnum.CT, status: status);
+        var existingJadwal = RadJadwalModel.Create(
+            orderId: order.OrderId,
+            orderNo: order.OrderNo,
+            patient: order.Patient,
+            modality: order.Modality,
+            scheduleNo: "SCH2611000099",
+            equipmentId: "EQ-CT01",
+            equipmentName: "CT Scan 64 Slice",
+            roomId: "RM-CT01",
+            roomName: "Ruang CT 1",
+            scheduleDate: new DateOnly(2026, 11, 27),
+            startTime: new TimeOnly(9, 0),
+            durationMinutes: 20,
+            audit: new AuditInfoType("RAD_ADMIN", _now));
+
+        _orderRepoMock.Setup(r => r.LoadEntity(It.Is<IRadOrderKey>(k => k.OrderId == order.OrderId)))
+            .Returns(MayBe.From(order));
+        _jadwalRepoMock.Setup(r => r.LoadActiveByOrderId(order.OrderId))
+            .Returns(MayBe.From(existingJadwal));
+
+        var cmd = CreateValidCmd();
+
+        // Act
+        var act = () => _sut.Handle(cmd, CancellationToken.None);
+
+        // Assert
+        await act.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("*sudah memiliki jadwal aktif*SCH2611000099*");
+        _jadwalRepoMock.Verify(r => r.SaveChanges(It.IsAny<RadJadwalModel>()), Times.Never);
+        _orderRepoMock.Verify(r => r.SaveChanges(It.IsAny<RadOrderModel>()), Times.Never);
     }
 
     [Fact]

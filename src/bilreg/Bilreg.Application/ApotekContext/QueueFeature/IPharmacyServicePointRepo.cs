@@ -30,5 +30,5 @@ public interface IPharmacyServicePointRepo :
     /// <summary>
     /// Mengambil seluruh titik layanan antrean pada depo farmasi tertentu.
     /// </summary>
-    IReadOnlyList<PharmacyServicePointModel> ListByDepo(string depoFarmasiId);
+    IReadOnlyList<PharmacyServicePointModel> ListByLayanan(string LayananId);
 }

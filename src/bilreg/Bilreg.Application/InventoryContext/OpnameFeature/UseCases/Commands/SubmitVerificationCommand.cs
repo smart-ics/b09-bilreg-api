@@ -38,7 +38,7 @@ public class SubmitVerificationHandler : IRequestHandler<SubmitVerificationComma
             throw new KeyNotFoundException($"Stock opname session with ID '{request.SessionId}' not found.");
 
         var session = maybe.Value;
-        session.SubmitVerification(request.VerifiedBy, request.VerifiedAt);
+        session.SubmitVerification(request.VerifiedBy, StockOpnameSessionModel.NormalizeToUtc(request.VerifiedAt));
         _sessionRepo.SaveChanges(session);
 
         return Task.FromResult(new SubmitVerificationResponse(

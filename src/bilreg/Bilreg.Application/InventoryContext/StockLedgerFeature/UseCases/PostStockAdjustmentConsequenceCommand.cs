@@ -1,6 +1,8 @@
 using Ardalis.GuardClauses;
 using Bilreg.Application.InventoryContext.OpnameFeature.Ports;
+using Bilreg.Application.InventoryContext.OpnameFeature.UseCases.Commands;
 using Bilreg.Application.InventoryContext.StockLedgerFeature.Ports;
+using Bilreg.Application.Shared;
 using Bilreg.Domain.InventoryContext.OpnameFeature;
 using Bilreg.Domain.InventoryContext.StockLedgerFeature;
 using MediatR;
@@ -39,36 +41,27 @@ public record PostStockAdjustmentConsequenceResult(
 public class PostStockAdjustmentConsequenceHandler
     : IRequestHandler<PostStockAdjustmentConsequenceCommand, PostStockAdjustmentConsequenceResult>
 {
-    private readonly IStockBatchRepo _batchRepo;
-    private readonly IStockMutasiRepo _mutasiRepo;
-    private readonly IStockLegacyBindingRepo _bindingRepo;
-    private readonly IStockLegacyScopeRepo _scopeRepo;
     private readonly ILegacyStockReadPort _legacyRead;
     private readonly IStockConsequenceUnitOfWork _uow;
     private readonly IStockOpnameAdjustmentRepo _adjustmentRepo;
-    private readonly LegacyFreshnessGate? _freshnessGate;
+    private readonly IOpnameItemInfoProvider? _itemInfoProvider;
+    private readonly IBusinessDateStatus? _businessDateStatus;
 
     public PostStockAdjustmentConsequenceHandler(
-        IStockBatchRepo batchRepo,
-        IStockMutasiRepo mutasiRepo,
-        IStockLegacyBindingRepo bindingRepo,
-        IStockLegacyScopeRepo scopeRepo,
         ILegacyStockReadPort legacyRead,
         IStockConsequenceUnitOfWork uow,
         IStockOpnameAdjustmentRepo adjustmentRepo,
-        LegacyFreshnessGate? freshnessGate = null)
+        IOpnameItemInfoProvider? itemInfoProvider = null,
+        IBusinessDateStatus? businessDateStatus = null)
     {
-        _batchRepo = batchRepo;
-        _mutasiRepo = mutasiRepo;
-        _bindingRepo = bindingRepo;
-        _scopeRepo = scopeRepo;
         _legacyRead = legacyRead;
         _uow = uow;
         _adjustmentRepo = adjustmentRepo;
-        _freshnessGate = freshnessGate;
+        _itemInfoProvider = itemInfoProvider;
+        _businessDateStatus = businessDateStatus;
     }
 
-    public async Task<PostStockAdjustmentConsequenceResult> Handle(
+    public Task<PostStockAdjustmentConsequenceResult> Handle(
         PostStockAdjustmentConsequenceCommand request,
         CancellationToken cancellationToken)
     {
@@ -82,24 +75,18 @@ public class PostStockAdjustmentConsequenceHandler
 
         if (itemsToAdjust.Count == 0)
         {
-            return new PostStockAdjustmentConsequenceResult(
+            return Task.FromResult(new PostStockAdjustmentConsequenceResult(
                 PostStockAdjustmentOutcomeEnum.Success,
                 request.SessionId,
-                []);
+                []));
         }
 
         using var trans = TransHelper.NewScope();
 
-        var batchesByNaturalKey = new Dictionary<(string BrgId, string DoId), StockBatchModel>();
-        var scopesByNaturalKey = new Dictionary<(string BrgId, string DoId), StockLegacyScopeModel>();
-        var mutasiInserts = new List<StockMovementModel>();
-        var bindingInserts = new List<StockLegacyBindingModel>();
         var legacyOps = new List<LegacyStockWriteOperation>();
         var adjustmentRecords = new List<StockOpnameAdjustmentModel>();
         var legacyDepletions = new Dictionary<string, decimal>(StringComparer.Ordinal);
-        var candidateAllocatedTracker = new Dictionary<string, decimal>(StringComparer.Ordinal);
-
-        var executedAt = DateTime.Now;
+        var executedAt = _businessDateStatus?.SystemNow ?? DateTime.Now;
 
         foreach (var item in itemsToAdjust)
         {
@@ -108,322 +95,259 @@ public class PostStockAdjustmentConsequenceHandler
             var tglEd = DateTime.TryParse(item.ExpiredDate, out var parsedEd)
                 ? parsedEd.Date
                 : StockLedgerSentinel.EmptyDate;
-            var adjustmentId = NunaId.NewLegacyCompact("AJ");
+            var adjustmentId = LegacyStockIdGenerator.NextId("AJ");
 
             if (item.AdjustmentQty > 0)
             {
-                // Surplus: AJ_PLUS (16)
-                var effectiveHpp = item.Hpp;
-                if (effectiveHpp <= 0)
-                {
-                    var locBalances = _legacyRead.ListBalancesAtLocation(item.BrgId, request.LayananId);
-                    var activeHpp = locBalances.FirstOrDefault(b => b.Hpp > 0)?.Hpp;
-                    if (!activeHpp.HasValue || activeHpp.Value <= 0)
-                    {
-                        var globalBalances = _legacyRead.ListBalances(item.BrgId, string.Empty);
-                        activeHpp = globalBalances.FirstOrDefault(b => b.Hpp > 0)?.Hpp;
-                    }
-                    if (activeHpp.HasValue && activeHpp.Value > 0)
-                    {
-                        effectiveHpp = activeHpp.Value;
-                    }
-                }
-
-                var brgMasukReffId = adjustmentId;
-
-                var batch = GetOrLoadBatch(item.BrgId, brgMasukReffId, effectiveHpp, executedAt, batchesByNaturalKey, poReffId: adjustmentId);
-                var lokasi = batch.IncreaseLokasi(request.LayananId, tglEd, item.AdjustmentQty, item.BatchNo);
-
-                var legacyBukuId = NunaId.NewLegacyCompact("BK");
-                var legacyStokId = NunaId.NewLegacyCompact("ST");
-
-                var mutasi = StockMovementModel.CreateInbound(
-                    lokasi.StokLokasiId,
-                    batch.StokBatchId,
-                    item.BrgId,
-                    brgMasukReffId,
+                var adjModel = BuildSurplusOperations(
+                    request.SessionId,
                     request.LayananId,
+                    item,
+                    adjustmentId,
                     tglEd,
-                    adjustmentId,
-                    MovementKindEnum.AdjustmentPlus,
-                    item.AdjustmentQty,
-                    effectiveHpp,
-                    executedAt);
-
-                mutasiInserts.Add(mutasi);
-
-                var binding = StockLegacyBindingModel.CreateMutasiBuku(
-                    mutasi.StokMutasiId,
-                    legacyBukuId,
-                    adjustmentId,
-                    lokasi.StokLokasiId,
-                    legacyStokId);
-
-                bindingInserts.Add(binding);
-
-                legacyOps.Add(new LegacyInboundWriteOperation(new LegacyInboundWriteRequest(
-                    BrgId: item.BrgId,
-                    BrgMasukReffId: brgMasukReffId,
-                    LayananId: request.LayananId,
-                    Qty: item.AdjustmentQty,
-                    Hpp: effectiveHpp,
-                    TglEd: tglEd,
-                    TglMasuk: executedAt,
-                    TglMutasi: executedAt,
-                    TrsReffId: adjustmentId,
-                    MovementKindString: "AJ_PLUS",
-                    PoReffId: adjustmentId,
-                    NoBatch: item.BatchNo,
-                    SatuanId: item.SatuanId,
-                    LegacyBukuId: legacyBukuId,
-                    LegacyStokId: legacyStokId)));
-
-                var scopeModel = GetOrLoadScope(item.BrgId, brgMasukReffId, scopesByNaturalKey);
-                scopeModel.MarkAligned(executedAt, legacyBukuId, executedAt);
-
-                var adjModel = StockOpnameAdjustmentModel.Create(
-                    adjustmentId: adjustmentId,
-                    sessionId: request.SessionId,
-                    brgId: item.BrgId,
-                    batchNo: item.BatchNo ?? string.Empty,
-                    expiredDate: item.ExpiredDate ?? string.Empty,
-                    layananId: request.LayananId,
-                    adjustmentQty: item.AdjustmentQty,
-                    baseSatuanId: item.SatuanId ?? string.Empty,
-                    hpp: effectiveHpp,
-                    stokMutasiId: mutasi.StokMutasiId,
-                    legacyBukuId: legacyBukuId,
-                    movementKind: (int)MovementKindEnum.AdjustmentPlus,
-                    executedAt: executedAt,
-                    executedBy: executedBy);
-
+                    executedAt,
+                    executedBy,
+                    legacyOps);
                 adjustmentRecords.Add(adjModel);
             }
             else
             {
-                // Deficit: AJ_MIN (18) with Tuple Preferred + FEFO Fallback (TD-10)
-                var neededDeficit = Math.Abs(item.AdjustmentQty);
-                var remainingDeficit = neededDeficit;
-
-                var candidates = _batchRepo.ListAllocationCandidates(item.BrgId, request.LayananId).ToList();
-
-                decimal GetAvailable(LocationStockBalanceModel c)
-                {
-                    var alreadyUsed = candidateAllocatedTracker.GetValueOrDefault(c.StokLokasiId, 0m);
-                    return Math.Max(0m, c.QtySisa - alreadyUsed);
-                }
-
-                var allocations = new List<(LocationStockBalanceModel Candidate, decimal DeductQty)>();
-
-                // 1. Preferred batch matching BatchNo and ExpiredDate
-                var preferred = candidates.FirstOrDefault(c =>
-                    string.Equals(c.NoBatch, item.BatchNo, StringComparison.OrdinalIgnoreCase)
-                    && (tglEd == StockLedgerSentinel.EmptyDate || c.TglEd == tglEd)
-                    && GetAvailable(c) > 0);
-
-                if (preferred is null)
-                {
-                    preferred = candidates.FirstOrDefault(c =>
-                        string.Equals(c.NoBatch, item.BatchNo, StringComparison.OrdinalIgnoreCase)
-                        && GetAvailable(c) > 0);
-                }
-
-                if (preferred is not null)
-                {
-                    var avail = GetAvailable(preferred);
-                    var take = Math.Min(remainingDeficit, avail);
-                    allocations.Add((preferred, take));
-                    candidateAllocatedTracker[preferred.StokLokasiId] =
-                        candidateAllocatedTracker.GetValueOrDefault(preferred.StokLokasiId, 0m) + take;
-                    remainingDeficit -= take;
-                }
-
-                // 2. FEFO fallback across other batches
-                if (remainingDeficit > 0)
-                {
-                    var fallbackCandidates = candidates
-                        .Where(c => (preferred is null || c.StokLokasiId != preferred.StokLokasiId) && GetAvailable(c) > 0)
-                        .OrderBy(c => c.TglEd)
-                        .ThenBy(c => c.TglMasuk)
-                        .ToList();
-
-                    foreach (var fb in fallbackCandidates)
-                    {
-                        if (remainingDeficit <= 0) break;
-                        var avail = GetAvailable(fb);
-                        var take = Math.Min(remainingDeficit, avail);
-                        allocations.Add((fb, take));
-                        candidateAllocatedTracker[fb.StokLokasiId] =
-                            candidateAllocatedTracker.GetValueOrDefault(fb.StokLokasiId, 0m) + take;
-                        remainingDeficit -= take;
-                    }
-                }
-
-                if (remainingDeficit > 0)
-                {
-                    throw new InvalidOperationException(
-                        $"Insufficient stock for BrgId '{item.BrgId}' at location '{request.LayananId}' " +
-                        $"to deduct deficit of {neededDeficit}. Shortfall: {remainingDeficit}.");
-                }
-
-                string primaryMutasiId = string.Empty;
-                string primaryLegacyBukuId = string.Empty;
-
-                foreach (var (cand, deductQty) in allocations)
-                {
-                    var batch = GetOrLoadBatch(item.BrgId, cand.BrgMasukReffId, item.Hpp, executedAt, batchesByNaturalKey);
-                    batch.DecreaseLokasi(request.LayananId, cand.TglEd, deductQty);
-
-                    // Deplete legacy balances
-                    var legacyBalances = _legacyRead.ListBalances(item.BrgId, cand.BrgMasukReffId)
-                        .Where(b => b.LayananId == request.LayananId && b.TglEd == cand.TglEd)
-                        .Select(b =>
-                        {
-                            var alreadyDep = legacyDepletions.GetValueOrDefault(b.LegacyStokId, 0m);
-                            return (b.LegacyStokId, QtySisa: b.QtySisa - alreadyDep);
-                        })
-                        .Where(b => b.QtySisa > 0)
-                        .OrderBy(b => b.LegacyStokId, StringComparer.Ordinal)
-                        .ToList();
-
-                    var remainingToDeplete = deductQty;
-                    var legacyStokIdForBinding = string.Empty;
-
-                    foreach (var lb in legacyBalances)
-                    {
-                        if (remainingToDeplete <= 0) break;
-                        var slice = Math.Min(remainingToDeplete, lb.QtySisa);
-                        remainingToDeplete -= slice;
-                        legacyDepletions[lb.LegacyStokId] =
-                            legacyDepletions.GetValueOrDefault(lb.LegacyStokId, 0m) + slice;
-                        legacyOps.Add(new LegacyStokDepleteWriteOperation(
-                            new LegacyStokDepleteRequest(lb.LegacyStokId, slice)));
-                        if (string.IsNullOrEmpty(legacyStokIdForBinding))
-                            legacyStokIdForBinding = lb.LegacyStokId;
-                    }
-
-                    var legacyBukuId = NunaId.NewLegacyCompact("BK");
-                    legacyOps.Add(new LegacyOutboundBukuWriteOperation(new LegacyOutboundBukuWriteRequest(
-                        BrgId: item.BrgId,
-                        BrgMasukReffId: cand.BrgMasukReffId,
-                        LayananId: request.LayananId,
-                        QtyOut: deductQty,
-                        Hpp: batch.Hpp,
-                        TglEd: cand.TglEd,
-                        TglMutasi: executedAt,
-                        TrsReffId: adjustmentId,
-                        MovementKindString: "AJ_MIN",
-                        NoBatch: cand.NoBatch,
-                        SatuanId: item.SatuanId,
-                        LegacyBukuId: legacyBukuId)));
-
-                    var mutasi = StockMovementModel.CreateOutbound(
-                        cand.StokLokasiId,
-                        batch.StokBatchId,
-                        item.BrgId,
-                        cand.BrgMasukReffId,
-                        request.LayananId,
-                        cand.TglEd,
-                        adjustmentId,
-                        MovementKindEnum.AdjustmentMinus,
-                        deductQty,
-                        batch.Hpp,
-                        executedAt);
-
-                    mutasiInserts.Add(mutasi);
-
-                    var binding = StockLegacyBindingModel.CreateMutasiBuku(
-                        mutasi.StokMutasiId,
-                        legacyBukuId,
-                        adjustmentId,
-                        cand.StokLokasiId,
-                        legacyStokIdForBinding);
-
-                    bindingInserts.Add(binding);
-
-                    var scopeModel = GetOrLoadScope(item.BrgId, cand.BrgMasukReffId, scopesByNaturalKey);
-                    scopeModel.MarkAligned(executedAt, legacyBukuId, executedAt);
-
-                    if (string.IsNullOrEmpty(primaryMutasiId))
-                        primaryMutasiId = mutasi.StokMutasiId;
-                    if (string.IsNullOrEmpty(primaryLegacyBukuId))
-                        primaryLegacyBukuId = legacyBukuId;
-                }
-
-                var adjModel = StockOpnameAdjustmentModel.Create(
-                    adjustmentId: adjustmentId,
-                    sessionId: request.SessionId,
-                    brgId: item.BrgId,
-                    batchNo: item.BatchNo ?? string.Empty,
-                    expiredDate: item.ExpiredDate ?? string.Empty,
-                    layananId: request.LayananId,
-                    adjustmentQty: item.AdjustmentQty,
-                    baseSatuanId: item.SatuanId ?? string.Empty,
-                    hpp: item.Hpp,
-                    stokMutasiId: primaryMutasiId,
-                    legacyBukuId: primaryLegacyBukuId,
-                    movementKind: (int)MovementKindEnum.AdjustmentMinus,
-                    executedAt: executedAt,
-                    executedBy: executedBy);
-
+                var adjModel = BuildDeficitOperations(
+                    request.SessionId,
+                    request.LayananId,
+                    item,
+                    adjustmentId,
+                    tglEd,
+                    executedAt,
+                    executedBy,
+                    legacyDepletions,
+                    legacyOps);
                 adjustmentRecords.Add(adjModel);
             }
         }
 
+        var draftUserId = itemsToAdjust
+            .Select(x => x.ExecutedBy)
+            .FirstOrDefault(x => !string.IsNullOrWhiteSpace(x)) ?? "SYSTEM";
+
         var draft = new StockConsequenceDraft(
-            BatchUpserts: batchesByNaturalKey.Values.Distinct().ToList(),
-            MutasiInserts: mutasiInserts,
-            BindingInserts: bindingInserts,
-            ScopeUpdates: scopesByNaturalKey.Values.Distinct().ToList(),
+            BatchUpserts: [],
+            MutasiInserts: [],
+            BindingInserts: [],
+            ScopeUpdates: [],
             LegacyOperations: legacyOps,
-            UserId: itemsToAdjust.FirstOrDefault()?.ExecutedBy ?? "SYSTEM");
+            UserId: draftUserId);
 
         _uow.Commit(draft);
         _adjustmentRepo.Insert(adjustmentRecords);
 
         trans.Complete();
 
-        return new PostStockAdjustmentConsequenceResult(
+        return Task.FromResult(new PostStockAdjustmentConsequenceResult(
             PostStockAdjustmentOutcomeEnum.Success,
             request.SessionId,
-            adjustmentRecords);
+            adjustmentRecords));
     }
 
-    private StockBatchModel GetOrLoadBatch(
-        string brgId,
-        string brgMasukReffId,
-        decimal hpp,
-        DateTime now,
-        Dictionary<(string BrgId, string DoId), StockBatchModel> cache,
-        string? poReffId = null)
+    private StockOpnameAdjustmentModel BuildSurplusOperations(
+        string sessionId,
+        string layananId,
+        StockAdjustmentItemRequest item,
+        string adjustmentId,
+        DateTime tglEd,
+        DateTime executedAt,
+        string executedBy,
+        List<LegacyStockWriteOperation> legacyOps)
     {
-        if (cache.TryGetValue((brgId, brgMasukReffId), out var existing))
-            return existing;
+        var effectiveHpp = ResolveSurplusHpp(item.BrgId, layananId, item.Hpp);
+        var legacyBukuId = LegacyStockIdGenerator.NextId("BK");
+        var legacyStokId = LegacyStockIdGenerator.NextId("ST");
 
-        var loaded = _batchRepo.LoadByNaturalKey(brgId, brgMasukReffId);
-        var batch = loaded.HasValue
-            ? loaded.Value
-            : StockBatchModel.Create(brgId, brgMasukReffId, hpp, now, poReffId);
+        legacyOps.Add(new LegacyInboundWriteOperation(new LegacyInboundWriteRequest(
+            BrgId: item.BrgId,
+            BrgMasukReffId: adjustmentId,
+            LayananId: layananId,
+            Qty: item.AdjustmentQty,
+            Hpp: effectiveHpp,
+            TglEd: tglEd,
+            TglMasuk: executedAt,
+            TglMutasi: executedAt,
+            TrsReffId: adjustmentId,
+            MovementKindString: "AJ_PLUS",
+            PoReffId: adjustmentId,
+            NoBatch: item.BatchNo,
+            SatuanId: item.SatuanId,
+            LegacyBukuId: legacyBukuId,
+            LegacyStokId: legacyStokId)));
 
-        cache[(brgId, brgMasukReffId)] = batch;
-        return batch;
+        return StockOpnameAdjustmentModel.Create(
+            adjustmentId: adjustmentId,
+            sessionId: sessionId,
+            brgId: item.BrgId,
+            batchNo: item.BatchNo ?? string.Empty,
+            expiredDate: item.ExpiredDate ?? string.Empty,
+            layananId: layananId,
+            adjustmentQty: item.AdjustmentQty,
+            baseSatuanId: item.SatuanId ?? string.Empty,
+            hpp: effectiveHpp,
+            stokMutasiId: string.Empty,
+            legacyBukuId: legacyBukuId,
+            movementKind: (int)MovementKindEnum.AdjustmentPlus,
+            executedAt: executedAt,
+            executedBy: executedBy);
     }
 
-    private StockLegacyScopeModel GetOrLoadScope(
-        string brgId,
-        string brgMasukReffId,
-        Dictionary<(string BrgId, string DoId), StockLegacyScopeModel> cache)
+    private decimal ResolveSurplusHpp(string brgId, string layananId, decimal inputHpp)
     {
-        if (cache.TryGetValue((brgId, brgMasukReffId), out var existing))
-            return existing;
+        if (inputHpp > 0)
+            return inputHpp;
 
-        var key = StockLegacyScopeModel.Key(brgId, brgMasukReffId);
-        var loaded = _scopeRepo.LoadEntity(key);
-        var scope = loaded.HasValue
-            ? loaded.Value
-            : StockLegacyScopeModel.CreateNotAligned(brgId, brgMasukReffId);
+        var locBalances = _legacyRead.ListBalancesAtLocation(brgId, layananId);
+        var activeHpp = locBalances.FirstOrDefault(b => b.Hpp > 0)?.Hpp;
+        if (activeHpp.HasValue && activeHpp.Value > 0)
+            return activeHpp.Value;
 
-        cache[(brgId, brgMasukReffId)] = scope;
-        return scope;
+        var providerHpp = _itemInfoProvider?.GetHpp(brgId);
+        return providerHpp.HasValue && providerHpp.Value > 0
+            ? providerHpp.Value
+            : inputHpp;
+    }
+
+    private StockOpnameAdjustmentModel BuildDeficitOperations(
+        string sessionId,
+        string layananId,
+        StockAdjustmentItemRequest item,
+        string adjustmentId,
+        DateTime tglEd,
+        DateTime executedAt,
+        string executedBy,
+        Dictionary<string, decimal> legacyDepletions,
+        List<LegacyStockWriteOperation> legacyOps)
+    {
+        var neededDeficit = Math.Abs(item.AdjustmentQty);
+        var rawBalances = _legacyRead.ListBalancesAtLocation(item.BrgId, layananId);
+        var allocations = AllocateDeficitBalances(
+            rawBalances,
+            item.BrgId,
+            layananId,
+            item.BatchNo,
+            tglEd,
+            neededDeficit,
+            legacyDepletions);
+
+        var primaryLegacyBukuId = string.Empty;
+
+        foreach (var (lb, slice) in allocations)
+        {
+            legacyOps.Add(new LegacyStokDepleteWriteOperation(
+                new LegacyStokDepleteRequest(lb.LegacyStokId, slice)));
+
+            var legacyBukuId = LegacyStockIdGenerator.NextId("BK");
+            legacyOps.Add(new LegacyOutboundBukuWriteOperation(new LegacyOutboundBukuWriteRequest(
+                BrgId: item.BrgId,
+                BrgMasukReffId: lb.BrgMasukReffId,
+                LayananId: layananId,
+                QtyOut: slice,
+                Hpp: lb.Hpp > 0 ? lb.Hpp : item.Hpp,
+                TglEd: lb.TglEd,
+                TglMutasi: executedAt,
+                TrsReffId: adjustmentId,
+                MovementKindString: "AJ_MIN",
+                PoReffId: lb.PoReffId,
+                NoBatch: lb.NoBatch,
+                SatuanId: !string.IsNullOrWhiteSpace(item.SatuanId) ? item.SatuanId : lb.SatuanId,
+                LegacyBukuId: legacyBukuId)));
+
+            if (string.IsNullOrEmpty(primaryLegacyBukuId))
+                primaryLegacyBukuId = legacyBukuId;
+        }
+
+        return StockOpnameAdjustmentModel.Create(
+            adjustmentId: adjustmentId,
+            sessionId: sessionId,
+            brgId: item.BrgId,
+            batchNo: item.BatchNo ?? string.Empty,
+            expiredDate: item.ExpiredDate ?? string.Empty,
+            layananId: layananId,
+            adjustmentQty: item.AdjustmentQty,
+            baseSatuanId: item.SatuanId ?? string.Empty,
+            hpp: item.Hpp,
+            stokMutasiId: string.Empty,
+            legacyBukuId: primaryLegacyBukuId,
+            movementKind: (int)MovementKindEnum.AdjustmentMinus,
+            executedAt: executedAt,
+            executedBy: executedBy);
+    }
+
+    private static List<(LegacyStockBalanceReadModel Balance, decimal Slice)> AllocateDeficitBalances(
+        IReadOnlyList<LegacyStockBalanceReadModel> rawBalances,
+        string brgId,
+        string layananId,
+        string batchNo,
+        DateTime tglEd,
+        decimal neededDeficit,
+        Dictionary<string, decimal> legacyDepletions)
+    {
+        decimal GetAvailable(LegacyStockBalanceReadModel b) =>
+            Math.Max(0m, b.QtySisa - legacyDepletions.GetValueOrDefault(b.LegacyStokId, 0m));
+
+        var remainingDeficit = neededDeficit;
+        var allocations = new List<(LegacyStockBalanceReadModel Balance, decimal Slice)>();
+        var targetBatchNo = batchNo?.Trim() ?? string.Empty;
+
+        // Priority 1: Tuple Preferred (matching NoBatch case-insensitively and TglEd, or NoBatch when TglEd is EmptyDate)
+        var preferredCandidates = rawBalances
+            .Where(lb => GetAvailable(lb) > 0
+                && string.Equals(lb.NoBatch?.Trim() ?? string.Empty, targetBatchNo, StringComparison.OrdinalIgnoreCase)
+                && (tglEd == StockLedgerSentinel.EmptyDate || lb.TglEd == tglEd))
+            .OrderBy(lb => lb.TglEd)
+            .ThenBy(lb => lb.TglMasuk)
+            .ThenBy(lb => lb.LegacyStokId, StringComparer.Ordinal)
+            .ToList();
+
+        ConsumeCandidates(preferredCandidates, ref remainingDeficit, GetAvailable, allocations, legacyDepletions);
+
+        // Priority 2: FEFO Fallback across remaining positive tb_stok rows at location
+        if (remainingDeficit > 0)
+        {
+            var fallbackCandidates = rawBalances
+                .Where(lb => GetAvailable(lb) > 0)
+                .OrderBy(lb => lb.TglEd)
+                .ThenBy(lb => lb.TglMasuk)
+                .ThenBy(lb => lb.LegacyStokId, StringComparer.Ordinal)
+                .ToList();
+
+            ConsumeCandidates(fallbackCandidates, ref remainingDeficit, GetAvailable, allocations, legacyDepletions);
+        }
+
+        if (remainingDeficit > 0)
+        {
+            throw new InvalidOperationException(
+                $"Insufficient stock for BrgId '{brgId}' at location '{layananId}' " +
+                $"to deduct deficit of {neededDeficit}. Shortfall: {remainingDeficit}.");
+        }
+
+        return allocations;
+    }
+
+    private static void ConsumeCandidates(
+        IEnumerable<LegacyStockBalanceReadModel> candidates,
+        ref decimal remainingDeficit,
+        Func<LegacyStockBalanceReadModel, decimal> getAvailable,
+        List<(LegacyStockBalanceReadModel Balance, decimal Slice)> allocations,
+        Dictionary<string, decimal> legacyDepletions)
+    {
+        foreach (var lb in candidates)
+        {
+            if (remainingDeficit <= 0) break;
+            var avail = getAvailable(lb);
+            if (avail <= 0) continue;
+
+            var slice = Math.Min(remainingDeficit, avail);
+            allocations.Add((lb, slice));
+            legacyDepletions[lb.LegacyStokId] =
+                legacyDepletions.GetValueOrDefault(lb.LegacyStokId, 0m) + slice;
+            remainingDeficit -= slice;
+        }
     }
 }

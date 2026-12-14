@@ -49,6 +49,8 @@ public record LayananType : ILayananKey
     public InstalasiDkType InstalasiDk { get; init; }
     public UnitReff UnitPcc { get; init; }
     public PoliBpjsReff PoliBpjs { get; init;  }
+    public string DokterId { get; init; } = string.Empty;
+    public string DokterName { get; init; } = string.Empty;
     
     #endregion
     

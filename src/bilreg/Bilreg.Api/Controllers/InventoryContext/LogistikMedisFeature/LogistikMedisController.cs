@@ -26,6 +26,20 @@ public class LogistikMedisController : ControllerBase
         return Ok(new JSendOk(response));
     }
 
+    [HttpGet("stok-lintas-unit")]
+    public async Task<IActionResult> StokLintasUnit(
+        [FromQuery] string? brgIds = null,
+        [FromQuery] string? excludeLayananId = null)
+    {
+        var parsedBrgIds = (brgIds ?? string.Empty)
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        var query = new LogistikMedisCrossUnitStockQuery(parsedBrgIds, excludeLayananId);
+        var response = await _mediator.Send(query);
+        return Ok(new JSendOk(response));
+    }
+
     [HttpGet("order-mutasi/masuk/{layananTujuanId}/{tglYmd1}/{tglYmd2}")]
     public async Task<IActionResult> ListIncomingOrderMutasi(string layananTujuanId, string tglYmd1, string tglYmd2)
     {

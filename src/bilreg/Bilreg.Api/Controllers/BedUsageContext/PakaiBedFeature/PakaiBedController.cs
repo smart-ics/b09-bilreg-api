@@ -146,9 +146,44 @@ public class PakaiBedController : ControllerBase
         var effectiveUserId = !string.IsNullOrWhiteSpace(req.UserId)
             ? req.UserId
             : (User?.Identity?.Name ?? "SYSTEM");
-        var cmd = new PakaiBedVoidCommand(req.PakaiBedId, effectiveUserId, effectiveReason, userAgent, remoteIpAddress, req.CancelScope);
-        await _mediator.Send(cmd);
-        return Ok(new JSendOk("Done"));
+        var cmd = new PakaiBedVoidCommand(
+            req.PakaiBedId,
+            effectiveUserId,
+            effectiveReason,
+            userAgent,
+            remoteIpAddress,
+            req.CancelScope,
+            req.ReturnToPreviousBed);
+        try
+        {
+            await _mediator.Send(cmd);
+            return Ok(new JSendOk("Done"));
+        }
+        catch (PreviousBedUnavailableException ex)
+        {
+            return Conflict(new
+            {
+                status = "fail",
+                code = ex.Code,
+                message = ex.Message,
+                data = new
+                {
+                    code = ex.Code,
+                    message = ex.Message,
+                    bedId = ex.BedId,
+                    bedStatus = ex.BedStatus
+                }
+            });
+        }
+    }
+
+    [HttpGet]
+    [Route("{pakaiBedId}/batal-preview")]
+    public async Task<IActionResult> BatalPreview(string pakaiBedId)
+    {
+        var query = new PakaiBedBatalPreviewQuery(pakaiBedId);
+        var response = await _mediator.Send(query);
+        return Ok(new JSendOk(response));
     }
 
     [HttpGet]
@@ -174,7 +209,8 @@ public class PakaiBedController : ControllerBase
         string? UserId = null,
         string? VoidReason = null,
         string? Reason = null,
-        string? CancelScope = null
+        string? CancelScope = null,
+        bool ReturnToPreviousBed = false
     );
 
     public record TransferToWardWaitingListRequest(

@@ -14,7 +14,8 @@ public record OrderMutasiGetResponse(string OrderMutasiId, string OrderMutasiDat
     string State, string Priority, LayananReff LayananOrder, LayananReff LayananTujuan,
     OrderMutasiApprovalGetResponse Approval, OrderMutasiApprovalGetResponse Rejection, string OrderNote, 
     IEnumerable<OrderMutasiItemGetResponse> ListItem,
-    string DecisionReason = "");
+    string DecisionReason = "",
+    string? ActiveDraftMutasiBrgId = null);
 
 public record OrderMutasiApprovalGetResponse(string UserId, string Date);
 
@@ -23,10 +24,14 @@ public record OrderMutasiItemGetResponse(int NoUrut, BrgReff Brg, decimal StokCu
 public class OrderMutasiGetHandler : IRequestHandler<OrderMutasiGetQuery, OrderMutasiGetResponse>
 {
     private readonly IOrderMutasiRepo _orderMutasiRepo;
+    private readonly IMutasiBrgRepo? _mutasiBrgRepo;
 
-    public OrderMutasiGetHandler(IOrderMutasiRepo orderMutasiRepo)
+    public OrderMutasiGetHandler(
+        IOrderMutasiRepo orderMutasiRepo,
+        IMutasiBrgRepo? mutasiBrgRepo = null)
     {
         _orderMutasiRepo = orderMutasiRepo;
+        _mutasiBrgRepo = mutasiBrgRepo;
     }
 
     public Task<OrderMutasiGetResponse> Handle(OrderMutasiGetQuery request, CancellationToken cancellationToken)
@@ -39,10 +44,11 @@ public class OrderMutasiGetHandler : IRequestHandler<OrderMutasiGetQuery, OrderM
                 onNone: () => throw new KeyNotFoundException($"OrderMutasi {request.OrderMutasiId} not found")
             );
 
-        return Task.FromResult(GenResponse(order));
+        var activeDraftId = _mutasiBrgRepo?.FindActiveDraftIdByOrderMutasi(order.OrderMutasiId);
+        return Task.FromResult(GenResponse(order, activeDraftId));
     }
 
-    private static OrderMutasiGetResponse GenResponse(OrderMutasiModel order)
+    private static OrderMutasiGetResponse GenResponse(OrderMutasiModel order, string? activeDraftMutasiBrgId)
     {
         var items = order.ListItem
             .Select(x => new OrderMutasiItemGetResponse(x.NoUrut, x.Brg, x.StokCurrent, x.Qty, x.QtyTerpenuhi, x.SisaBackorder, x.Satuan))
@@ -54,7 +60,7 @@ public class OrderMutasiGetHandler : IRequestHandler<OrderMutasiGetQuery, OrderM
         var result = new OrderMutasiGetResponse(order.OrderMutasiId, 
             order.OrderMutasiDate.ToString("yyyy-MM-dd HH:mm:ss"), order.State.ToString(), 
             order.Priority.ToString(),
-            order.LayananOrder, order.LayananTujuan, approval, rejection, order.OrderNote, items, order.DecisionReason);
+            order.LayananOrder, order.LayananTujuan, approval, rejection, order.OrderNote, items, order.DecisionReason, activeDraftMutasiBrgId);
         return result;
     }
 }

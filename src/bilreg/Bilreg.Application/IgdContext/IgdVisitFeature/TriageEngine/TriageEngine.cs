@@ -37,55 +37,90 @@ public class TriageMethodEngineResolver : ITriageMethodEngineResolver
     }
 }
 
+public record TriageComponentEvaluation(
+    TriageMethodEnum Method,
+    TriageLevelEnum Level,
+    TriageColorEnum Color,
+    int Score,
+    int AirwaysComponentScore,
+    int BreathingComponentScore,
+    int CirculationComponentScore,
+    int GcsComponentScore,
+    DateTime LastTriageAt,
+    DateTime? NextReTriageAt);
+
 public class AtsTriageEngine : ITriageMethodEngine
 {
     public TriageMethodEnum Method => TriageMethodEnum.Ats;
 
     public TriageEngineResult Calculate(AtsAssessmentType assessment, DateTime assessedAt)
     {
+        var eval = EvaluateDetailed(assessment, assessedAt);
+        return new TriageEngineResult(
+            Method: eval.Method,
+            Level: eval.Level,
+            Color: eval.Color,
+            LastTriageAt: eval.LastTriageAt,
+            NextReTriageAt: eval.NextReTriageAt);
+    }
+
+    public TriageComponentEvaluation EvaluateDetailed(AtsAssessmentType assessment, DateTime assessedAt)
+    {
+        var airwaysComponent = DetermineAirwaysScore(assessment.AirwaysScore);
+        var breathingComponent = DetermineBreathingOrCirculationScore(assessment.BreathingScore);
+        var circulationComponent = DetermineBreathingOrCirculationScore(assessment.BloodCirculationScore);
         var gcsTotal = assessment.GcsEyeScore + assessment.GcsMotorScore + assessment.GcsVoiceScore;
-        var maxScore = new[]
-        {
-            assessment.AirwaysScore,
-            assessment.BreathingScore,
-            assessment.BloodCirculationScore,
-            DetermineGcsSeverity(gcsTotal)
-        }.Max();
+        var gcsComponent = DetermineGcsSeverity(gcsTotal);
+
+        var maxScore = Math.Max(
+            Math.Max(airwaysComponent, breathingComponent),
+            Math.Max(circulationComponent, gcsComponent));
 
         var level = maxScore switch
         {
-            5 => TriageLevelEnum.Ats1,
-            4 => TriageLevelEnum.Ats2,
-            3 => TriageLevelEnum.Ats3,
-            2 => TriageLevelEnum.Ats4,
-            _ => TriageLevelEnum.Ats5
+            >= 4 => TriageLevelEnum.Ats1,
+            3 => TriageLevelEnum.Ats2,
+            2 => TriageLevelEnum.Ats3,
+            _ => TriageLevelEnum.Ats4
         };
 
         var color = level switch
         {
-            TriageLevelEnum.Ats1 or TriageLevelEnum.Ats2 => TriageColorEnum.Red,
-            TriageLevelEnum.Ats3 => TriageColorEnum.Yellow,
+            TriageLevelEnum.Ats1 => TriageColorEnum.Red,
+            TriageLevelEnum.Ats2 or TriageLevelEnum.Ats3 => TriageColorEnum.Yellow,
             TriageLevelEnum.Ats4 or TriageLevelEnum.Ats5 => TriageColorEnum.Green,
             _ => TriageColorEnum.Unknown,
         };
 
         var interval = level.ToReAssessmentInterval();
-        return new TriageEngineResult(
+        return new TriageComponentEvaluation(
             Method: Method,
             Level: level,
             Color: color,
+            Score: maxScore,
+            AirwaysComponentScore: airwaysComponent,
+            BreathingComponentScore: breathingComponent,
+            CirculationComponentScore: circulationComponent,
+            GcsComponentScore: gcsComponent,
             LastTriageAt: assessedAt,
             NextReTriageAt: interval.HasValue ? assessedAt.Add(interval.Value) : null);
     }
 
-    private static int DetermineGcsSeverity(int gcs)
+    private static int DetermineAirwaysScore(int airways) => airways == 0 ? 1 : 4;
+
+    private static int DetermineBreathingOrCirculationScore(int score) => score switch
     {
-        return gcs switch
-        {
-            <= 8 => 5,
-            <= 12 => 3,
-            < 15 => 1,
-            _ => 0
-        };
-    }
+        <= 0 => 1,
+        1 => 2,
+        2 => 3,
+        _ => 4
+    };
+
+    private static int DetermineGcsSeverity(int gcs) => gcs switch
+    {
+        > 14 => 1,
+        >= 13 => 2,
+        >= 9 => 3,
+        _ => 4
+    };
 }

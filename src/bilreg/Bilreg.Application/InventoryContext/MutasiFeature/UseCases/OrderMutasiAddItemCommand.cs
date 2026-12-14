@@ -2,6 +2,7 @@ using System.Text.Json.Serialization;
 using Ardalis.GuardClauses;
 using Bilreg.Application.AdmisiContext.LayananFeature;
 using Bilreg.Application.BrgContext.BrgFeature;
+using Bilreg.Application.InventoryContext.StockLedgerFeature.Ports;
 using Bilreg.Domain.AdmisiContext.LayananFeature;
 using Bilreg.Domain.BrgContext.BrgFeature;
 using Bilreg.Domain.InventoryContext.MutasiFeature;
@@ -37,7 +38,7 @@ public class OrderMutasiAddItemHandler : IRequestHandler<OrderMutasiAddItemComma
     private readonly IBrgRepo _brgRepo;
     private readonly ISatuanRepo _satuanRepo;
     private readonly ILayananRepo _layananRepo;
-    private readonly IStokLokasiDal? _stokLokasiDal;
+    private readonly ILegacyStockReadPort? _legacyStockReadPort;
     private readonly ITglJamProvider? _tglJamProvider;
 
     public OrderMutasiAddItemHandler(
@@ -45,14 +46,14 @@ public class OrderMutasiAddItemHandler : IRequestHandler<OrderMutasiAddItemComma
         IBrgRepo brgRepo,
         ISatuanRepo satuanRepo,
         ILayananRepo layananRepo,
-        IStokLokasiDal? stokLokasiDal = null,
+        ILegacyStockReadPort? legacyStockReadPort = null,
         ITglJamProvider? tglJamProvider = null)
     {
         _orderMutasiRepo = orderMutasiRepo;
         _brgRepo = brgRepo;
         _satuanRepo = satuanRepo;
         _layananRepo = layananRepo;
-        _stokLokasiDal = stokLokasiDal;
+        _legacyStockReadPort = legacyStockReadPort;
         _tglJamProvider = tglJamProvider;
     }
 
@@ -66,7 +67,10 @@ public class OrderMutasiAddItemHandler : IRequestHandler<OrderMutasiAddItemComma
 
         // BUILD
         var order = GetOrderDraft(request);
-        var stokCurrent = _stokLokasiDal?.ListAllocationCandidates(request.BrgId, request.LayananOrderId)?.Sum(x => x.QtySisa) ?? 0m;
+        var stokCurrent = _legacyStockReadPort?
+            .ListBalancesAtLocation(request.BrgId, request.LayananOrderId)?
+            .Where(x => x.QtySisa > 0)
+            .Sum(x => x.QtySisa) ?? 0m;
         var item = CreateItem(request, stokCurrent);
         order.AddItem(item);
 

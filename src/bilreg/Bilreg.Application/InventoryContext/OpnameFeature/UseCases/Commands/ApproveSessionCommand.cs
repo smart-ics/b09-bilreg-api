@@ -50,7 +50,7 @@ public class ApproveSessionHandler : IRequestHandler<ApproveSessionCommand, Appr
         using var trans = TransHelper.NewScope();
 
         var session = maybe.Value;
-        var domainEvent = session.Approve(request.ApprovedBy, request.ApprovedAt);
+        var domainEvent = session.Approve(request.ApprovedBy, StockOpnameSessionModel.NormalizeToUtc(request.ApprovedAt));
 
         _sessionRepo.SaveChanges(session);
 

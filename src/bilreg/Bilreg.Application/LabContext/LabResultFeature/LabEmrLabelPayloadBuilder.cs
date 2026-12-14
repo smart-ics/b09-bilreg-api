@@ -1,12 +1,14 @@
 using System.Globalization;
 using System.Text.Json;
+using Bilreg.Application.Shared.EmrLabelFeature;
 using Bilreg.Domain.LabContext.LabOrderFeature;
 using Bilreg.Domain.LabContext.LabResultFeature;
+using Bilreg.Domain.Shared.EmrLabelFeature;
 
 namespace Bilreg.Application.LabContext.LabResultFeature;
 
 /// <summary>
-/// Builds and serializes <see cref="LabEmrLabelSyncPayload"/> across PK, PA, and MICRO
+/// Builds and serializes <see cref="EmrLabelGenPayload"/> across PK, PA, and MICRO
 /// laboratory disciplines based on <see cref="LaboratoryServiceType"/>.
 /// </summary>
 public class LabEmrLabelPayloadBuilder : ILabEmrLabelPayloadBuilder
@@ -17,6 +19,7 @@ public class LabEmrLabelPayloadBuilder : ILabEmrLabelPayloadBuilder
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         PropertyNameCaseInsensitive = true,
         WriteIndented = false
     };
@@ -31,15 +34,17 @@ public class LabEmrLabelPayloadBuilder : ILabEmrLabelPayloadBuilder
         "MIC_RECOMMENDATION"
     };
 
-    public LabEmrLabelSyncPayload Build(LabOrderModel order, LabResultDocumentModel result)
+    public EmrLabelGenPayload Build(LabOrderModel order, LabResultDocumentModel result)
     {
         ArgumentNullException.ThrowIfNull(order);
         ArgumentNullException.ThrowIfNull(result);
 
         var discipline = ResolveDiscipline(order.ServiceType);
+        var labelTypeId = ResolveLabelTypeId(order.ServiceType);
         var regId = !string.IsNullOrWhiteSpace(order.ExecutionRegId)
             ? order.ExecutionRegId
             : order.Patient.RegId;
+        var tglJamHasil = ResolveTglJamHasil(result);
 
         var pkItems = order.ServiceType == LaboratoryServiceType.ClinicalPathology
             ? BuildPkItems(order, result)
@@ -53,7 +58,7 @@ public class LabEmrLabelPayloadBuilder : ILabEmrLabelPayloadBuilder
             ? BuildMicroPayload(order, result)
             : null;
 
-        return new LabEmrLabelSyncPayload
+        var syncPayload = new LabEmrLabelSyncPayload
         {
             ReffId = order.BillingTindakanId ?? string.Empty,
             RegId = regId ?? string.Empty,
@@ -64,7 +69,7 @@ public class LabEmrLabelPayloadBuilder : ILabEmrLabelPayloadBuilder
             ResultDocumentId = result.ResultDocumentId ?? string.Empty,
             VersionNo = result.VersionNo,
             Discipline = discipline,
-            TglJamHasil = ResolveTglJamHasil(result),
+            TglJamHasil = tglJamHasil,
             DokterPerujukId = order.DokterPerujukId ?? string.Empty,
             DokterPerujukName = order.DokterPerujukName ?? string.Empty,
             LayananPerujukId = order.LayananPerujukId ?? string.Empty,
@@ -78,12 +83,66 @@ public class LabEmrLabelPayloadBuilder : ILabEmrLabelPayloadBuilder
             PaPayload = paPayload,
             MicroPayload = microPayload
         };
+
+        var userrId = !string.IsNullOrWhiteSpace(result.VerifiedUserId)
+            ? result.VerifiedUserId
+            : (!string.IsNullOrWhiteSpace(result.RecordedUserId) ? result.RecordedUserId : "LabSystem");
+
+        return new EmrLabelGenPayload
+        {
+            RegId = regId ?? string.Empty,
+            ReffId = order.BillingTindakanId ?? string.Empty,
+            LabelTypeId = labelTypeId,
+            TglJam = tglJamHasil.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
+            Keterangan = BuildKeterangan(order),
+            UserrId = userrId,
+            Content = new EmrLabelContentPayload
+            {
+                ContentType = "json",
+                Value = syncPayload
+            }
+        };
     }
 
-    public string Serialize(LabEmrLabelSyncPayload payload)
+    public string BuildJson(LabOrderModel order, LabResultDocumentModel result)
+    {
+        var payload = Build(order, result);
+        return Serialize(payload);
+    }
+
+    public string Serialize(EmrLabelGenPayload payload)
     {
         ArgumentNullException.ThrowIfNull(payload);
         return JsonSerializer.Serialize(payload, JsonOptions);
+    }
+
+    private static string ResolveLabelTypeId(LaboratoryServiceType serviceType)
+        => serviceType switch
+        {
+            LaboratoryServiceType.ClinicalPathology => EmrLabelTypeEnum.LabResult.ToCode(),
+            LaboratoryServiceType.AnatomicalPathology => EmrLabelTypeEnum.PaResult.ToCode(),
+            LaboratoryServiceType.Microbiology => EmrLabelTypeEnum.MicrobiologyResult.ToCode(),
+            _ => throw new ArgumentOutOfRangeException(
+                nameof(serviceType),
+                serviceType,
+                $"Unsupported LaboratoryServiceType '{serviceType}'.")
+        };
+
+    private static string BuildKeterangan(LabOrderModel order)
+    {
+        var testNames = order.Items
+            .Select(x => x.LabTestName?.Trim())
+            .Where(x => !string.IsNullOrWhiteSpace(x))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        if (testNames.Count == 0)
+            return order.OrderNo ?? string.Empty;
+
+        var summary = string.Join(", ", testNames);
+        return string.IsNullOrWhiteSpace(order.OrderNo)
+            ? summary
+            : $"{order.OrderNo} - {summary}";
     }
 
     private static string ResolveDiscipline(LaboratoryServiceType serviceType)

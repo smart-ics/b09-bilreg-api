@@ -214,4 +214,74 @@ public class EmrLabelQueueProcessorTest
             x => x.DeleteEntity(It.Is<IEmrLabelOutboundQueueKey>(k => k.QueueId == item2.QueueId)),
             Times.Once);
     }
+
+    [Fact]
+    public async Task ProcessOne_DeleteOperation_Success_CallsGatewayDeleteAndDeletesQueueWithoutCallback()
+    {
+        var queue = EmrLabelOutboundQueueModel.Create(
+            regId: "RG00000001",
+            reffId: "TU0000000001",
+            labelTypeId: "09",
+            sourceContext: "Charge.Tindakan",
+            payloadJson: "{}",
+            targetEndpoint: "DELETE api/Label/LBL01JTEST",
+            createdAt: new DateTime(2026, 12, 9, 10, 0, 0));
+
+        _queueRepo
+            .Setup(x => x.LoadEntity(It.Is<IEmrLabelOutboundQueueKey>(k => k.QueueId == queue.QueueId)))
+            .Returns(MayBe.From(queue));
+        _gateway
+            .Setup(x => x.Delete("api/Label/LBL01JTEST", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new EmrLabelGatewayResult(true, null, null));
+
+        var handler = new Mock<IEmrLabelDeliveredHandler>();
+        handler.SetupGet(x => x.SourceContext).Returns("Charge.Tindakan");
+
+        var result = await CreateSut(handler.Object).ProcessOne(queue.QueueId);
+
+        result.Success.Should().BeTrue();
+        result.QueueId.Should().Be(queue.QueueId);
+        result.ErrorMessage.Should().BeNull();
+        result.EmrLabelId.Should().BeNull();
+
+        _gateway.Verify(x => x.Delete("api/Label/LBL01JTEST", It.IsAny<CancellationToken>()), Times.Once);
+        _gateway.Verify(
+            x => x.Send(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+        handler.Verify(
+            x => x.HandleAsync(It.IsAny<EmrLabelDeliveredEvent>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+        _queueRepo.Verify(
+            x => x.DeleteEntity(It.Is<IEmrLabelOutboundQueueKey>(k => k.QueueId == queue.QueueId)),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task ProcessOne_DeleteOperation_WhenGatewayFails_MarksFailedAndDoesNotDelete()
+    {
+        var queue = EmrLabelOutboundQueueModel.Create(
+            regId: "RG00000001",
+            reffId: "TU0000000001",
+            labelTypeId: "09",
+            sourceContext: "Charge.Tindakan",
+            payloadJson: "{}",
+            targetEndpoint: "DELETE api/Label/RG00000001/TU0000000001",
+            createdAt: new DateTime(2026, 12, 9, 10, 0, 0));
+
+        _queueRepo
+            .Setup(x => x.LoadEntity(It.Is<IEmrLabelOutboundQueueKey>(k => k.QueueId == queue.QueueId)))
+            .Returns(MayBe.From(queue));
+        _gateway
+            .Setup(x => x.Delete("api/Label/RG00000001/TU0000000001", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new EmrLabelGatewayResult(false, "HTTP 500 Internal Server Error"));
+
+        var result = await CreateSut().ProcessOne(queue.QueueId);
+
+        result.Success.Should().BeFalse();
+        result.ErrorMessage.Should().Be("HTTP 500 Internal Server Error");
+        queue.Status.Should().Be(EmrLabelQueueStatusEnum.Failed);
+        queue.RetryCount.Should().Be(1);
+        _queueRepo.Verify(x => x.DeleteEntity(It.IsAny<IEmrLabelOutboundQueueKey>()), Times.Never);
+        _queueRepo.Verify(x => x.SaveChanges(queue), Times.Exactly(2));
+    }
 }

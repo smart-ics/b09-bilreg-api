@@ -112,6 +112,17 @@ public class BookingCreateHandler : IRequestHandler<BookingCreateCmd, BookingCre
         var schedule = BookingScheduleResolver.Resolve(
             _featureResolver, _jadwalPraktekRepo, dokter, tglBerobat, jamMulai);
 
+        //  guard: prevent duplicate booking for same patient in the same doctor session
+        var existingDayBookings = _bookingRepo.ListDataTglBerobat(
+            new Periode(tglBerobat.ToDateTime(TimeOnly.MinValue))) ?? [];
+        var hasSameSessionBooking = existingDayBookings.Any(b =>
+            b.Dokter.PpaId == dokter.PpaId &&
+            b.JamPraktek == jamMulai &&
+            b.Person.IsSimilar(person));
+        if (hasSameSessionBooking)
+            throw new ArgumentException(
+                $"Pasien '{person.PersonName}' sudah memiliki booking aktif pada sesi dokter tersebut ({tglBerobat:yyyy-MM-dd} {jamMulai:HH:mm}).");
+
         //  create booking
         var booking = _featureResolver.UseResolver
             ? BookingModel.CreateLocalFromEffective(person, schedule.Effective, request.UserId, occurredAt)

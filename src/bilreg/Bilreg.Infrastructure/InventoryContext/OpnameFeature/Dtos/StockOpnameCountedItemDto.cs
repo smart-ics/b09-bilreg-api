@@ -51,6 +51,6 @@ public record StockOpnameCountedItemDto(
             expiredDate: ExpiredDate,
             baseSatuanId: BaseSatuanId,
             totalCountQty: TotalCountQty,
-            lastCountTime: LatestCountTime
+            lastCountTime: StockOpnameSessionModel.NormalizeToUtc(LatestCountTime)
         );
 }

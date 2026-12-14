@@ -35,7 +35,7 @@ public class LogistikMedisBffDal : ILogistikMedisBffDal
             LEFT JOIN tb_satuan dd ON aa.fs_kd_satuan = dd.fs_kd_satuan
             LEFT JOIN tb_grup_rek cc ON bb.fs_kd_grup_rek = cc.fs_kd_grup_rek
             WHERE aa.fs_kd_layanan = @layananId
-              AND aa.fn_qty > 0
+              AND aa.fn_qty >= 0
               AND bb.fb_aktif = 1
             ORDER BY aa.fd_tgl_ed ASC, aa.fs_kd_trs ASC
             """;
@@ -85,28 +85,26 @@ public class LogistikMedisBffDal : ILogistikMedisBffDal
     {
         const string sql = """
             SELECT
-                b.BrgId,
-                br.fs_nm_barang AS BrgName,
-                MAX(ISNULL(NULLIF(b.SatuanId, ''), ISNULL(st.fs_kd_satuan, ''))) AS SatuanId,
-                MAX(ISNULL(NULLIF(b.SatuanName, ''), ISNULL(st.fs_nm_satuan, ''))) AS SatuanName,
-                ISNULL(gr.fs_kd_grup_rek_dk, '') AS GroupRekDkId,
-                SUM(CASE WHEN b.Qty > b.QtyTerpenuhi THEN b.Qty - b.QtyTerpenuhi ELSE 0 END) AS Qty
-            FROM FARIN_OrderMutasi a
-            INNER JOIN FARIN_OrderMutasiItem b ON a.OrderMutasiId = b.OrderMutasiId
-            INNER JOIN tb_barang br ON b.BrgId = br.fs_kd_barang
+                a.BrgId,
+                ISNULL(NULLIF(a.BrgName, ''), br.fs_nm_barang) AS BrgName,
+                ISNULL(NULLIF(a.SatuanId, ''), ISNULL(st.fs_kd_satuan, '')) AS SatuanId,
+                ISNULL(NULLIF(a.SatuanName, ''), ISNULL(st.fs_nm_satuan, '')) AS SatuanName,
+                ISNULL(NULLIF(a.GroupRekDkId, ''), ISNULL(gr.fs_kd_grup_rek_dk, '')) AS GroupRekDkId,
+                (a.RequestQty - a.ReceivedQty) AS Qty
+            FROM BILRG_RequestStok a
+            INNER JOIN tb_barang br ON a.BrgId = br.fs_kd_barang
             LEFT JOIN tb_grup_rek gr ON br.fs_kd_grup_rek = gr.fs_kd_grup_rek
             OUTER APPLY (
                 SELECT TOP 1 bs.fs_kd_satuan, s.fs_nm_satuan
                 FROM tb_barang_satuan bs
                 LEFT JOIN tb_satuan s ON bs.fs_kd_satuan = s.fs_kd_satuan
-                WHERE bs.fs_kd_barang = b.BrgId
+                WHERE bs.fs_kd_barang = a.BrgId
                 ORDER BY bs.fn_nilai ASC
             ) st
-            WHERE a.LayananOrderId = @layananId
-              AND a.State IN (1, 2, 5)
+            WHERE a.LayananId = @layananId
+              AND a.IsClosed = 0
+              AND a.RequestQty > a.ReceivedQty
               AND br.fb_aktif = 1
-            GROUP BY b.BrgId, br.fs_nm_barang, ISNULL(gr.fs_kd_grup_rek_dk, '')
-            HAVING SUM(CASE WHEN b.Qty > b.QtyTerpenuhi THEN b.Qty - b.QtyTerpenuhi ELSE 0 END) > 0
             """;
 
         var dp = new DynamicParameters();

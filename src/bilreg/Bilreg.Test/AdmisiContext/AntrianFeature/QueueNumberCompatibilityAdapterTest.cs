@@ -92,7 +92,7 @@ public class QueueNumberCompatibilityAdapterTest
     }
 
     [Fact]
-    public void Release_ClearsSlotForReuse()
+    public void Release_MarksSlotAsBurnedAndNonReusable()
     {
         var detil = new AntrianMapDetilModel(5, "ANI", "P1", "BK1", "UMUM", true);
         var map = new AntrianMapModel(
@@ -102,7 +102,9 @@ public class QueueNumberCompatibilityAdapterTest
 
         _sut.Release(map, 5);
 
-        detil.IsFreeSlot().Should().BeTrue();
+        detil.IsFreeSlot().Should().BeFalse();
+        detil.IsTerpakai.Should().BeTrue();
+        detil.ReffId.Should().Be("-");
         detil.Flag.Should().Be("AUTO");
     }
 

@@ -42,4 +42,43 @@ public class TindakanEmrLabelUpdater : ITindakanEmrLabelUpdater
         using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
         conn.Execute(sql, dp);
     }
+
+    public string? GetEmrLabelId(string tindakanId)
+    {
+        Guard.Against.NullOrWhiteSpace(tindakanId, nameof(tindakanId));
+
+        const string sql = """
+            SELECT EmrLabelId
+            FROM BILRG_Tindakan
+            WHERE TindakanId = @TindakanId
+            """;
+
+        var dp = new DynamicParameters();
+        dp.AddParam("@TindakanId", SafeTruncate(tindakanId, 26), SqlDbType.VarChar);
+
+        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
+        var result = conn.QueryFirstOrDefault<string?>(sql, dp);
+        return string.IsNullOrWhiteSpace(result) ? null : result.Trim();
+    }
+
+    public bool TryUpdateEmrLabelIdIfActive(string tindakanId, string emrLabelId)
+    {
+        Guard.Against.NullOrWhiteSpace(tindakanId, nameof(tindakanId));
+        Guard.Against.NullOrWhiteSpace(emrLabelId, nameof(emrLabelId));
+
+        const string sql = """
+            UPDATE BILRG_Tindakan
+            SET EmrLabelId = @EmrLabelId
+            WHERE TindakanId = @TindakanId
+              AND VodDate = '3000-01-01'
+            """;
+
+        var dp = new DynamicParameters();
+        dp.AddParam("@TindakanId", SafeTruncate(tindakanId, 26), SqlDbType.VarChar);
+        dp.AddParam("@EmrLabelId", SafeTruncate(emrLabelId, 30), SqlDbType.VarChar);
+
+        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
+        var rowsAffected = conn.Execute(sql, dp);
+        return rowsAffected > 0;
+    }
 }

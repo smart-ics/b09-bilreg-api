@@ -127,7 +127,13 @@ public class PenjualanItemDal : IPenjualanItemDal
                 fs_kd_trs = @penjualanId
             """;
 
-        var dp = new { penjualanId, tglVoid, jamVoid, userVoid };
+        var dp = new
+        {
+            penjualanId = ToAnsi(penjualanId, 10),
+            tglVoid = ToAnsi(tglVoid, 10),
+            jamVoid = ToAnsi(jamVoid, 8),
+            userVoid = ToAnsi(userVoid, 10)
+        };
         ExecuteSql(sql, dp, conn, tx);
     }
 
@@ -138,7 +144,7 @@ public class PenjualanItemDal : IPenjualanItemDal
             WHERE fs_kd_trs = @PenjualanId
             """;
 
-        var dp = new { key.PenjualanId };
+        var dp = new { PenjualanId = ToAnsi(key.PenjualanId, 10) };
         ExecuteSql(sql, dp, conn, tx);
     }
 
@@ -208,7 +214,7 @@ public class PenjualanItemDal : IPenjualanItemDal
                 aa.fn_no_urut
             """;
 
-        var dp = new { filter.PenjualanId };
+        var dp = new { PenjualanId = ToAnsi(filter.PenjualanId, 10) };
         if (conn != null)
         {
             return conn.Query<PenjualanItemDto>(sql, dp, tx);
@@ -219,6 +225,9 @@ public class PenjualanItemDal : IPenjualanItemDal
             return localConn.Query<PenjualanItemDto>(sql, dp);
         }
     }
+
+    private static DbString ToAnsi(string? value, int columnLength) =>
+        new() { Value = value, IsAnsi = true, Length = Math.Max(columnLength, value?.Length ?? 0) };
 
     private void ExecuteSql(string sql, object param, SqlConnection? conn, SqlTransaction? tx)
     {

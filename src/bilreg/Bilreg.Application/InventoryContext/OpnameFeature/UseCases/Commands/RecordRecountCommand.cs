@@ -73,7 +73,9 @@ public class RecordRecountHandler : IRequestHandler<RecordRecountCommand, Record
         }
 
         // BR-SO-012: Reconstruct system quantity at recount time
-        var recountTime = request.RecountTime ?? DateTime.Now;
+        var recountTime = request.RecountTime.HasValue
+            ? StockOpnameSessionModel.NormalizeToUtc(request.RecountTime.Value)
+            : DateTime.UtcNow;
         var reconstructedBalances = await _reconstructionService.ReconstructBalancesAsync(
             session.LayananId,
             recountTime,

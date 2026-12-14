@@ -1,6 +1,8 @@
 using Ardalis.GuardClauses;
+using Bilreg.Application.InventoryContext.RequestStokFeature;
 using Bilreg.Application.Shared.AuditLogFeature;
 using Bilreg.Domain.InventoryContext.MutasiFeature;
+using Bilreg.Domain.InventoryContext.RequestStokFeature;
 using Bilreg.Domain.Shared.AuditLogFeature;
 using MediatR;
 using Nuna.Lib.ValidationHelper;
@@ -25,6 +27,8 @@ public class TerimaMutasiConfirmHandler : IRequestHandler<TerimaMutasiConfirmCom
     private readonly ISqlDatabase _sqlDatabase;
     private readonly IAuditRepo _auditRepo;
     private readonly ITglJamProvider? _tglJamProvider;
+    private readonly IRequestStokRepo? _requestStokRepo;
+    private readonly IRequestStokRefreshNotifier _refreshNotifier;
 
     public TerimaMutasiConfirmHandler(
         IMutasiBrgRepo mutasiBrgRepo,
@@ -32,7 +36,9 @@ public class TerimaMutasiConfirmHandler : IRequestHandler<TerimaMutasiConfirmCom
         ITerimaMutasiMovementService movementService,
         ISqlDatabase sqlDatabase,
         IAuditRepo auditRepo,
-        ITglJamProvider? tglJamProvider = null)
+        ITglJamProvider? tglJamProvider = null,
+        IRequestStokRepo? requestStokRepo = null,
+        IRequestStokRefreshNotifier? refreshNotifier = null)
     {
         _mutasiBrgRepo = mutasiBrgRepo;
         _terimaMutasiRepo = terimaMutasiRepo;
@@ -40,9 +46,11 @@ public class TerimaMutasiConfirmHandler : IRequestHandler<TerimaMutasiConfirmCom
         _sqlDatabase = sqlDatabase;
         _auditRepo = auditRepo;
         _tglJamProvider = tglJamProvider;
+        _requestStokRepo = requestStokRepo;
+        _refreshNotifier = refreshNotifier ?? new NullRequestStokRefreshNotifier();
     }
 
-    public Task<TerimaMutasiConfirmResponse> Handle(TerimaMutasiConfirmCommand request, CancellationToken cancellationToken)
+    public async Task<TerimaMutasiConfirmResponse> Handle(TerimaMutasiConfirmCommand request, CancellationToken cancellationToken)
     {
         Guard.Against.Null(request, nameof(request));
         Guard.Against.NullOrWhiteSpace(request.MutasiBrgId, nameof(request.MutasiBrgId));
@@ -51,6 +59,7 @@ public class TerimaMutasiConfirmHandler : IRequestHandler<TerimaMutasiConfirmCom
 
         TerimaMutasiConfirmResponse? response = null;
         AuditLog? auditLog = null;
+        var layananTujuanId = request.LayananPenerimaId.Trim();
 
         _sqlDatabase.ExecuteTransaction((conn, trans) =>
         {
@@ -66,6 +75,7 @@ public class TerimaMutasiConfirmHandler : IRequestHandler<TerimaMutasiConfirmCom
             if (!string.Equals(mutasi.LayananTujuan.LayananId?.Trim(), request.LayananPenerimaId.Trim(), StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException($"Unit penerima '{request.LayananPenerimaId}' tidak sesuai dengan unit tujuan mutasi '{mutasi.LayananTujuan.LayananId}'.");
 
+            layananTujuanId = mutasi.LayananTujuan.LayananId?.Trim() ?? request.LayananPenerimaId.Trim();
             var snapshotJson = AuditLogSnapshotJson.Serialize(mutasi);
             var receiveDate = _tglJamProvider?.Now ?? DateTime.Now;
 
@@ -95,6 +105,8 @@ public class TerimaMutasiConfirmHandler : IRequestHandler<TerimaMutasiConfirmCom
             _terimaMutasiRepo.SaveChanges(terimaMutasi, conn, trans);
             _mutasiBrgRepo.SaveChanges(mutasi, conn, trans);
 
+            UpdateOpenRequestStok(terimaMutasi, layananTujuanId, request.UserId, receiveDate, conn, trans);
+
             auditLog = AuditLog.Create(
                 request.UserId.Trim(),
                 receiveDate,
@@ -113,6 +125,57 @@ public class TerimaMutasiConfirmHandler : IRequestHandler<TerimaMutasiConfirmCom
             _auditRepo.SaveChanges(auditLog);
         }
 
-        return Task.FromResult(response!);
+        try
+        {
+            await _refreshNotifier.NotifyRefreshAsync(layananTujuanId, "TerimaMutasiConfirm", cancellationToken);
+        }
+        catch
+        {
+            // Best-effort notification after commit
+        }
+
+        return response!;
+    }
+
+    private void UpdateOpenRequestStok(
+        TerimaMutasiModel terimaMutasi,
+        string layananTujuanId,
+        string userId,
+        DateTime receiveDate,
+        System.Data.IDbConnection conn,
+        System.Data.IDbTransaction trans)
+    {
+        if (_requestStokRepo is null || string.IsNullOrWhiteSpace(layananTujuanId))
+            return;
+
+        var modelsToSave = new Dictionary<string, RequestStokModel>(StringComparer.OrdinalIgnoreCase);
+        var noOpenRequestBrgIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var item in terimaMutasi.ListItem)
+        {
+            var brgId = item.Brg.BrgId?.Trim();
+            if (string.IsNullOrWhiteSpace(brgId) || item.QtyTerima <= 0m || noOpenRequestBrgIds.Contains(brgId))
+                continue;
+
+            if (!modelsToSave.TryGetValue(brgId, out var reqStok))
+            {
+                var existing = _requestStokRepo.LoadByLayananBrgForUpdate(layananTujuanId, brgId, conn, trans);
+                if (!existing.HasValue || existing.Value.IsClosed)
+                {
+                    noOpenRequestBrgIds.Add(brgId);
+                    continue;
+                }
+
+                reqStok = existing.Value;
+                modelsToSave[brgId] = reqStok;
+            }
+
+            reqStok.Receive(item.QtyTerima, userId, receiveDate);
+        }
+
+        foreach (var model in modelsToSave.Values)
+        {
+            _requestStokRepo.SaveChanges(model, conn, trans);
+        }
     }
 }

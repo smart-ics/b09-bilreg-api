@@ -21,6 +21,7 @@ public interface ITrsBilling2Dal :
 public class TrsBilling2Dal : ITrsBilling2Dal
 {
     private readonly DatabaseOptions _opt;
+
     public TrsBilling2Dal(IOptions<DatabaseOptions> opt)
     {
         _opt = opt.Value;
@@ -48,8 +49,6 @@ public class TrsBilling2Dal : ITrsBilling2Dal
         var listBill2 = models.ToList();
         
         using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
-        conn.Open();
-        
         var result = conn.Execute(sql, listBill2.Select(item => new
         {
             fs_kd_trs = item.fs_kd_trs,
@@ -91,52 +90,65 @@ public class TrsBilling2Dal : ITrsBilling2Dal
     {
         var dp = new DynamicParameters();
         dp.AddParam("@fs_kd_trs", key.TrsBillingId, SqlDbType.VarChar);
-        return ListBill2Rows("aa.fs_kd_trs = @fs_kd_trs", dp, includeBillingJoin: false);
+        var sql = BuildSelectBill2Sql(string.Empty, "aa.fs_kd_trs = @fs_kd_trs");
+        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
+        return conn.Read<TaTrsBilling2Dto>(sql, dp);
     }
 
     public IEnumerable<TaTrsBilling2Dto> ListData(IRegKey key)
     {
         var dp = new DynamicParameters();
         dp.AddParam("@fs_kd_reg", key.RegId, SqlDbType.VarChar);
-        return ListBill2Rows("bill.fs_kd_reg = @fs_kd_reg", dp, includeBillingJoin: true);
-    }
 
-    private IEnumerable<TaTrsBilling2Dto> ListBill2Rows(
-        string whereClause,
-        DynamicParameters dp,
-        bool includeBillingJoin)
-    {
-        var billingJoin = includeBillingJoin
-            ? "INNER JOIN ta_trs_billing bill ON aa.fs_kd_trs = bill.fs_kd_trs"
-            : string.Empty;
+        var directBranchSql = BuildSelectBill2Sql(
+            "INNER JOIN ta_trs_billing bill ON aa.fs_kd_trs = bill.fs_kd_trs",
+            "bill.fs_kd_reg = @fs_kd_reg");
+
+        var mergedBranchSql = BuildSelectBill2Sql(
+            """
+            INNER JOIN ta_trs_billing bill ON aa.fs_kd_trs = bill.fs_kd_trs
+            INNER JOIN ta_trs_merge mrg ON bill.fs_kd_reg = mrg.fs_kd_reg_asal
+            """,
+            """
+            mrg.fs_kd_reg_merge = @fs_kd_reg
+            AND bill.fs_kd_reg <> @fs_kd_reg
+            """);
+
         var sql = $"""
-            SELECT
-                aa.fs_kd_trs, aa.fn_no_urut,
-                aa.fs_kd_jenis_bayar, aa.fn_trs_p, aa.fn_trs_n,
-
-                aa.fs_kd_trs_bayar, aa.fd_tgl_bayar, aa.fs_jam_bayar,
-                aa.fs_kd_petugas_kasir, aa.fs_kd_petugas_medis,
-                aa.fs_kd_detil_tarif, aa.fs_kd_grup_rek,
-                
-                aa.fs_kd_rek_ppdp, aa.fs_kd_rek_pdpt, aa.fs_kd_rek_disc, 
-                aa.fs_kd_rek_pdpt_lain, aa.fs_kd_rek_persediaan, aa.fs_kd_rek_tax, 
-                aa.fs_kd_rek_retur,
-
-                ISNULL(bb.fs_nm_detil_tarif, '') AS fs_nm_detil_tarif, 
-                ISNULL(cc.fs_nm_grup_rek, '') AS fs_nm_grup_rek, 
-                ISNULL(ee.fs_nm_peg, '') AS fs_nm_peg_kasir, 
-                ISNULL(dd.fs_nm_peg, '') AS fs_nm_peg_medis 
-            FROM
-                ta_trs_billing2 aa
-                {billingJoin}
-                LEFT JOIN ta_detil_tarif bb ON aa.fs_kd_detil_tarif = bb.fs_kd_detil_tarif
-                LEFT JOIN tb_grup_rek cc ON aa.fs_kd_grup_rek = cc.fs_kd_grup_rek
-                LEFT JOIN td_peg dd ON aa.fs_kd_petugas_medis = dd.fs_kd_peg
-                LEFT JOIN td_peg ee ON aa.fs_kd_petugas_kasir = ee.fs_kd_peg
-            WHERE
-                {whereClause}
+            {directBranchSql}
+            UNION ALL
+            {mergedBranchSql}
             """;
+
         using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
         return conn.Read<TaTrsBilling2Dto>(sql, dp);
     }
+
+    private static string BuildSelectBill2Sql(string extraJoins, string whereClause) => $"""
+        SELECT
+            aa.fs_kd_trs, aa.fn_no_urut,
+            aa.fs_kd_jenis_bayar, aa.fn_trs_p, aa.fn_trs_n,
+
+            aa.fs_kd_trs_bayar, aa.fd_tgl_bayar, aa.fs_jam_bayar,
+            aa.fs_kd_petugas_kasir, aa.fs_kd_petugas_medis,
+            aa.fs_kd_detil_tarif, aa.fs_kd_grup_rek,
+            
+            aa.fs_kd_rek_ppdp, aa.fs_kd_rek_pdpt, aa.fs_kd_rek_disc, 
+            aa.fs_kd_rek_pdpt_lain, aa.fs_kd_rek_persediaan, aa.fs_kd_rek_tax, 
+            aa.fs_kd_rek_retur,
+
+            ISNULL(bb.fs_nm_detil_tarif, '') AS fs_nm_detil_tarif, 
+            ISNULL(cc.fs_nm_grup_rek, '') AS fs_nm_grup_rek, 
+            ISNULL(ee.fs_nm_peg, '') AS fs_nm_peg_kasir, 
+            ISNULL(dd.fs_nm_peg, '') AS fs_nm_peg_medis 
+        FROM
+            ta_trs_billing2 aa
+            {extraJoins}
+            LEFT JOIN ta_detil_tarif bb ON aa.fs_kd_detil_tarif = bb.fs_kd_detil_tarif
+            LEFT JOIN tb_grup_rek cc ON aa.fs_kd_grup_rek = cc.fs_kd_grup_rek
+            LEFT JOIN td_peg dd ON aa.fs_kd_petugas_medis = dd.fs_kd_peg
+            LEFT JOIN td_peg ee ON aa.fs_kd_petugas_kasir = ee.fs_kd_peg
+        WHERE
+            {whereClause}
+        """;
 }

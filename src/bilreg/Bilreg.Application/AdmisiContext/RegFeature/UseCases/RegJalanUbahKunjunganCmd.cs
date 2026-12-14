@@ -224,7 +224,7 @@ public record RegJalanUbahKunjunganHandler : IRequestHandler<RegJalanUbahKunjung
             var prefix = string.IsNullOrWhiteSpace(emrRawPrefix) ? "-" : emrRawPrefix.Trim();
             var emrPayload = new AddAntrianEmrByRegCommand(
                 reg.RegId,
-                "-",
+                string.Empty,
                 reg.Pasien.PasienId,
                 reg.Pasien.PasienName,
                 reg.Layanan.LayananId,

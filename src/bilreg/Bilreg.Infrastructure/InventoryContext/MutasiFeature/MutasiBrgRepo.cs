@@ -105,6 +105,13 @@ public class MutasiBrgRepo : IMutasiBrgRepo
         _mutasiBrgItemDal.Insert(listItemDto, conn, trans);
     }
 
+    public string? FindActiveDraftIdByOrderMutasi(string orderMutasiId, IDbConnection? conn = null, IDbTransaction? trans = null)
+        => _mutasiBrgDal.FindActiveDraftIdByOrderMutasi(orderMutasiId, conn, trans);
+
+    public IReadOnlyDictionary<string, string> ListActiveDraftIdsByOrderMutasiIds(IEnumerable<string> orderMutasiIds)
+        => _mutasiBrgDal.ListActiveDraftIdsByOrderMutasiIds(orderMutasiIds)
+           ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
     private static MutasiBrgHeaderView MapToHeaderView(MutasiBrgDto dto)
     {
         return new MutasiBrgHeaderView(

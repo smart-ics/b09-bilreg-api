@@ -191,7 +191,13 @@ internal static class IgdVisitSmassGenerationHook
             GcsVoiceScore = triage.GcsVoiceScore,
             AtsLevel = triage.Level.ToCode(),
             TriageColor = triage.Color.ToCode(),
-            IsManualOverrideBlack = triage.IsManualOverrideBlack
+            IsManualOverrideBlack = triage.IsManualOverrideBlack,
+            Sistole = triage.Sistole,
+            Diastole = triage.Diastole,
+            HeartRate = triage.HeartRate,
+            RespiratoryRate = triage.RespiratoryRate,
+            Spo2 = triage.Spo2,
+            BodyTemp = triage.BodyTemp
         };
 }
 

@@ -92,7 +92,7 @@ public class TelaahCompletedAutoBpjsPenjualanHandler : INotificationHandler<Tela
 
             var entry = entryOpt.Value;
             var spOpt = _servicePointRepo.Get(entry.ServicePointId);
-            var depoId = spOpt.HasValue ? spOpt.Value.DepoFarmasiId : string.Empty;
+            var depoId = spOpt.HasValue ? spOpt.Value.LayananId : string.Empty;
 
             // 5. Periksa kelompok penjamin (BPJS/Asuransi vs Umum)
             var resepOpt = _resepRepo.LoadEntity(ResepModel.Key(notification.ResepId));

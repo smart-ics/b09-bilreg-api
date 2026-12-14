@@ -13,6 +13,7 @@ public interface IResepBrgDal :
     IDelete<IResepKey>,
     IListData<ResepBrgDto, IResepKey>
 {
+    IEnumerable<ResepBrgDto> ListByResepIds(IEnumerable<string> resepIds);
 }
 
 public class ResepBrgDal : IResepBrgDal
@@ -138,5 +139,49 @@ public class ResepBrgDal : IResepBrgDal
 
         using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
         return conn.Read<ResepBrgDto>(sql, dp) ?? [];
+    }
+
+    public IEnumerable<ResepBrgDto> ListByResepIds(IEnumerable<string> resepIds)
+    {
+        var ids = resepIds?.Where(x => !string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.OrdinalIgnoreCase).ToList() ?? [];
+        if (ids.Count == 0)
+            return [];
+
+        const string sql = """
+            SELECT
+                aa.fs_kd_trs AS ResepId,
+                CAST(aa.fn_no_urut AS DECIMAL(18,2)) AS NoUrut,
+                aa.fs_kd_barang AS BrgId,
+                aa.fs_nm_barang AS BrgName,
+                aa.fn_qty_barang AS Qty,
+                aa.fs_kd_satuan AS SatuanId,
+                CAST(aa.fn_iter_barang AS DECIMAL(18,2)) AS Iter,
+                aa.fb_racik AS IsRacik,
+                aa.fb_komponen AS IsKomponen,
+                aa.fs_kd_racik AS RacikId,
+                aa.fn_qty_racik AS Dosis,
+                aa.fs_racik_qty AS DosisTxt,
+                aa.fs_keterangan AS Signa,
+                aa.fs_etiket_desc AS Etiket,
+                CAST(aa.fn_etiket_qty AS DECIMAL(18,2)) AS Frequency,
+                aa.fn_etiket_hari AS UnitDose,
+                ISNULL(bb.fs_nm_satuan, '') AS SatuanName,
+                ISNULL(aa.fs_etiket_kd_pakai, '') AS Route,
+                ISNULL(aa.fs_etiket_catatan, '') AS MealRelation,
+                ISNULL(aa.fs_udd_waktu, '') AS UddTime,
+                aa.fb_void AS IsVoid
+            FROM
+                ta_trs_kartu_periksa3 aa
+                LEFT JOIN tb_satuan bb ON aa.fs_kd_satuan = bb.fs_kd_satuan
+            WHERE
+                aa.fs_kd_trs IN @ResepIds
+            ORDER BY
+                aa.fs_kd_trs,
+                aa.fn_no_urut
+            """;
+
+        var ansiIds = ids.Select(id => new DbString { Value = id, IsAnsi = true, Length = 20 }).ToList();
+        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
+        return conn.Query<ResepBrgDto>(sql, new { ResepIds = ansiIds }) ?? [];
     }
 }

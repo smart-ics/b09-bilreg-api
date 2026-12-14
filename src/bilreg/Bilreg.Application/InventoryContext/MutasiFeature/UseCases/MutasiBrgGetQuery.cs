@@ -44,15 +44,22 @@ public record MutasiBrgGetItemResponse(
     string ExpiredDate,
     decimal QtyKirim,
     string SatuanId,
-    string SatuanName);
+    string SatuanName,
+    decimal? QtyOrder = null,
+    decimal? QtyTerpenuhi = null,
+    decimal? SisaBackorder = null);
 
 public class MutasiBrgGetHandler : IRequestHandler<MutasiBrgGetQuery, MutasiBrgGetResponse>
 {
     private readonly IMutasiBrgRepo _mutasiBrgRepo;
+    private readonly IOrderMutasiRepo? _orderMutasiRepo;
 
-    public MutasiBrgGetHandler(IMutasiBrgRepo mutasiBrgRepo)
+    public MutasiBrgGetHandler(
+        IMutasiBrgRepo mutasiBrgRepo,
+        IOrderMutasiRepo? orderMutasiRepo = null)
     {
         _mutasiBrgRepo = mutasiBrgRepo;
+        _orderMutasiRepo = orderMutasiRepo;
     }
 
     public Task<MutasiBrgGetResponse> Handle(MutasiBrgGetQuery request, CancellationToken cancellationToken)
@@ -66,22 +73,60 @@ public class MutasiBrgGetHandler : IRequestHandler<MutasiBrgGetQuery, MutasiBrgG
                 onNone: () => throw new KeyNotFoundException($"MutasiBrg '{request.MutasiBrgId}' not found")
             );
 
-        return Task.FromResult(GenResponse(model));
+        var orderItemsByBrgId = LoadOrderItemsByBrgId(model.OrderMutasiId);
+        return Task.FromResult(GenResponse(model, orderItemsByBrgId));
     }
 
-    private static MutasiBrgGetResponse GenResponse(MutasiBrgModel model)
+    private Dictionary<string, OrderMutasiItemModel>? LoadOrderItemsByBrgId(string? orderMutasiId)
+    {
+        if (string.IsNullOrWhiteSpace(orderMutasiId) || orderMutasiId.Trim() == "-" || _orderMutasiRepo is null)
+            return null;
+
+        var order = _orderMutasiRepo.LoadEntity(OrderMutasiModel.Key(orderMutasiId))
+            .Match<OrderMutasiModel?>(
+                onSome: x => x,
+                onNone: () => null
+            );
+
+        if (order is null)
+            return null;
+
+        var map = new Dictionary<string, OrderMutasiItemModel>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in order.ListItem)
+        {
+            var brgId = item.Brg.BrgId;
+            if (!string.IsNullOrWhiteSpace(brgId) && !map.ContainsKey(brgId))
+                map[brgId] = item;
+        }
+
+        return map;
+    }
+
+    private static MutasiBrgGetResponse GenResponse(
+        MutasiBrgModel model,
+        IReadOnlyDictionary<string, OrderMutasiItemModel>? orderItemsByBrgId)
     {
         var items = model.ListItem
-            .Select(x => new MutasiBrgGetItemResponse(
-                x.NoUrut,
-                x.Brg.BrgId,
-                x.Brg.BrgName,
-                x.BatchNo,
-                NormalizeExpiredDate(x.ExpiredDate),
-                x.QtyKirim,
-                x.Satuan.SatuanId,
-                x.Satuan.SatuanName
-            ))
+            .Select(x =>
+            {
+                OrderMutasiItemModel? orderItem = null;
+                if (orderItemsByBrgId is not null && !string.IsNullOrWhiteSpace(x.Brg.BrgId))
+                    orderItemsByBrgId.TryGetValue(x.Brg.BrgId, out orderItem);
+
+                return new MutasiBrgGetItemResponse(
+                    x.NoUrut,
+                    x.Brg.BrgId,
+                    x.Brg.BrgName,
+                    x.BatchNo,
+                    NormalizeExpiredDate(x.ExpiredDate),
+                    x.QtyKirim,
+                    x.Satuan.SatuanId,
+                    x.Satuan.SatuanName,
+                    orderItem?.Qty,
+                    orderItem?.QtyTerpenuhi,
+                    orderItem?.SisaBackorder
+                );
+            })
             .ToList();
 
         var dateStr = model.MutasiBrgDate == default 

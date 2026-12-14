@@ -147,7 +147,7 @@ public class PharmacyQueueCompleteHandoverHandler
                 var spOpt = _servicePointRepo.Get(entry.ServicePointId);
                 if (spOpt.HasValue)
                 {
-                    var activeLokets = _operationRepo.ListLoketByDepo(spOpt.Value.DepoFarmasiId) ?? [];
+                    var activeLokets = _operationRepo.ListLoketByDepo(spOpt.Value.LayananId) ?? [];
                     var holdingLoket = activeLokets.FirstOrDefault(l =>
                         l.IsActive && l.AntrianId == entry.AntrianId && l.NoUrut == entry.NoUrut);
                     if (holdingLoket != null)
@@ -166,7 +166,7 @@ public class PharmacyQueueCompleteHandoverHandler
 
         // 4. Siaran Real-Time Refresh
         var sp = _servicePointRepo.Get(entry.ServicePointId);
-        var depoId = sp.HasValue ? sp.Value.DepoFarmasiId : "";
+        var depoId = sp.HasValue ? sp.Value.LayananId : "";
         await _publisher.PublishWorklistRefresh(depoId, cancellationToken);
 
         if (!string.IsNullOrWhiteSpace(request.LoketKey))

@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using System.Transactions;
 using Ardalis.GuardClauses;
 using Bilreg.Application.AdmisiContext.RegFeature;
 using Bilreg.Application.BedUsageContext.BedOperationalFeature;
@@ -17,7 +18,6 @@ using Bilreg.Domain.PasienContext.PasienFeature;
 using Bilreg.Domain.Shared.Helpers.CommonValueObjects;
 using MediatR;
 using Nuna.Lib.PatternHelper;
-using Nuna.Lib.TransactionHelper;
 using Nuna.Lib.ValidationHelper;
 
 namespace Bilreg.Application.BedUsageContext.PakaiBedFeature.UseCases;
@@ -80,7 +80,6 @@ public class TransferToWardWaitingListCommandHandler : IRequestHandler<TransferT
     private readonly IWaitingListRepo _waitingListRepo;
     private readonly ITglJamProvider _tglJamProvider;
     private readonly IEmr20AntrianRanapGateway? _emr20Gateway;
-    private readonly ISqlConnectionScope? _connectionScope;
 
     public TransferToWardWaitingListCommandHandler(
         IPakaiBedRepo pakaiBedRepo,
@@ -90,8 +89,7 @@ public class TransferToWardWaitingListCommandHandler : IRequestHandler<TransferT
         IBedOperationalRepo bedOperationalRepo,
         IWaitingListRepo waitingListRepo,
         ITglJamProvider tglJamProvider,
-        IEmr20AntrianRanapGateway? emr20Gateway = null,
-        ISqlConnectionScope? connectionScope = null)
+        IEmr20AntrianRanapGateway? emr20Gateway = null)
     {
         _pakaiBedRepo = pakaiBedRepo;
         _bangsalRepo = bangsalRepo;
@@ -101,7 +99,6 @@ public class TransferToWardWaitingListCommandHandler : IRequestHandler<TransferT
         _waitingListRepo = waitingListRepo;
         _tglJamProvider = tglJamProvider;
         _emr20Gateway = emr20Gateway;
-        _connectionScope = connectionScope;
     }
 
     public async Task<TransferToWardWaitingListResult> Handle(TransferToWardWaitingListCommand request, CancellationToken cancellationToken)
@@ -111,9 +108,6 @@ public class TransferToWardWaitingListCommandHandler : IRequestHandler<TransferT
         Guard.Against.NullOrWhiteSpace(request.AlasanTransfer, nameof(request.AlasanTransfer));
         Guard.Against.NullOrWhiteSpace(request.UserId, nameof(request.UserId));
         cancellationToken.ThrowIfCancellationRequested();
-
-        // Ensure transactional connection scope is primed
-        _connectionScope?.GetConnection();
 
         // 1. Fetch active bed occupancy for pakaiBedId
         var pakaiBed = _pakaiBedRepo.LoadEntity(PakaiBedModel.Key(request.PakaiBedId))
@@ -236,7 +230,10 @@ public class TransferToWardWaitingListCommandHandler : IRequestHandler<TransferT
                 ? new DokterReff(babyReg.Dokter.PpaId, babyReg.Dokter.PpaName)
                 : new DokterReff("-", "-");
 
-            using var trans = TransHelper.NewScope();
+            using var trans = new TransactionScope(
+                TransactionScopeOption.Required,
+                new TransactionOptions { IsolationLevel = IsolationLevel.ReadCommitted },
+                TransactionScopeAsyncFlowOption.Enabled);
 
             // 1. Release baby bed allocation only
             if (babyPakaiBed != null)
@@ -597,7 +594,10 @@ public class TransferToWardWaitingListCommandHandler : IRequestHandler<TransferT
             }
 
             // 6. Atomic transaction: Writes only
-            using var trans = TransHelper.NewScope();
+            using var trans = new TransactionScope(
+                TransactionScopeOption.Required,
+                new TransactionOptions { IsolationLevel = IsolationLevel.ReadCommitted },
+                TransactionScopeAsyncFlowOption.Enabled);
 
             // Release old mother bed occupancy
             pakaiBed.Release(request.UserId, transferTime);

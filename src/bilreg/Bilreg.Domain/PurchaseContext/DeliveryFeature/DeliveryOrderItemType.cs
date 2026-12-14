@@ -85,6 +85,8 @@ public record DeliveryOrderItemType
             throw new ArgumentException("HET tidak boleh bernilai negatif.", nameof(het));
         if (string.IsNullOrWhiteSpace(noBatch))
             throw new ArgumentException("Nomor lot/batch tidak boleh kosong.", nameof(noBatch));
+        if (noBatch.Trim().Length > 15)
+            throw new ArgumentException("Nomor lot/batch maksimal 15 karakter.", nameof(noBatch));
 
         var today = (referenceDate ?? DateTime.Today).Date;
         if (tglEd.Date <= today)

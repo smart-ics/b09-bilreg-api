@@ -22,6 +22,8 @@ public interface IMutasiBrgDal :
     void Delete(IMutasiBrgKey key, IDbConnection conn, IDbTransaction? trans = null);
     MutasiBrgDto GetData(IMutasiBrgKey key, IDbConnection conn, IDbTransaction? trans = null);
     MutasiBrgDto GetDataForUpdate(IMutasiBrgKey key, IDbConnection conn, IDbTransaction trans);
+    string? FindActiveDraftIdByOrderMutasi(string orderMutasiId, IDbConnection? conn = null, IDbTransaction? trans = null);
+    IReadOnlyDictionary<string, string> ListActiveDraftIdsByOrderMutasiIds(IEnumerable<string> orderMutasiIds);
 }
 
 public class MutasiBrgDal : IMutasiBrgDal
@@ -253,5 +255,68 @@ public class MutasiBrgDal : IMutasiBrgDal
 
         using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
         return conn.Read<MutasiBrgDto>(sql, dp) ?? [];
+    }
+
+    public string? FindActiveDraftIdByOrderMutasi(string orderMutasiId, IDbConnection? conn = null, IDbTransaction? trans = null)
+    {
+        if (string.IsNullOrWhiteSpace(orderMutasiId) || orderMutasiId.Trim() == "-")
+            return null;
+
+        const string sql = """
+            SELECT TOP 1 MutasiBrgId
+            FROM BILRG_MutasiBrg
+            WHERE OrderMutasiId = @OrderMutasiId
+              AND State = 0
+            ORDER BY CrtDate DESC, MutasiBrgId DESC
+            """;
+
+        var dp = new DynamicParameters();
+        dp.AddParam("@OrderMutasiId", orderMutasiId.Trim(), SqlDbType.VarChar);
+
+        if (conn is not null)
+            return conn.QueryFirstOrDefault<string?>(sql, dp, trans);
+
+        using var localConn = new SqlConnection(ConnStringHelper.Get(_opt));
+        return localConn.QueryFirstOrDefault<string?>(sql, dp);
+    }
+
+    public IReadOnlyDictionary<string, string> ListActiveDraftIdsByOrderMutasiIds(IEnumerable<string> orderMutasiIds)
+    {
+        var ids = (orderMutasiIds ?? [])
+            .Where(x => !string.IsNullOrWhiteSpace(x) && x.Trim() != "-")
+            .Select(x => x.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (ids.Count == 0)
+            return result;
+
+        const string sql = """
+            SELECT OrderMutasiId, MutasiBrgId
+            FROM (
+                SELECT
+                    OrderMutasiId,
+                    MutasiBrgId,
+                    ROW_NUMBER() OVER (PARTITION BY OrderMutasiId ORDER BY CrtDate DESC, MutasiBrgId DESC) AS rn
+                FROM BILRG_MutasiBrg
+                WHERE OrderMutasiId IN @OrderMutasiIds
+                  AND State = 0
+            ) t
+            WHERE t.rn = 1
+            """;
+
+        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
+        foreach (var chunk in ids.Chunk(1000))
+        {
+            var rows = conn.Query<(string OrderMutasiId, string MutasiBrgId)>(sql, new { OrderMutasiIds = chunk });
+            foreach (var row in rows)
+            {
+                if (!result.ContainsKey(row.OrderMutasiId))
+                    result[row.OrderMutasiId] = row.MutasiBrgId;
+            }
+        }
+
+        return result;
     }
 }

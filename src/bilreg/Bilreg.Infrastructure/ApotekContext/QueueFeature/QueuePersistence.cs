@@ -28,6 +28,7 @@ public interface IQueueMappingDal :
 {
     IEnumerable<QueueMappingDto> ListByQueue(string antrianId, int noUrut);
     bool SetPasienHadir(int demandKind, string demandId, string userId, DateTime at);
+    IEnumerable<QueueMappingDto> ListByDemands(IEnumerable<int> demandKinds, IEnumerable<string> demandIds);
 }
 public interface IQueueCloseDal : IInsert<QueueCloseDto>, IGetData<QueueCloseDto, IQueueCloseKey>
 {
@@ -95,6 +96,17 @@ public class QueueMappingDal : IQueueMappingDal
             """, new { demandKind, demandId, userId, at });
         return rows > 0;
     }
+    public IEnumerable<QueueMappingDto> ListByDemands(IEnumerable<int> demandKinds, IEnumerable<string> demandIds)
+    {
+        var kinds = demandKinds?.Distinct().ToList() ?? [];
+        var ids = demandIds?.Where(x => !string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.OrdinalIgnoreCase).ToList() ?? [];
+        if (kinds.Count == 0 || ids.Count == 0) return [];
+        var ansiIds = ids.Select(id => new DbString { Value = id, IsAnsi = true, Length = 50 }).ToList();
+        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
+        return conn.Query<QueueMappingDto>(
+            $"SELECT {SelectColumns} FROM BILRG_AptQueueMapping WHERE DemandKind IN @kinds AND DemandId IN @ids",
+            new { kinds, ids = ansiIds });
+    }
 }
 
 public class QueueCloseDal : IQueueCloseDal
@@ -142,6 +154,26 @@ public class QueueMappingRepo : IQueueMappingRepo, IPharmacyQueueMappingRepo
         => _dal.ListByQueue(antrianId, noUrut).Select(ToModel).ToList();
     public bool SetPasienHadir(QueueDemandKindEnum demandKind, string demandId, string userId, DateTime at)
         => _dal.SetPasienHadir((int)demandKind, demandId, userId, at);
+    public IReadOnlyDictionary<string, QueueMappingModel> ListByDemands(
+        IReadOnlyList<QueueDemandKindEnum> demandKinds,
+        IEnumerable<string> demandIds)
+    {
+        var dtos = _dal.ListByDemands(demandKinds.Select(k => (int)k), demandIds).ToList();
+        if (dtos.Count == 0)
+            return new Dictionary<string, QueueMappingModel>(StringComparer.OrdinalIgnoreCase);
+
+        var priority = new Dictionary<int, int>();
+        for (var i = 0; i < demandKinds.Count; i++)
+            priority[(int)demandKinds[i]] = i;
+
+        var result = new Dictionary<string, QueueMappingModel>(StringComparer.OrdinalIgnoreCase);
+        foreach (var group in dtos.GroupBy(d => d.DemandId, StringComparer.OrdinalIgnoreCase))
+        {
+            var chosen = group.OrderBy(d => priority.TryGetValue(d.DemandKind, out var p) ? p : int.MaxValue).First();
+            result[group.Key] = ToModel(chosen);
+        }
+        return result;
+    }
     private static QueueMappingModel ToModel(QueueMappingDto dto)
     {
         return QueueMappingModel.Rehydrate(

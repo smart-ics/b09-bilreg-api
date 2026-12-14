@@ -127,6 +127,12 @@ public class RadOrderControllerTest
 
         var jsend = conflictResult.Value.Should().BeOfType<JSendFail>().Subject;
         jsend.status.Should().Be("fail");
+        jsend.data.Should().BeEquivalentTo(new
+        {
+            code = DuplicateRadOrderWarningException.Code,
+            message = "EX-06: Peringatan duplikasi pemeriksaan radiologi dalam 24 jam terakhir.",
+            ExistingOrderNos = new[] { "RAD2611000001" }
+        });
 
         _mediatorMock.Verify(x => x.Send(cmd, It.IsAny<CancellationToken>()), Times.Once);
     }
@@ -340,7 +346,11 @@ public class RadOrderControllerTest
                 IsCito = false,
                 ItemCount = 1,
                 DokterPengorderName = "dr. Pengorder",
-                LayananPengorderName = "Poli Umum"
+                LayananPengorderName = "Poli Umum",
+                RegId = "REG001",
+                OrderSource = 1,
+                BillingTindakanId = "TND001",
+                BillingLastError = ""
             }
         };
 
@@ -462,6 +472,67 @@ public class RadOrderControllerTest
         _mediatorMock.Verify(x => x.Send(
             It.Is<RadTarifModalityLookupQuery>(q => q.Modality == null),
             It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    #endregion
+
+    #region Update Tests
+
+    [Fact]
+    public async Task Update_WhenSuccess_Returns200OkWithJSendOk()
+    {
+        // Arrange
+        const string orderId = "RDO2611000001";
+        var request = new UpdateRadOrderRequest(
+            UserId: "USER01",
+            Items: [new RadOrderItemInputDto("TRF002", 1)],
+            Urgency: 1,
+            ClinicalNote: "Suspek pneumothorax");
+
+        var expectedResponse = new RadOrderUpdateResponse(
+            OrderId: orderId,
+            OrderNo: "RAD2611000001",
+            RadOrderStatus: 1,
+            Modality: "CR",
+            ItemCount: 1,
+            IsCito: true);
+
+        _mediatorMock
+            .Setup(x => x.Send(
+                It.Is<RadOrderUpdateCmd>(c =>
+                    c.OrderId == orderId
+                    && c.UserId == "USER01"
+                    && c.Items.Count == 1
+                    && c.Urgency == 1
+                    && c.ClinicalNote == "Suspek pneumothorax"),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(expectedResponse);
+
+        // Act
+        var result = await _sut.Update(orderId, request);
+
+        // Assert
+        var okResult = result.Should().BeOfType<OkObjectResult>().Subject;
+        okResult.StatusCode.Should().Be(200);
+
+        var jsend = okResult.Value.Should().BeOfType<JSendOk>().Subject;
+        jsend.status.Should().Be("success");
+        jsend.data.Should().Be(expectedResponse);
+
+        _mediatorMock.Verify(x => x.Send(
+            It.Is<RadOrderUpdateCmd>(c => c.OrderId == orderId && c.UserId == "USER01"),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public void Update_HasExpectedHttpPutAttribute()
+    {
+        var method = typeof(RadOrderController).GetMethod(nameof(RadOrderController.Update));
+        method.Should().NotBeNull();
+
+        var httpPut = method!.GetCustomAttribute<HttpPutAttribute>();
+        httpPut.Should().NotBeNull();
+        httpPut!.Template.Should().Be("{id}");
     }
 
     #endregion

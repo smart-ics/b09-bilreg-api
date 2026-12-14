@@ -278,24 +278,24 @@ public class TindakanDal : ITindakanDal
                 aa.UpdDate AS UpdDate,
                 aa.VodUser AS VodUser,
                 aa.VodDate AS VodDate,
-                aa.PakaiBedId
+                ISNULL(aa.PakaiBedId, '') AS PakaiBedId
             FROM
                 BILRG_Tindakan aa
                 LEFT JOIN td_peg peg ON aa.CrtUser = peg.fs_kd_peg
             WHERE
                 aa.RegId = @RegId
-                AND (aa.VodDate = @VodDate OR aa.VodDate >= '3000-01-01')
+                AND (aa.VodDate = @VodDate OR aa.VodDate >= '3000-01-01' OR aa.VodDate IS NULL)
 
             UNION ALL
 
             SELECT
                 bb.fs_kd_trs2 AS TransaksiId,
-                CONVERT(DATETIME, aa.fd_tgl_trs + ' ' + aa.fs_jam_trs) AS TransaksiDate,
+                ISNULL(TRY_CONVERT(DATETIME, aa.fd_tgl_trs + ' ' + aa.fs_jam_trs), '2000-01-01') AS TransaksiDate,
                 LTRIM(RTRIM(aa.fs_kd_resep)) AS OrderTransaksiId,
                 aa.fs_kd_reg AS RegId,
                 ISNULL(cc.fs_mr, '') AS PasienId,
                 aa.fs_nm_pasien AS PasienName,
-                aa.fs_kd_layanan AS LayananId,
+                ISNULL(aa.fs_kd_layanan, '') AS LayananId,
                 ISNULL(dd.fs_nm_layanan, '') AS LayananName,
                 bb.fs_kd_barang AS DiskripsiId,
                 bb.fs_nm_barang AS DiskripsiName,
@@ -342,7 +342,7 @@ public class TindakanDal : ITindakanDal
                 '3000-01-01' AS UpdDate,
                 bb.VodUser,
                 bb.VodDate,
-                bb.PakaiBedId
+                ISNULL(bb.PakaiBedId, '') AS PakaiBedId
             FROM
                 BILRG_BhpRanap bb
                 LEFT JOIN td_peg peg ON bb.CrtUser = peg.fs_kd_peg
@@ -351,7 +351,7 @@ public class TindakanDal : ITindakanDal
                 LEFT JOIN ta_layanan ly ON bb.LayananId = ly.FS_KD_LAYANAN
             WHERE
                 bb.RegId = @RegId
-                AND bb.VodDate = @VodDate
+                AND (bb.VodDate = @VodDate OR bb.VodDate >= '3000-01-01' OR bb.VodDate IS NULL)
 
             UNION ALL
 
@@ -375,7 +375,7 @@ public class TindakanDal : ITindakanDal
                 ISNULL(TRY_CONVERT(DATETIME, tb.UPDTGL + ' ' + tb.UPDJAM), '3000-01-01') AS UpdDate,
                 '' AS VodUser,
                 CONVERT(DATETIME, '3000-01-01') AS VodDate,
-                '' AS PakaiBedId
+                ISNULL(aa.PakaiBedId, '') AS PakaiBedId
             FROM
                 BILRG_TindakanBarang tb
                 INNER JOIN BILRG_Tindakan aa ON tb.TindakanId = aa.TindakanId
@@ -383,7 +383,7 @@ public class TindakanDal : ITindakanDal
                 LEFT JOIN td_peg peg ON tb.CRTUSR = peg.fs_kd_peg
             WHERE
                 aa.RegId = @RegId
-                AND (aa.VodDate = @VodDate OR aa.VodDate >= '3000-01-01')
+                AND (aa.VodDate = @VodDate OR aa.VodDate >= '3000-01-01' OR aa.VodDate IS NULL)
                 AND tb.IsVoid = 0
                 AND tb.IsChargeBarang = 1
 

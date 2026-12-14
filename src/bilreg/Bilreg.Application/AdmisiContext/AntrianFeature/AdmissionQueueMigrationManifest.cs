@@ -26,6 +26,7 @@ public static class AdmissionQueueMigrationManifest
         new("AntrianFeature/BILRG_AdmDisplayLoket.sql", "BILRG_AdmDisplayLoket"),
         new("AntrianFeature/BILRG_AdmQueueKiosk.sql", "BILRG_AdmQueueKiosk"),
         new("AntrianFeature/BILRG_AdmKioskServicePoint.sql", "BILRG_AdmKioskServicePoint"),
+        new("AntrianFeature/BILRG_AdmQueueKiosk_Alter_LayananId.sql", null),
     ];
 
     public static IReadOnlyList<string> RequiredTables { get; } =

@@ -358,12 +358,61 @@ public class RadOrderModel : IRadOrderKey
         AuditTrail.Modif(userId, recordedAt);
     }
 
+    public void UpdateOrder(
+        IEnumerable<RadOrderItemModel> items,
+        RadUrgencyEnum urgency,
+        string clinicalNote,
+        string userId,
+        DateTime updatedAt = default)
+    {
+        Guard.Against.NullOrWhiteSpace(userId, nameof(userId));
+
+        if (AuditTrail.IsVoided)
+            throw new InvalidOperationException($"Order {OrderId} sudah void; perubahan order tidak diizinkan.");
+
+        if (RadOrderStatus != RadOrderStatusEnum.Requested && RadOrderStatus != RadOrderStatusEnum.Scheduled)
+            throw new InvalidOperationException(
+                $"Order {OrderId} berstatus {RadOrderStatus}; perubahan order hanya diizinkan untuk status Requested atau Scheduled.");
+
+        if (!string.IsNullOrWhiteSpace(BillingTindakanId))
+            throw new InvalidOperationException(
+                $"Order {OrderId} sudah memiliki BillingTindakanId '{BillingTindakanId}'; perubahan order tidak diizinkan.");
+
+        var itemList = items?.ToList() ?? new List<RadOrderItemModel>();
+        if (itemList.Count == 0)
+            throw new ArgumentException("Order radiologi harus memiliki minimal 1 item pemeriksaan.", nameof(items));
+
+        foreach (var item in itemList)
+        {
+            Guard.Against.Null(item, nameof(item));
+            if (item.Modality != Modality)
+                throw new ArgumentException(
+                    $"Item {item.TarifId} memiliki modalitas {item.Modality} yang berbeda dari modalitas order {Modality}.",
+                    nameof(items));
+        }
+
+        if (string.IsNullOrWhiteSpace(clinicalNote) || clinicalNote.Trim().Length < 5)
+            throw new ArgumentException("Catatan klinis (ClinicalNote) minimal 5 karakter.", nameof(clinicalNote));
+
+        _items.Clear();
+        foreach (var item in itemList)
+        {
+            var nextItemNo = _items.Count + 1;
+            _items.Add(item with { OrderId = OrderId, ItemNo = nextItemNo });
+        }
+
+        Urgency = urgency;
+        ClinicalNote = clinicalNote.Trim();
+        var at = updatedAt == default ? DateTime.Now : updatedAt;
+        AuditTrail.Modif(userId, at);
+    }
+
     public void Cancel(string reason, string userId, DateTime cancelDate = default)
     {
         Guard.Against.NullOrWhiteSpace(userId, nameof(userId));
 
-        if (string.IsNullOrWhiteSpace(reason) || reason.Trim().Length < 3)
-            throw new ArgumentException("Alasan pembatalan minimal 3 karakter.", nameof(reason));
+        if (string.IsNullOrWhiteSpace(reason) || reason.Trim().Length < 5)
+            throw new ArgumentException("Alasan pembatalan minimal 5 karakter.", nameof(reason));
 
         if (AuditTrail.IsVoided)
             throw new InvalidOperationException($"Order {OrderId} sudah void; pembatalan tidak diizinkan.");

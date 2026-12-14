@@ -10,11 +10,12 @@ using Bilreg.Domain.ChargeContext.TarifFeature;
 using Bilreg.Domain.ChargeContext.TindakanFeature;
 using Bilreg.Domain.LabContext.LabOrderFeature;
 using MediatR;
+using Microsoft.Extensions.Options;
 using Nuna.Lib.ValidationHelper;
 
 namespace Bilreg.Application.LabContext.LabOrderFeature.UseCases;
 
-public record LabOrderGetQuery(string OrderId) : IRequest<LabOrderGetResponse>, ILabOrderKey;
+public record LabOrderGetQuery(string OrderId, string? LayananLabId = null) : IRequest<LabOrderGetResponse>, ILabOrderKey;
 
 public record LabOrderGetResponse(
     string OrderId,
@@ -112,14 +113,13 @@ public record LabOrderItemComponentResponse(
 
 public class LabOrderGetHandler : IRequestHandler<LabOrderGetQuery, LabOrderGetResponse>
 {
-    private const string DefaultLayananLabId = "4LB01";
-
     private readonly ILabOrderRepo _repo;
     private readonly INilaiTarifRepo? _nilaiTarifRepo;
     private readonly IRegRepo? _regRepo;
     private readonly ITindakanBarangRepo? _tindakanBarangRepo;
     private readonly IBrgRepo? _brgRepo;
     private readonly ILabOrderBomProcessor? _labOrderBomProcessor;
+    private readonly IOptions<LabOptions>? _labOptions;
 
     public LabOrderGetHandler(
         ILabOrderRepo repo,
@@ -127,7 +127,8 @@ public class LabOrderGetHandler : IRequestHandler<LabOrderGetQuery, LabOrderGetR
         IRegRepo? regRepo = null,
         ITindakanBarangRepo? tindakanBarangRepo = null,
         IBrgRepo? brgRepo = null,
-        ILabOrderBomProcessor? labOrderBomProcessor = null)
+        ILabOrderBomProcessor? labOrderBomProcessor = null,
+        IOptions<LabOptions>? labOptions = null)
     {
         _repo = repo;
         _nilaiTarifRepo = nilaiTarifRepo;
@@ -135,6 +136,7 @@ public class LabOrderGetHandler : IRequestHandler<LabOrderGetQuery, LabOrderGetR
         _tindakanBarangRepo = tindakanBarangRepo;
         _brgRepo = brgRepo;
         _labOrderBomProcessor = labOrderBomProcessor;
+        _labOptions = labOptions;
     }
 
     public Task<LabOrderGetResponse> Handle(LabOrderGetQuery request, CancellationToken cancellationToken)
@@ -224,12 +226,12 @@ public class LabOrderGetHandler : IRequestHandler<LabOrderGetQuery, LabOrderGetR
                 : order.AuditTrail.Created.Timestamp.ToString("yyyy-MM-ddTHH:mm:ss"),
             ServiceType: (int)order.ServiceType,
             PenjaminName: ResolvePenjaminName(order),
-            BomItems: ResolveBomItems(order));
+            BomItems: ResolveBomItems(order, request.LayananLabId));
 
         return Task.FromResult(response);
     }
 
-    private IReadOnlyList<LabOrderBomItemResponse> ResolveBomItems(LabOrderModel order)
+    private IReadOnlyList<LabOrderBomItemResponse> ResolveBomItems(LabOrderModel order, string? requestLayananLabId)
     {
         var realizedRows = _tindakanBarangRepo?.ListByTindakanId(order.OrderId)?.ToList();
         if (realizedRows is { Count: > 0 })
@@ -238,7 +240,8 @@ public class LabOrderGetHandler : IRequestHandler<LabOrderGetQuery, LabOrderGetR
         if (order.LabOrderStatus is LabOrderStatusEnum.Ordered or LabOrderStatusEnum.Deferred
             && _labOrderBomProcessor is not null)
         {
-            var previewItems = _labOrderBomProcessor.PreviewRequirements(order, DefaultLayananLabId);
+            var layananLabId = ResolveLayananLabId(requestLayananLabId);
+            var previewItems = _labOrderBomProcessor.PreviewRequirements(order, layananLabId);
             return previewItems.Select(x => new LabOrderBomItemResponse(
                 BrgId: x.BrgId,
                 BrgName: x.BrgName,
@@ -254,6 +257,19 @@ public class LabOrderGetHandler : IRequestHandler<LabOrderGetQuery, LabOrderGetR
         }
 
         return [];
+    }
+
+    private string ResolveLayananLabId(string? requestLayananLabId)
+    {
+        if (!string.IsNullOrWhiteSpace(requestLayananLabId))
+            return requestLayananLabId.Trim();
+
+        var optionValue = _labOptions?.Value?.LayananLabId;
+        if (!string.IsNullOrWhiteSpace(optionValue))
+            return optionValue.Trim();
+
+        throw new InvalidOperationException(
+            "LayananLabId tidak ditemukan. Pilih Unit Lab pada workspace atau konfigurasi LabOptions:LayananLabId di appsettings.json.");
     }
 
     private LabOrderBomItemResponse MapRealizedBomItem(TindakanBarangType row)

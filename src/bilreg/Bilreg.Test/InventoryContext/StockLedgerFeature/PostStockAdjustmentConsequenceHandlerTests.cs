@@ -1,5 +1,6 @@
 using Bilreg.Application.InventoryContext.OpnameFeature.EventHandlers;
 using Bilreg.Application.InventoryContext.OpnameFeature.Ports;
+using Bilreg.Application.InventoryContext.OpnameFeature.UseCases.Commands;
 using Bilreg.Application.InventoryContext.StockLedgerFeature;
 using Bilreg.Application.InventoryContext.StockLedgerFeature.Ports;
 using Bilreg.Application.InventoryContext.StockLedgerFeature.UseCases;
@@ -8,39 +9,38 @@ using Bilreg.Domain.InventoryContext.StockLedgerFeature;
 using FluentAssertions;
 using MediatR;
 using Moq;
-using Nuna.Lib.PatternHelper;
 
 namespace Bilreg.Test.InventoryContext.StockLedgerFeature;
 
 public class PostStockAdjustmentConsequenceHandlerTests
 {
-    private readonly Mock<IStockBatchRepo> _batchRepoMock;
-    private readonly Mock<IStockMutasiRepo> _mutasiRepoMock;
-    private readonly Mock<IStockLegacyBindingRepo> _bindingRepoMock;
-    private readonly Mock<IStockLegacyScopeRepo> _scopeRepoMock;
     private readonly Mock<ILegacyStockReadPort> _legacyReadMock;
     private readonly Mock<IStockConsequenceUnitOfWork> _uowMock;
     private readonly Mock<IStockOpnameAdjustmentRepo> _adjustmentRepoMock;
+    private readonly Mock<IOpnameItemInfoProvider> _itemInfoProviderMock;
     private readonly PostStockAdjustmentConsequenceHandler _sut;
 
     public PostStockAdjustmentConsequenceHandlerTests()
     {
-        _batchRepoMock = new Mock<IStockBatchRepo>();
-        _mutasiRepoMock = new Mock<IStockMutasiRepo>();
-        _bindingRepoMock = new Mock<IStockLegacyBindingRepo>();
-        _scopeRepoMock = new Mock<IStockLegacyScopeRepo>();
         _legacyReadMock = new Mock<ILegacyStockReadPort>();
         _uowMock = new Mock<IStockConsequenceUnitOfWork>();
         _adjustmentRepoMock = new Mock<IStockOpnameAdjustmentRepo>();
+        _itemInfoProviderMock = new Mock<IOpnameItemInfoProvider>();
 
         _sut = new PostStockAdjustmentConsequenceHandler(
-            _batchRepoMock.Object,
-            _mutasiRepoMock.Object,
-            _bindingRepoMock.Object,
-            _scopeRepoMock.Object,
             _legacyReadMock.Object,
             _uowMock.Object,
-            _adjustmentRepoMock.Object);
+            _adjustmentRepoMock.Object,
+            _itemInfoProviderMock.Object);
+    }
+
+    private static void AssertLegacyOnlyDraft(StockConsequenceDraft? draft)
+    {
+        draft.Should().NotBeNull();
+        draft!.BatchUpserts.Should().BeEmpty();
+        draft.MutasiInserts.Should().BeEmpty();
+        draft.BindingInserts.Should().BeEmpty();
+        draft.ScopeUpdates.Should().BeEmpty();
     }
 
     [Fact]
@@ -56,13 +56,6 @@ public class PostStockAdjustmentConsequenceHandlerTests
         const decimal hpp = 2500m;
         const string satuanId = "TAB";
         const string executedBy = "USER-SPV";
-
-        _batchRepoMock.Setup(x => x.ListAllocationCandidates(brgId, layananId))
-            .Returns([]);
-        _batchRepoMock.Setup(x => x.LoadByNaturalKey(brgId, It.IsAny<string>()))
-            .Returns(MayBe<StockBatchModel>.None);
-        _scopeRepoMock.Setup(x => x.LoadEntity(It.IsAny<IStockLegacyScopeKey>()))
-            .Returns(MayBe<StockLegacyScopeModel>.None);
 
         StockConsequenceDraft? capturedDraft = null;
         _uowMock.Setup(x => x.Commit(It.IsAny<StockConsequenceDraft>()))
@@ -97,30 +90,21 @@ public class PostStockAdjustmentConsequenceHandlerTests
         audit.AdjustmentQty.Should().Be(10m);
         audit.MovementKind.Should().Be((int)MovementKindEnum.AdjustmentPlus);
         audit.NilaiFinansial.Should().Be(25000m);
+        audit.StokMutasiId.Should().Be(string.Empty);
+        audit.LegacyBukuId.Should().StartWith("BK").And.HaveLength(10);
 
         _uowMock.Verify(x => x.Commit(It.IsAny<StockConsequenceDraft>()), Times.Once);
-        capturedDraft.Should().NotBeNull();
-        capturedDraft!.MutasiInserts.Should().ContainSingle(m =>
-            m.MovementKind == MovementKindEnum.AdjustmentPlus
-            && m.QtyIn == 10m
-            && m.QtyOut == 0m
-            && m.BrgId == brgId
-            && m.TrsReffId == audit.AdjustmentId);
+        AssertLegacyOnlyDraft(capturedDraft);
 
-        capturedDraft.LegacyOperations.OfType<LegacyInboundWriteOperation>().Should().ContainSingle(inOp =>
+        capturedDraft!.LegacyOperations.OfType<LegacyInboundWriteOperation>().Should().ContainSingle(inOp =>
             inOp.Request.MovementKindString == "AJ_PLUS"
             && inOp.Request.Qty == 10m
             && inOp.Request.TrsReffId == audit.AdjustmentId
             && inOp.Request.PoReffId == audit.AdjustmentId
             && inOp.Request.BrgMasukReffId == audit.AdjustmentId
             && inOp.Request.Hpp == hpp
-            && inOp.Request.Hpp > 0m);
-
-        capturedDraft.BatchUpserts.Should().ContainSingle(b =>
-            b.BrgId == brgId
-            && b.BrgMasukReffId == audit.AdjustmentId
-            && b.PoReffId == audit.AdjustmentId
-            && b.Hpp == hpp);
+            && inOp.Request.LegacyBukuId == audit.LegacyBukuId
+            && inOp.Request.LegacyStokId!.StartsWith("ST"));
     }
 
     [Fact]
@@ -138,16 +122,9 @@ public class PostStockAdjustmentConsequenceHandlerTests
         const string satuanId = "TAB";
         const string executedBy = "USER-SPV";
 
-        _batchRepoMock.Setup(x => x.ListAllocationCandidates(brgId, layananId))
-            .Returns([]);
-        _batchRepoMock.Setup(x => x.LoadByNaturalKey(brgId, It.IsAny<string>()))
-            .Returns(MayBe<StockBatchModel>.None);
-        _scopeRepoMock.Setup(x => x.LoadEntity(It.IsAny<IStockLegacyScopeKey>()))
-            .Returns(MayBe<StockLegacyScopeModel>.None);
-
         _legacyReadMock.Setup(x => x.ListBalancesAtLocation(brgId, layananId))
             .Returns([
-                new LegacyStockBalanceReadModel("ST-LOC-01", brgId, "DO-HISTORIC", layananId, DateTime.Parse(expDate), "BATCH-OLD", 10m, fallbackHpp, DateTime.Now)
+                new LegacyStockBalanceReadModel("ST-LOC-01", brgId, "DO-HIST", layananId, DateTime.Parse(expDate), "BATCH-OLD", 10m, fallbackHpp, DateTime.Now)
             ]);
 
         StockConsequenceDraft? capturedDraft = null;
@@ -171,56 +148,44 @@ public class PostStockAdjustmentConsequenceHandlerTests
         // Assert
         result.Outcome.Should().Be(PostStockAdjustmentOutcomeEnum.Success);
         _legacyReadMock.Verify(x => x.ListBalancesAtLocation(brgId, layananId), Times.Once);
+        _itemInfoProviderMock.Verify(x => x.GetHpp(It.IsAny<string>()), Times.Never);
 
         capturedAdjustments.Should().NotBeNull();
         var audit = capturedAdjustments!.Single();
         audit.AdjustmentId.Should().StartWith("AJ").And.HaveLength(10);
+        audit.Hpp.Should().Be(fallbackHpp);
         audit.NilaiFinansial.Should().Be(5m * fallbackHpp);
+        audit.StokMutasiId.Should().Be(string.Empty);
+        audit.LegacyBukuId.Should().StartWith("BK").And.HaveLength(10);
 
-        capturedDraft.Should().NotBeNull();
-        capturedDraft!.MutasiInserts.Should().ContainSingle(m =>
-            m.MovementKind == MovementKindEnum.AdjustmentPlus
-            && m.Hpp == fallbackHpp
-            && m.TrsReffId == audit.AdjustmentId);
-
-        capturedDraft.BatchUpserts.Should().ContainSingle(b =>
-            b.BrgMasukReffId == audit.AdjustmentId
-            && b.PoReffId == audit.AdjustmentId
-            && b.Hpp == fallbackHpp);
-
-        capturedDraft.LegacyOperations.OfType<LegacyInboundWriteOperation>().Should().ContainSingle(inOp =>
+        AssertLegacyOnlyDraft(capturedDraft);
+        capturedDraft!.LegacyOperations.OfType<LegacyInboundWriteOperation>().Should().ContainSingle(inOp =>
             inOp.Request.MovementKindString == "AJ_PLUS"
             && inOp.Request.Hpp == fallbackHpp
             && inOp.Request.PoReffId == audit.AdjustmentId
             && inOp.Request.BrgMasukReffId == audit.AdjustmentId
-            && inOp.Request.TrsReffId == audit.AdjustmentId);
+            && inOp.Request.TrsReffId == audit.AdjustmentId
+            && inOp.Request.LegacyBukuId == audit.LegacyBukuId);
     }
 
     [Fact]
-    public async Task Handle_SurplusAdjustment_WhenLocationHppZero_FallsBackToGlobalBalancesHpp()
+    public async Task Handle_SurplusAdjustment_WhenLocationHppZero_FallsBackToItemInfoProviderHpp()
     {
         // Arrange
-        const string sessionId = "SO-SESSION-HPP-GLOBAL-FB";
+        const string sessionId = "SO-SESSION-HPP-PROVIDER-FB";
         const string layananId = "FAR-01";
         const string brgId = "BRG-001";
         const string batchNo = "BATCH-ZERO-HPP";
         const string expDate = "2027-12-31";
         const decimal adjQty = 2m;
-        const decimal fallbackGlobalHpp = 7800m;
-
-        _batchRepoMock.Setup(x => x.ListAllocationCandidates(brgId, layananId))
-            .Returns([]);
-        _batchRepoMock.Setup(x => x.LoadByNaturalKey(brgId, It.IsAny<string>()))
-            .Returns(MayBe<StockBatchModel>.None);
-        _scopeRepoMock.Setup(x => x.LoadEntity(It.IsAny<IStockLegacyScopeKey>()))
-            .Returns(MayBe<StockLegacyScopeModel>.None);
+        const decimal fallbackProviderHpp = 7800m;
 
         _legacyReadMock.Setup(x => x.ListBalancesAtLocation(brgId, layananId))
-            .Returns([]);
-        _legacyReadMock.Setup(x => x.ListBalances(brgId, string.Empty))
             .Returns([
-                new LegacyStockBalanceReadModel("ST-GLB-01", brgId, "DO-GLOBAL", "GUDANG", DateTime.Parse(expDate), "BATCH-G", 50m, fallbackGlobalHpp, DateTime.Now)
+                new LegacyStockBalanceReadModel("ST-LOC-ZERO", brgId, "DO-ZERO", layananId, DateTime.Parse(expDate), "BATCH-Z", 3m, 0m, DateTime.Now)
             ]);
+        _itemInfoProviderMock.Setup(x => x.GetHpp(brgId))
+            .Returns(fallbackProviderHpp);
 
         StockConsequenceDraft? capturedDraft = null;
         _uowMock.Setup(x => x.Commit(It.IsAny<StockConsequenceDraft>()))
@@ -243,20 +208,27 @@ public class PostStockAdjustmentConsequenceHandlerTests
         // Assert
         result.Outcome.Should().Be(PostStockAdjustmentOutcomeEnum.Success);
         _legacyReadMock.Verify(x => x.ListBalancesAtLocation(brgId, layananId), Times.Once);
-        _legacyReadMock.Verify(x => x.ListBalances(brgId, string.Empty), Times.Once);
+        _legacyReadMock.Verify(x => x.ListBalances(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+        _itemInfoProviderMock.Verify(x => x.GetHpp(brgId), Times.Once);
 
         capturedAdjustments.Should().NotBeNull();
-        var expectedAdjId = capturedAdjustments!.Single().AdjustmentId;
+        var audit = capturedAdjustments!.Single();
+        audit.Hpp.Should().Be(fallbackProviderHpp);
+        audit.NilaiFinansial.Should().Be(adjQty * fallbackProviderHpp);
+        audit.StokMutasiId.Should().Be(string.Empty);
+        audit.LegacyBukuId.Should().StartWith("BK").And.HaveLength(10);
 
+        AssertLegacyOnlyDraft(capturedDraft);
         capturedDraft!.LegacyOperations.OfType<LegacyInboundWriteOperation>().Should().ContainSingle(inOp =>
-            inOp.Request.Hpp == fallbackGlobalHpp
-            && inOp.Request.PoReffId == expectedAdjId
-            && inOp.Request.BrgMasukReffId == expectedAdjId
-            && inOp.Request.TrsReffId == expectedAdjId);
+            inOp.Request.Hpp == fallbackProviderHpp
+            && inOp.Request.PoReffId == audit.AdjustmentId
+            && inOp.Request.BrgMasukReffId == audit.AdjustmentId
+            && inOp.Request.TrsReffId == audit.AdjustmentId
+            && inOp.Request.LegacyBukuId == audit.LegacyBukuId);
     }
 
     [Fact]
-    public async Task Handle_DeficitAdjustment_WithSufficientBatchBalance_DeductsFromSpecifiedBatch()
+    public async Task Handle_DeficitAdjustment_TuplePreferred_MultiRowSameBatchAndEd_AllocatesDeterministically()
     {
         // Arrange
         const string sessionId = "SO-SESSION-002";
@@ -265,25 +237,20 @@ public class PostStockAdjustmentConsequenceHandlerTests
         const string batchNo = "BATCH-B1";
         const string expDate = "2027-06-30";
         var parsedEd = DateTime.Parse(expDate);
-        const decimal adjQty = -5m; // Deficit of 5
-        const decimal hpp = 5000m;
+        const decimal adjQty = -8m; // Spans 2 tb_stok rows with same (BatchNo, TglEd)
+        const decimal itemHpp = 5000m;
         const string satuanId = "BTL";
         const string executedBy = "USER-MGR";
 
-        var batch = StockBatchModel.Create(brgId, "DO-001", hpp, new DateTime(2026, 1, 1));
-        var lokasi = batch.IncreaseLokasi(layananId, parsedEd, 20m, batchNo);
+        var rowOld = new LegacyStockBalanceReadModel(
+            "ST001", brgId, "DO-001", layananId, parsedEd, "batch-b1", 5m, 4800m, new DateTime(2026, 1, 1), "PO-001", "BTL");
+        var rowNew = new LegacyStockBalanceReadModel(
+            "ST002", brgId, "DO-002", layananId, parsedEd, batchNo, 10m, 5100m, new DateTime(2026, 2, 1), "PO-002", "BTL");
+        var rowOtherBatchEarlierEd = new LegacyStockBalanceReadModel(
+            "ST000", brgId, "DO-000", layananId, new DateTime(2026, 5, 1), "OTHER-BATCH", 20m, 4000m, new DateTime(2025, 12, 1), "PO-000", "BTL");
 
-        _batchRepoMock.Setup(x => x.ListAllocationCandidates(brgId, layananId))
-            .Returns([lokasi]);
-        _batchRepoMock.Setup(x => x.LoadByNaturalKey(brgId, "DO-001"))
-            .Returns(MayBe.From(batch));
-        _scopeRepoMock.Setup(x => x.LoadEntity(It.IsAny<IStockLegacyScopeKey>()))
-            .Returns(MayBe<StockLegacyScopeModel>.None);
-
-        _legacyReadMock.Setup(x => x.ListBalances(brgId, "DO-001"))
-            .Returns([
-                new LegacyStockBalanceReadModel("ST001", brgId, "DO-001", layananId, parsedEd, batchNo, 20m, hpp, new DateTime(2026, 1, 1))
-            ]);
+        _legacyReadMock.Setup(x => x.ListBalancesAtLocation(brgId, layananId))
+            .Returns([rowNew, rowOtherBatchEarlierEd, rowOld]);
 
         StockConsequenceDraft? capturedDraft = null;
         _uowMock.Setup(x => x.Commit(It.IsAny<StockConsequenceDraft>()))
@@ -297,7 +264,7 @@ public class PostStockAdjustmentConsequenceHandlerTests
             sessionId,
             layananId,
             [
-                new StockAdjustmentItemRequest(brgId, batchNo, expDate, adjQty, hpp, satuanId, executedBy)
+                new StockAdjustmentItemRequest(brgId, batchNo, expDate, adjQty, itemHpp, satuanId, executedBy)
             ]);
 
         // Act
@@ -307,39 +274,48 @@ public class PostStockAdjustmentConsequenceHandlerTests
         result.Outcome.Should().Be(PostStockAdjustmentOutcomeEnum.Success);
         result.Adjustments.Should().HaveCount(1);
 
-        lokasi.QtySisa.Should().Be(15m); // 20 - 5 = 15
-
         _adjustmentRepoMock.Verify(x => x.Insert(It.IsAny<IEnumerable<StockOpnameAdjustmentModel>>()), Times.Once);
         capturedAdjustments.Should().NotBeNull();
         var audit = capturedAdjustments!.Single();
         audit.SessionId.Should().Be(sessionId);
         audit.AdjustmentId.Should().StartWith("AJ").And.HaveLength(10);
-        audit.AdjustmentQty.Should().Be(-5m);
+        audit.AdjustmentQty.Should().Be(-8m);
         audit.MovementKind.Should().Be((int)MovementKindEnum.AdjustmentMinus);
-        audit.NilaiFinansial.Should().Be(-25000m);
+        audit.NilaiFinansial.Should().Be(-40000m);
+        audit.StokMutasiId.Should().Be(string.Empty);
+        audit.LegacyBukuId.Should().StartWith("BK").And.HaveLength(10);
 
         _uowMock.Verify(x => x.Commit(It.IsAny<StockConsequenceDraft>()), Times.Once);
-        capturedDraft.Should().NotBeNull();
-        capturedDraft!.MutasiInserts.Should().ContainSingle(m =>
-            m.MovementKind == MovementKindEnum.AdjustmentMinus
-            && m.QtyOut == 5m
-            && m.QtyIn == 0m
-            && m.TrsReffId == audit.AdjustmentId);
+        AssertLegacyOnlyDraft(capturedDraft);
 
-        capturedDraft.LegacyOperations.OfType<LegacyOutboundBukuWriteOperation>().Should().Contain(outOp =>
-            outOp.Request.MovementKindString == "AJ_MIN"
-            && outOp.Request.QtyOut == 5m
-            && outOp.Request.TrsReffId == audit.AdjustmentId);
+        var depletions = capturedDraft!.LegacyOperations.OfType<LegacyStokDepleteWriteOperation>().ToList();
+        depletions.Should().HaveCount(2);
+        depletions[0].Request.LegacyStokId.Should().Be("ST001");
+        depletions[0].Request.QtyOut.Should().Be(5m);
+        depletions[1].Request.LegacyStokId.Should().Be("ST002");
+        depletions[1].Request.QtyOut.Should().Be(3m);
 
-        capturedDraft.LegacyOperations.OfType<LegacyStokDepleteWriteOperation>().Should().Contain(depOp =>
-            depOp.Request.LegacyStokId == "ST001"
-            && depOp.Request.QtyOut == 5m);
+        var outBukus = capturedDraft.LegacyOperations.OfType<LegacyOutboundBukuWriteOperation>().ToList();
+        outBukus.Should().HaveCount(2);
+        outBukus[0].Request.BrgMasukReffId.Should().Be("DO-001");
+        outBukus[0].Request.PoReffId.Should().Be("PO-001");
+        outBukus[0].Request.Hpp.Should().Be(4800m);
+        outBukus[0].Request.QtyOut.Should().Be(5m);
+        outBukus[0].Request.MovementKindString.Should().Be("AJ_MIN");
+        outBukus[0].Request.TrsReffId.Should().Be(audit.AdjustmentId);
+        outBukus[0].Request.LegacyBukuId.Should().Be(audit.LegacyBukuId);
+
+        outBukus[1].Request.BrgMasukReffId.Should().Be("DO-002");
+        outBukus[1].Request.PoReffId.Should().Be("PO-002");
+        outBukus[1].Request.Hpp.Should().Be(5100m);
+        outBukus[1].Request.QtyOut.Should().Be(3m);
+        outBukus[1].Request.LegacyBukuId.Should().StartWith("BK").And.HaveLength(10);
     }
 
     [Fact]
     public async Task Handle_DeficitAdjustment_WithInsufficientBatchBalance_FallsBackToFEFO()
     {
-        // Arrange: TD-10 Tuple Preferred with FEFO Fallback
+        // Arrange: TD-BUG05-01 Tuple Preferred with FEFO Fallback
         const string sessionId = "SO-SESSION-003";
         const string layananId = "FAR-01";
         const string brgId = "BRG-003";
@@ -349,37 +325,17 @@ public class PostStockAdjustmentConsequenceHandlerTests
         const decimal adjQty = -10m; // Need 10 units deficit
         const decimal hpp = 1000m;
 
-        // Preferred batch has only 3 units
-        var batchTarget = StockBatchModel.Create(brgId, "DO-TARGET", hpp, new DateTime(2026, 1, 1));
-        var lokasiTarget = batchTarget.IncreaseLokasi(layananId, targetEd, 3m, targetBatchNo);
-
-        // Fallback Batch 1 has earliest expiry (2026-06-01), 4 units
         var edFallback1 = new DateTime(2026, 6, 1);
-        var batchFb1 = StockBatchModel.Create(brgId, "DO-FB1", hpp, new DateTime(2026, 1, 1));
-        var lokasiFb1 = batchFb1.IncreaseLokasi(layananId, edFallback1, 4m, "BATCH-FB1");
-
-        // Fallback Batch 2 has mid expiry (2027-01-01), 10 units
         var edFallback2 = new DateTime(2027, 1, 1);
-        var batchFb2 = StockBatchModel.Create(brgId, "DO-FB2", hpp, new DateTime(2026, 1, 1));
-        var lokasiFb2 = batchFb2.IncreaseLokasi(layananId, edFallback2, 10m, "BATCH-FB2");
 
         // Candidates returned in non-FEFO order
-        _batchRepoMock.Setup(x => x.ListAllocationCandidates(brgId, layananId))
-            .Returns([lokasiTarget, lokasiFb2, lokasiFb1]);
-
-        _batchRepoMock.Setup(x => x.LoadByNaturalKey(brgId, "DO-TARGET"))
-            .Returns(MayBe.From(batchTarget));
-        _batchRepoMock.Setup(x => x.LoadByNaturalKey(brgId, "DO-FB1"))
-            .Returns(MayBe.From(batchFb1));
-        _batchRepoMock.Setup(x => x.LoadByNaturalKey(brgId, "DO-FB2"))
-            .Returns(MayBe.From(batchFb2));
-
-        _legacyReadMock.Setup(x => x.ListBalances(brgId, "DO-TARGET"))
-            .Returns([new LegacyStockBalanceReadModel("ST-TGT", brgId, "DO-TARGET", layananId, targetEd, targetBatchNo, 3m, hpp, new DateTime(2026, 1, 1))]);
-        _legacyReadMock.Setup(x => x.ListBalances(brgId, "DO-FB1"))
-            .Returns([new LegacyStockBalanceReadModel("ST-FB1", brgId, "DO-FB1", layananId, edFallback1, "BATCH-FB1", 4m, hpp, new DateTime(2026, 1, 1))]);
-        _legacyReadMock.Setup(x => x.ListBalances(brgId, "DO-FB2"))
-            .Returns([new LegacyStockBalanceReadModel("ST-FB2", brgId, "DO-FB2", layananId, edFallback2, "BATCH-FB2", 10m, hpp, new DateTime(2026, 1, 1))]);
+        _legacyReadMock.Setup(x => x.ListBalancesAtLocation(brgId, layananId))
+            .Returns([
+                new LegacyStockBalanceReadModel("ST-TGT", brgId, "DO-TARGET", layananId, targetEd, targetBatchNo, 3m, hpp, new DateTime(2026, 1, 1), "PO-TGT", "TAB"),
+                new LegacyStockBalanceReadModel("ST-FB2", brgId, "DO-FB2", layananId, edFallback2, "BATCH-FB2", 10m, hpp, new DateTime(2026, 1, 1), "PO-FB2", "TAB"),
+                new LegacyStockBalanceReadModel("ST-FB1", brgId, "DO-FB1", layananId, edFallback1, "BATCH-FB1", 4m, hpp, new DateTime(2026, 1, 1), "PO-FB1", "TAB"),
+                new LegacyStockBalanceReadModel("ST-ZERO", brgId, "DO-ZERO", layananId, edFallback1, "BATCH-Z", 0m, hpp, new DateTime(2025, 1, 1), "PO-Z", "TAB")
+            ]);
 
         StockConsequenceDraft? capturedDraft = null;
         _uowMock.Setup(x => x.Commit(It.IsAny<StockConsequenceDraft>()))
@@ -402,30 +358,110 @@ public class PostStockAdjustmentConsequenceHandlerTests
         // Assert
         result.Outcome.Should().Be(PostStockAdjustmentOutcomeEnum.Success);
 
-        // Target depleted from 3 to 0 (3 allocated)
-        lokasiTarget.QtySisa.Should().Be(0m);
-        // Fallback 1 (earliest ED: 2026-06-01) depleted from 4 to 0 (4 allocated)
-        lokasiFb1.QtySisa.Should().Be(0m);
-        // Fallback 2 (next ED: 2027-01-01) depleted from 10 to 7 (3 allocated)
-        lokasiFb2.QtySisa.Should().Be(7m);
-        // Total allocated: 3 + 4 + 3 = 10 units!
-
         _adjustmentRepoMock.Verify(x => x.Insert(It.IsAny<IEnumerable<StockOpnameAdjustmentModel>>()), Times.Once);
         capturedAdjustments.Should().NotBeNull();
         var audit = capturedAdjustments!.Single();
         audit.SessionId.Should().Be(sessionId);
         audit.AdjustmentId.Should().StartWith("AJ").And.HaveLength(10);
         audit.AdjustmentQty.Should().Be(-10m);
+        audit.StokMutasiId.Should().Be(string.Empty);
+        audit.LegacyBukuId.Should().StartWith("BK").And.HaveLength(10);
 
-        capturedDraft.Should().NotBeNull();
-        capturedDraft!.MutasiInserts.Should().HaveCount(3);
-        capturedDraft.MutasiInserts.Sum(m => m.QtyOut).Should().Be(10m);
-        capturedDraft.MutasiInserts.Should().OnlyContain(m => m.TrsReffId == audit.AdjustmentId);
+        AssertLegacyOnlyDraft(capturedDraft);
 
-        capturedDraft.LegacyOperations.OfType<LegacyOutboundBukuWriteOperation>().Should().HaveCount(3);
-        capturedDraft.LegacyOperations.OfType<LegacyOutboundBukuWriteOperation>().Should().OnlyContain(outOp =>
+        var depletions = capturedDraft!.LegacyOperations.OfType<LegacyStokDepleteWriteOperation>().ToList();
+        depletions.Should().HaveCount(3);
+        // Preferred first (3 units)
+        depletions[0].Request.LegacyStokId.Should().Be("ST-TGT");
+        depletions[0].Request.QtyOut.Should().Be(3m);
+        // FEFO fallback 1 (earliest ED 2026-06-01, 4 units)
+        depletions[1].Request.LegacyStokId.Should().Be("ST-FB1");
+        depletions[1].Request.QtyOut.Should().Be(4m);
+        // FEFO fallback 2 (next ED 2027-01-01, remaining 3 units)
+        depletions[2].Request.LegacyStokId.Should().Be("ST-FB2");
+        depletions[2].Request.QtyOut.Should().Be(3m);
+
+        var outBukus = capturedDraft.LegacyOperations.OfType<LegacyOutboundBukuWriteOperation>().ToList();
+        outBukus.Should().HaveCount(3);
+        outBukus.Sum(x => x.Request.QtyOut).Should().Be(10m);
+        outBukus.Should().OnlyContain(outOp =>
             outOp.Request.MovementKindString == "AJ_MIN"
             && outOp.Request.TrsReffId == audit.AdjustmentId);
+    }
+
+    [Fact]
+    public async Task Handle_DeficitAdjustment_WhenInsufficientStock_ThrowsInvalidOperationException()
+    {
+        // Arrange
+        const string sessionId = "SO-SESSION-INSUFFICIENT";
+        const string layananId = "FAR-01";
+        const string brgId = "BRG-004";
+
+        _legacyReadMock.Setup(x => x.ListBalancesAtLocation(brgId, layananId))
+            .Returns([
+                new LegacyStockBalanceReadModel("ST-ONLY", brgId, "DO-1", layananId, new DateTime(2027, 1, 1), "B-1", 4m, 1000m, new DateTime(2026, 1, 1))
+            ]);
+
+        var command = new PostStockAdjustmentConsequenceCommand(
+            sessionId,
+            layananId,
+            [
+                new StockAdjustmentItemRequest(brgId, "B-1", "2027-01-01", -10m, 1000m, "TAB", "SPV")
+            ]);
+
+        // Act
+        Func<Task> act = async () => await _sut.Handle(command, CancellationToken.None);
+
+        // Assert
+        await act.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("*Insufficient stock*Shortfall: 6*");
+
+        _uowMock.Verify(x => x.Commit(It.IsAny<StockConsequenceDraft>()), Times.Never);
+        _adjustmentRepoMock.Verify(x => x.Insert(It.IsAny<IEnumerable<StockOpnameAdjustmentModel>>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Handle_MultipleDeficitItems_TracksDepletionAcrossItemsInSameCommand()
+    {
+        // Arrange
+        const string sessionId = "SO-SESSION-MULTI-DEFICIT";
+        const string layananId = "FAR-01";
+        const string brgId = "BRG-005";
+        var ed1 = new DateTime(2026, 8, 1);
+        var ed2 = new DateTime(2027, 8, 1);
+
+        _legacyReadMock.Setup(x => x.ListBalancesAtLocation(brgId, layananId))
+            .Returns([
+                new LegacyStockBalanceReadModel("ST-1", brgId, "DO-1", layananId, ed1, "B-A", 5m, 1000m, new DateTime(2026, 1, 1), "PO-1", "TAB"),
+                new LegacyStockBalanceReadModel("ST-2", brgId, "DO-2", layananId, ed2, "B-B", 5m, 1200m, new DateTime(2026, 2, 1), "PO-2", "TAB")
+            ]);
+
+        StockConsequenceDraft? capturedDraft = null;
+        _uowMock.Setup(x => x.Commit(It.IsAny<StockConsequenceDraft>()))
+            .Callback<StockConsequenceDraft>(d => capturedDraft = d);
+
+        var command = new PostStockAdjustmentConsequenceCommand(
+            sessionId,
+            layananId,
+            [
+                new StockAdjustmentItemRequest(brgId, "B-A", "2026-08-01", -4m, 1000m, "TAB", "SPV"),
+                new StockAdjustmentItemRequest(brgId, "B-A", "2026-08-01", -3m, 1000m, "TAB", "SPV")
+            ]);
+
+        // Act
+        var result = await _sut.Handle(command, CancellationToken.None);
+
+        // Assert
+        result.Outcome.Should().Be(PostStockAdjustmentOutcomeEnum.Success);
+        result.Adjustments.Should().HaveCount(2);
+        result.Adjustments.Should().OnlyContain(a => a.StokMutasiId == string.Empty && a.LegacyBukuId.StartsWith("BK"));
+
+        AssertLegacyOnlyDraft(capturedDraft);
+        var depletions = capturedDraft!.LegacyOperations.OfType<LegacyStokDepleteWriteOperation>().ToList();
+        depletions.Should().HaveCount(3);
+        depletions[0].Request.Should().Be(new LegacyStokDepleteRequest("ST-1", 4m));
+        depletions[1].Request.Should().Be(new LegacyStokDepleteRequest("ST-1", 1m));
+        depletions[2].Request.Should().Be(new LegacyStokDepleteRequest("ST-2", 2m));
     }
 
     [Fact]
@@ -435,11 +471,6 @@ public class PostStockAdjustmentConsequenceHandlerTests
         const string sessionId = "SO-SESSION-ROLLBACK";
         const string layananId = "FAR-01";
         const string brgId = "BRG-004";
-
-        _batchRepoMock.Setup(x => x.ListAllocationCandidates(brgId, layananId))
-            .Returns([]);
-        _batchRepoMock.Setup(x => x.LoadByNaturalKey(brgId, It.IsAny<string>()))
-            .Returns(MayBe<StockBatchModel>.None);
 
         // UoW failure throws exception
         _uowMock.Setup(x => x.Commit(It.IsAny<StockConsequenceDraft>()))

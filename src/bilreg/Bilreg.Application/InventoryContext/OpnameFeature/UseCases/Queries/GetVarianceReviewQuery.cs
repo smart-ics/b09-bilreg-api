@@ -68,7 +68,7 @@ public class GetVarianceReviewHandler : IRequestHandler<GetVarianceReviewQuery, 
             v.RecountResult?.DiscrepancyReason.ToString(),
             v.RecountResult?.Notes ?? string.Empty,
             v.RecountResult?.RecountedBy ?? string.Empty,
-            v.RecountResult?.RecountTime,
+            StockOpnameSessionModel.NormalizeToUtc(v.RecountResult?.RecountTime),
             v.State,
             v.IsVerified
         )).ToList();

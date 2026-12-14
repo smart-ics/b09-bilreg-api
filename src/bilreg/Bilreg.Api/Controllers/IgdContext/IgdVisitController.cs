@@ -27,6 +27,13 @@ public class IgdVisitController : Controller
         return Ok(new JSendOk(result));
     }
 
+    [HttpPost("previewTriage")]
+    public async Task<IActionResult> PreviewTriage([FromBody] IgdVisitPreviewTriageQuery query)
+    {
+        var result = await _mediator.Send(query);
+        return Ok(new JSendOk(result));
+    }
+
     [HttpPatch("{id}/dokter")]
     public async Task<IActionResult> AssignDokter(string id, [FromBody] IgdVisitAssignDokterBody body)
     {
@@ -49,7 +56,13 @@ public class IgdVisitController : Controller
             body.IsManualOverrideBlack,
             body.OverrideReason,
             body.Notes,
-            body.UserId);
+            body.UserId,
+            body.Sistole,
+            body.Diastole,
+            body.HeartRate,
+            body.RespiratoryRate,
+            body.Spo2,
+            body.BodyTemp);
         var result = await _mediator.Send(cmd);
         return Ok(new JSendOk(result));
     }
@@ -68,7 +81,13 @@ public class IgdVisitController : Controller
             body.IsManualOverrideBlack,
             body.OverrideReason,
             body.Notes,
-            body.UserId);
+            body.UserId,
+            body.Sistole,
+            body.Diastole,
+            body.HeartRate,
+            body.RespiratoryRate,
+            body.Spo2,
+            body.BodyTemp);
         var result = await _mediator.Send(cmd);
         return Ok(new JSendOk(result));
     }
@@ -108,7 +127,19 @@ public class IgdVisitController : Controller
     [HttpPost("{id}/redirectRawatJalan")]
     public async Task<IActionResult> RedirectRawatJalan(string id, [FromBody] IgdRedirectRawatJalanBody body)
     {
-        var cmd = new IgdVisitRedirectRawatJalanCmd(id, body.Reason, body.UserId);
+        var cmd = new IgdVisitRedirectRawatJalanCmd(
+            IgdVisitId: id,
+            TglBerobat: body.TglBerobat,
+            LayananId: body.LayananId,
+            DokterId: body.DokterId,
+            JamMulai: body.JamMulai,
+            PasienName: body.PasienName,
+            TglLahir: body.TglLahir,
+            Gender: body.Gender,
+            NoTelp: body.NoTelp ?? "-",
+            Alamat: body.Alamat ?? "-",
+            Reason: body.Reason,
+            UserId: body.UserId);
         var result = await _mediator.Send(cmd);
         return Ok(new JSendOk(result));
     }
@@ -203,11 +234,28 @@ public record IgdVisitAssessTriageBody(
     bool IsManualOverrideBlack,
     string OverrideReason,
     string Notes,
-    string UserId);
+    string UserId,
+    int? Sistole = null,
+    int? Diastole = null,
+    int? HeartRate = null,
+    int? RespiratoryRate = null,
+    int? Spo2 = null,
+    decimal? BodyTemp = null);
 public record IgdAssignBedBody(string BedIgdId, string UserId);
 public record IgdTransferBedBody(string TargetBedIgdId, string Reason, string? Notes, string UserId);
 public record IgdCheckOutBedBody(string UserId);
-public record IgdRedirectRawatJalanBody(string Reason, string UserId);
+public record IgdRedirectRawatJalanBody(
+    string TglBerobat,
+    string LayananId,
+    string DokterId,
+    string JamMulai,
+    string PasienName,
+    string TglLahir,
+    string Gender,
+    string? NoTelp,
+    string? Alamat,
+    string Reason,
+    string UserId);
 public record IgdAssignRegisterBody(string RegId, string UserId);
 public record IgdReplaceRegisterBody(string NewRegId, string UserId);
 public record IgdDischargeBody(string UserId);

@@ -50,7 +50,7 @@ public record PolisCoverDto(
     {
         var result = new PolisCoverModel(fs_kd_polis,
             new PasienReff(fs_mr, fs_nm_pasien, DateOnly.Parse(fd_tgl_lahir), fs_jns_kelamin),
-            StatusPesertaType.Create(fs_kd_status));
+            StatusPesertaType.FromDb(fs_kd_status));
         return result;
     }
 };

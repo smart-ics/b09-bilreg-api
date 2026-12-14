@@ -22,7 +22,7 @@ public interface IResepDal :
     IListData<ResepDto, IRegKey>
 {
     new IEnumerable<ResepDto> FindPotentialDuplicate(string pasienId, DateTime date, IEnumerable<string> brgIds);
-    IEnumerable<ResepDto> SearchActiveUnbilled(string query, string dateYmd);
+    IEnumerable<ResepDto> SearchActive(string query, string? dateYmd);
 }
 
 public class ResepDal : IResepDal, IResepVoidDal, IResepCreateDal
@@ -297,23 +297,72 @@ public class ResepDal : IResepDal, IResepVoidDal, IResepCreateDal
         return FindPotentialDuplicate(pasienId, date, brgIds);
     }
 
-    public IEnumerable<ResepDto> SearchActiveUnbilled(string query, string dateYmd)
+    public IEnumerable<ResepDto> SearchActive(string query, string? dateYmd)
     {
         var trimmedQuery = query?.Trim() ?? string.Empty;
+        var dateFilter = dateYmd?.Trim() ?? string.Empty;
         var likeQuery = $"%{trimmedQuery}%";
 
-        var sql = $"""
-            {SelectClause()}
-            WHERE
+        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
+
+        // 1. If query matches a queue ticket (e.g. "B002"), resolve RegId from BILRG_AptQueueEntry.
+        // Skip queue lookup when input is already a Registration ("RG...") or Prescription ("KP...") identifier.
+        string? resolvedRegIdFromQueue = null;
+        var isExplicitIdPrefix = trimmedQuery.StartsWith("RG", StringComparison.OrdinalIgnoreCase)
+            || trimmedQuery.StartsWith("KP", StringComparison.OrdinalIgnoreCase);
+
+        if (!isExplicitIdPrefix && !string.IsNullOrWhiteSpace(trimmedQuery) && trimmedQuery.Length <= 10)
+        {
+            try
+            {
+                var dpQueue = new DynamicParameters();
+                dpQueue.Add("@Label", trimmedQuery, DbType.AnsiString, size: 10);
+                resolvedRegIdFromQueue = conn.ExecuteScalar<string>(
+                    "SELECT TOP 1 RegId FROM BILRG_AptQueueEntry WHERE QueueLabel = @Label AND RegId IS NOT NULL AND RegId <> '' ORDER BY TakenAt DESC",
+                    dpQueue);
+            }
+            catch
+            {
+                // Fallback gracefully if BILRG_AptQueueEntry is unavailable
+                resolvedRegIdFromQueue = null;
+            }
+        }
+
+        var targetRegId = !string.IsNullOrEmpty(resolvedRegIdFromQueue) ? resolvedRegIdFromQueue : trimmedQuery;
+
+        // 2. Determine optimal query strategy based on identifier type
+        string whereClause;
+        var dp = new DynamicParameters();
+
+        int? topLimit = null;
+        if (!string.IsNullOrEmpty(resolvedRegIdFromQueue) || trimmedQuery.StartsWith("RG", StringComparison.OrdinalIgnoreCase))
+        {
+            // Direct indexed seek by registration ID (cross-date)
+            whereClause = """
                 aa.fb_resep = 1
                 AND (aa.fd_tgl_void = '3000-01-01' OR aa.fd_tgl_void = '' OR aa.fd_tgl_void IS NULL)
-                AND aa.fd_tgl_trs = @Date
-                AND NOT EXISTS (
-                    SELECT 1
-                    FROM tb_trs_dobill_umum du
-                    WHERE du.fs_kd_resep = aa.fs_kd_trs
-                      AND (du.fd_tgl_void = '3000-01-01' OR du.fd_tgl_void = '' OR du.fd_tgl_void IS NULL)
-                )
+                AND aa.fs_kd_reg = @TargetRegId
+                """;
+            dp.AddParam("@TargetRegId", targetRegId, SqlDbType.VarChar);
+        }
+        else if (trimmedQuery.StartsWith("KP", StringComparison.OrdinalIgnoreCase))
+        {
+            // Direct clustered index seek by prescription ID (cross-date)
+            whereClause = """
+                aa.fb_resep = 1
+                AND (aa.fd_tgl_void = '3000-01-01' OR aa.fd_tgl_void = '' OR aa.fd_tgl_void IS NULL)
+                AND aa.fs_kd_trs = @TargetResepId
+                """;
+            dp.AddParam("@TargetResepId", trimmedQuery, SqlDbType.VarChar);
+        }
+        else
+        {
+            topLimit = 100;
+            // Date-bounded multi-parameter search (No RM, Patient Name, etc.)
+            whereClause = """
+                aa.fb_resep = 1
+                AND (aa.fd_tgl_void = '3000-01-01' OR aa.fd_tgl_void = '' OR aa.fd_tgl_void IS NULL)
+                AND (@Date = '' OR aa.fd_tgl_trs = @Date)
                 AND (
                     @Query = ''
                     OR aa.fs_kd_trs LIKE @LikeQuery
@@ -321,22 +370,26 @@ public class ResepDal : IResepDal, IResepVoidDal, IResepCreateDal
                     OR cc.fs_mr LIKE @LikeQuery
                     OR dd.fs_nm_pasien LIKE @LikeQuery
                 )
+                """;
+            dp.AddParam("@Date", dateFilter, SqlDbType.VarChar);
+            dp.AddParam("@Query", trimmedQuery, SqlDbType.VarChar);
+            dp.AddParam("@LikeQuery", likeQuery, SqlDbType.VarChar);
+        }
+
+        var sql = $"""
+            {SelectClause(topLimit)}
+            WHERE
+                {whereClause}
             ORDER BY aa.fd_tgl_trs DESC, aa.fs_jam_trs DESC
             """;
 
-        var dp = new DynamicParameters();
-        dp.AddParam("@Date", dateYmd, SqlDbType.VarChar);
-        dp.AddParam("@Query", trimmedQuery, SqlDbType.VarChar);
-        dp.AddParam("@LikeQuery", likeQuery, SqlDbType.VarChar);
-
-        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
         return conn.Read<ResepDto>(sql, dp) ?? [];
     }
 
-    private static string SelectClause() => """
-        SELECT
+    private static string SelectClause(int? top = null) => $"""
+        SELECT {(top.HasValue ? $"TOP ({top.Value})" : string.Empty)}
             aa.fs_kd_trs AS ResepId,
-            CONVERT(DATETIME, aa.fd_tgl_trs + ' ' + aa.fs_jam_trs) AS TglJam,
+            ISNULL(TRY_CONVERT(DATETIME, aa.fd_tgl_trs + ' ' + aa.fs_jam_trs), ISNULL(TRY_CONVERT(DATETIME, aa.fd_tgl_trs), '1900-01-01')) AS TglJam,
             aa.fs_kd_reg AS RegId,
             aa.fs_kd_layanan AS LayananId,
             ISNULL(aa.fs_kd_layanan_stok, '') AS LayananStokId,

@@ -78,7 +78,6 @@ public class TaRegistrasi3Dal : ITaRegistrasi3Dal
             return;
 
         using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
-        conn.Open();
         conn.Execute(sql, list.Select(item => new
         {
             fs_kd_reg = item.fs_kd_reg,

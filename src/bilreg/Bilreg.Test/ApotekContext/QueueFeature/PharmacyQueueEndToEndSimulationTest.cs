@@ -55,12 +55,12 @@ public class PharmacyQueueEndToEndSimulationTest
     public async Task EndToEnd_Pharmacy_Queue_Lifecycle_Simulation_Succeeds()
     {
         // =========================================================================
-        // SETUP: Service Points in Depot DEPO-FAR-01
+        // SETUP: Service Points in Depot LYAPT
         // SP-FAR-BPJS (Prefix A, Antrean Resep BPJS)
         // SP-FAR-UMUM (Prefix B, Antrean Obat Umum)
         // =========================================================================
-        var spBpjs = PharmacyServicePointModel.Create("SP-FAR-BPJS", "DEPO-FAR-01", "Antrean Resep BPJS", "A");
-        var spUmum = PharmacyServicePointModel.Create("SP-FAR-UMUM", "DEPO-FAR-01", "Antrean Obat Umum", "B");
+        var spBpjs = PharmacyServicePointModel.Create("SP-FAR-BPJS", "LYAPT", "Antrean Resep BPJS", "A");
+        var spUmum = PharmacyServicePointModel.Create("SP-FAR-UMUM", "LYAPT", "Antrean Obat Umum", "B");
 
         _servicePoints.Setup(x => x.Get("SP-FAR-BPJS")).Returns(MayBe.From(spBpjs));
         _servicePoints.Setup(x => x.Get("SP-FAR-UMUM")).Returns(MayBe.From(spUmum));
@@ -93,7 +93,7 @@ public class PharmacyQueueEndToEndSimulationTest
         var inMemoryQueueEntries = new List<ApotekQueueEntryModel>();
         _queueEntries.Setup(x => x.Save(It.IsAny<ApotekQueueEntryModel>()))
             .Callback<ApotekQueueEntryModel>(e => inMemoryQueueEntries.Add(e));
-        _queueEntries.Setup(x => x.ListByPhase("DEPO-FAR-01", ApotekPhaseEnum.TAKEN))
+        _queueEntries.Setup(x => x.ListByPhase("LYAPT", ApotekPhaseEnum.TAKEN))
             .Returns(() => inMemoryQueueEntries.Where(e => e.ApotekPhase == ApotekPhaseEnum.TAKEN).ToList());
 
         var inMemoryMappings = new List<QueueMappingModel>();
@@ -156,9 +156,7 @@ public class PharmacyQueueEndToEndSimulationTest
             _publisher.Object,
             _clock.Object,
             _auth,
-            _regRepo.Object,
-            _resepRepo.Object,
-            _mappingRepo.Object);
+            _regRepo.Object);
 
         var ticketBpjs = await intakeHandler.Handle(
             new PharmacyQueueIntakeCmd(RegId: "REG-BPJS-2026-001"),
@@ -170,9 +168,10 @@ public class PharmacyQueueEndToEndSimulationTest
         ticketBpjs.NoUrut.Should().Be(1);
         ticketBpjs.PatientName.Should().Be("Budi Santoso");
         ticketBpjs.Penjamin.Should().Be("BPJS Kesehatan");
+        ticketBpjs.RegId.Should().Be("REG-BPJS-2026-001");
 
-        inMemoryMappings.Should().HaveCount(2);
-        inMemoryMappings.Select(m => m.DemandId).Should().Contain(["KP-BPJS-991", "KP-BPJS-992"]);
+        // SOP-APT-RJ-001 §4.1: Kiosk intake does NOT auto-map prescriptions
+        inMemoryMappings.Should().BeEmpty();
 
         // =========================================================================
         // STEP 2: Pasien tekan tombol "Antrean Umum" di Kiosk
@@ -190,9 +189,10 @@ public class PharmacyQueueEndToEndSimulationTest
         ticketUmum.NoUrut.Should().Be(2);
         ticketUmum.ServicePointId.Should().Be("SP-FAR-UMUM");
         ticketUmum.PatientName.Should().BeEmpty();
+        ticketUmum.RegId.Should().BeEmpty();
 
-        // Mappings count remains 2 (no mapping added for Umum OTC)
-        inMemoryMappings.Should().HaveCount(2);
+        // Mappings count remains empty (no mapping added at Kiosk)
+        inMemoryMappings.Should().BeEmpty();
 
         // =========================================================================
         // STEP 3: Admin mengubah setting Loket 1 menjadi "Hanya BPJS" di LoketActiveCallBar
@@ -202,7 +202,7 @@ public class PharmacyQueueEndToEndSimulationTest
             LoketKey: "APT-RCV-01",
             LoketType: LoketTypeEnum.PenerimaanResep,
             DisplayName: "Loket Penerimaan 1",
-            DepoFarmasiId: "DEPO-FAR-01",
+            LayananId: "LYAPT",
             AntrianId: "",
             NoUrut: 0,
             ClaimState: LoketClaimStateEnum.Idle,
@@ -244,8 +244,11 @@ public class PharmacyQueueEndToEndSimulationTest
 
         // =========================================================================
         // STEP 4: Tiket dipanggil di Loket 1 -> Loket 1 hanya memanggil tiket Prefix A,
-        // e-resep langsung terbuka di Workbench, dan layar TV display memanggil nomor
+        // e-resep langsung terbuka di Workbench, dipetakan ke tiket, dan layar TV display memanggil nomor
         // =========================================================================
+        inMemoryMappings.Add(QueueMappingModel.Create(QueueDemandKindEnum.ResepKerja, "KP-BPJS-991", "ANT-BPJS-01", 1, "", QueueMappingMethodEnum.Manual, "petugas-loket1", _now));
+        inMemoryMappings.Add(QueueMappingModel.Create(QueueDemandKindEnum.ResepKerja, "KP-BPJS-992", "ANT-BPJS-01", 1, "", QueueMappingMethodEnum.Manual, "petugas-loket1", _now));
+
         _operations.Setup(x => x.TryCallLoket("APT-RCV-01", "ANT-BPJS-01", 1, _tokenV1, "petugas-loket1", _now))
             .Returns(true);
 

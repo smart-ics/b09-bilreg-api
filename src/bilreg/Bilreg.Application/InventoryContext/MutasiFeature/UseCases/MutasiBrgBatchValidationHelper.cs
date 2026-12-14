@@ -1,3 +1,5 @@
+using Bilreg.Application.InventoryContext.StockLedgerFeature.Ports;
+
 namespace Bilreg.Application.InventoryContext.MutasiFeature.UseCases;
 
 /// <summary>
@@ -14,7 +16,7 @@ internal static class MutasiBrgBatchValidationHelper
         string layananAsalId,
         string batchNo,
         string? expiredDate,
-        IStokLokasiDal? stokLokasiDal)
+        ILegacyStockReadPort? legacyStockReadPort)
     {
         var trimmedEd = (expiredDate ?? string.Empty).Trim();
         var isPharmacy = string.Equals(groupRekDkId, "OBT", StringComparison.OrdinalIgnoreCase)
@@ -40,23 +42,28 @@ internal static class MutasiBrgBatchValidationHelper
             return expiredDate ?? string.Empty;
         }
 
-        if (stokLokasiDal is not null)
+        if (legacyStockReadPort is not null)
         {
-            var noEdQty = stokLokasiDal.GetBatchLotAvailableQty(
-                brgId.Trim(),
-                layananAsalId.Trim(),
-                (batchNo ?? string.Empty).Trim(),
-                NoEdSentinel);
+            var trimmedBatch = (batchNo ?? string.Empty).Trim();
+            var balances = legacyStockReadPort.ListBalancesAtLocation(brgId.Trim(), layananAsalId.Trim()) ?? [];
+            var batchBalances = balances
+                .Where(b => b.QtySisa > 0m
+                         && string.Equals((b.NoBatch ?? string.Empty).Trim(), trimmedBatch, StringComparison.OrdinalIgnoreCase))
+                .ToList();
 
-            if (noEdQty.HasValue)
-            {
-                if (noEdQty.Value <= 0m)
-                    throw new ArgumentException(
-                        $"ExpiredDate wajib diisi dengan format tanggal yang valid untuk barang farmasi ({groupRekDkId})",
-                        nameof(expiredDate));
+            var noEdQty = batchBalances
+                .Where(b => IsNoEdDate(b.TglEd))
+                .Sum(b => b.QtySisa);
 
+            if (noEdQty > 0m)
                 return string.Empty;
-            }
+
+            if (string.IsNullOrWhiteSpace(trimmedEd) || batchBalances.Count > 0)
+                throw new ArgumentException(
+                    $"ExpiredDate wajib diisi dengan format tanggal yang valid untuk barang farmasi ({groupRekDkId})",
+                    nameof(expiredDate));
+
+            return string.Empty;
         }
 
         if (string.IsNullOrWhiteSpace(trimmedEd))
@@ -68,22 +75,37 @@ internal static class MutasiBrgBatchValidationHelper
     }
 
     public static void ValidateBatchAvailability(
-        IStokLokasiDal stokLokasiDal,
+        ILegacyStockReadPort legacyStockReadPort,
         string layananAsalId,
         IEnumerable<(string BrgId, string BatchNo, decimal QtyKirim)> items)
     {
         ValidateBatchAvailability(
-            stokLokasiDal,
+            legacyStockReadPort,
             layananAsalId,
             items.Select(x => (x.BrgId, x.BatchNo, string.Empty, x.QtyKirim)));
     }
 
     public static void ValidateBatchAvailability(
-        IStokLokasiDal stokLokasiDal,
+        ILegacyStockReadPort legacyStockReadPort,
         string layananAsalId,
         IEnumerable<(string BrgId, string BatchNo, string ExpiredDate, decimal QtyKirim)> items)
     {
         var itemList = items.Where(x => x.QtyKirim > 0).ToList();
+        if (itemList.Count == 0)
+            return;
+
+        var trimmedLayananAsalId = layananAsalId.Trim();
+        var balanceCache = new Dictionary<string, IReadOnlyList<LegacyStockBalanceReadModel>>(StringComparer.OrdinalIgnoreCase);
+
+        IReadOnlyList<LegacyStockBalanceReadModel> GetBalances(string brgId)
+        {
+            if (!balanceCache.TryGetValue(brgId, out var balances))
+            {
+                balances = legacyStockReadPort.ListBalancesAtLocation(brgId, trimmedLayananAsalId) ?? [];
+                balanceCache[brgId] = balances;
+            }
+            return balances;
+        }
 
         var grouped = itemList
             .GroupBy(
@@ -100,7 +122,10 @@ internal static class MutasiBrgBatchValidationHelper
 
         foreach (var (brgId, batchNo, totalQty) in grouped)
         {
-            var availableQty = stokLokasiDal.GetBatchAvailableQty(brgId, layananAsalId, batchNo);
+            var availableQty = GetBalances(brgId)
+                .Where(b => b.QtySisa > 0m
+                         && string.Equals((b.NoBatch ?? string.Empty).Trim(), batchNo, StringComparison.OrdinalIgnoreCase))
+                .Sum(b => b.QtySisa);
             var batchContext = string.IsNullOrEmpty(batchNo)
                 ? "Non-Batch"
                 : $"Batch: '{batchNo}'";
@@ -135,9 +160,11 @@ internal static class MutasiBrgBatchValidationHelper
 
         foreach (var (brgId, batchNo, normalizedEd, totalLotQty) in lotGrouped)
         {
-            var lotAvailableQty = stokLokasiDal.GetBatchLotAvailableQty(brgId, layananAsalId, batchNo, normalizedEd);
-            if (!lotAvailableQty.HasValue)
-                continue;
+            var lotAvailableQty = GetBalances(brgId)
+                .Where(b => b.QtySisa > 0m
+                         && string.Equals((b.NoBatch ?? string.Empty).Trim(), batchNo, StringComparison.OrdinalIgnoreCase)
+                         && string.Equals(NormalizeBalanceExpiredDate(b.TglEd), normalizedEd, StringComparison.OrdinalIgnoreCase))
+                .Sum(b => b.QtySisa);
 
             var batchContext = string.IsNullOrEmpty(batchNo)
                 ? "Non-Batch"
@@ -146,19 +173,27 @@ internal static class MutasiBrgBatchValidationHelper
                 ? "tanpa ED"
                 : $"ED '{normalizedEd}'";
 
-            if (lotAvailableQty.Value <= 0m)
+            if (lotAvailableQty <= 0m)
             {
                 throw new InvalidOperationException(
                     $"Stok {batchContext} {edLabel} untuk barang '{brgId}' tidak ditemukan atau kosong di unit asal '{layananAsalId}'.");
             }
 
-            if (totalLotQty > lotAvailableQty.Value)
+            if (totalLotQty > lotAvailableQty)
             {
                 throw new InvalidOperationException(
-                    $"Stok tidak mencukupi untuk barang '{brgId}' ({batchContext}, {edLabel}) di unit asal '{layananAsalId}'. Tersedia: {lotAvailableQty.Value}, Dibutuhkan: {totalLotQty}.");
+                    $"Stok tidak mencukupi untuk barang '{brgId}' ({batchContext}, {edLabel}) di unit asal '{layananAsalId}'. Tersedia: {lotAvailableQty}, Dibutuhkan: {totalLotQty}.");
             }
         }
     }
+
+    private static bool IsNoEdDate(DateTime tglEd) =>
+        tglEd == default || tglEd.Year >= 3000;
+
+    private static string NormalizeBalanceExpiredDate(DateTime tglEd) =>
+        IsNoEdDate(tglEd)
+            ? string.Empty
+            : tglEd.ToString("yyyy-MM-dd");
 
     private static string NormalizeExpiredDate(string? expiredDate)
     {

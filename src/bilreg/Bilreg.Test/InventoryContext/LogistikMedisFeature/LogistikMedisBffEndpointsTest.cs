@@ -5,6 +5,7 @@ using Bilreg.Api.Controllers.InventoryContext.LogistikMedisFeature;
 using Bilreg.Application.InventoryContext.LogistikMedisFeature;
 using Bilreg.Application.InventoryContext.LogistikMedisFeature.UseCases;
 using Bilreg.Application.InventoryContext.MutasiFeature;
+using Bilreg.Application.InventoryContext.RequestStokFeature;
 using Bilreg.Domain.AdmisiContext.LayananFeature;
 using Bilreg.Domain.BrgContext.BrgFeature;
 using Bilreg.Domain.InventoryContext.MutasiFeature;
@@ -434,6 +435,9 @@ public class LogistikMedisBffEndpointsTest
         mediatorMock
             .Setup(x => x.Send(It.IsAny<LogistikMedisOrderMutasiApproveCommand>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new LogistikMedisOrderMutasiApproveResponse("OM-01", "Approved", 1, 10m));
+        mediatorMock
+            .Setup(x => x.Send(It.IsAny<LogistikMedisCrossUnitStockQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new LogistikMedisCrossUnitStockResponse([]));
 
         var controller = new LogistikMedisController(mediatorMock.Object);
 
@@ -446,6 +450,39 @@ public class LogistikMedisBffEndpointsTest
         var res3 = await controller.ApproveOrderMutasiWithAdjustments(
             new LogistikMedisOrderMutasiApproveCommand("OM-01", "SPV01"));
         res3.Should().BeOfType<OkObjectResult>();
+
+        var res4 = await controller.StokLintasUnit("BRG01, BRG02, BRG01", "LY01");
+        res4.Should().BeOfType<OkObjectResult>();
+        mediatorMock.Verify(
+            x => x.Send(
+                It.Is<LogistikMedisCrossUnitStockQuery>(q =>
+                    q.BrgIds.SequenceEqual(new[] { "BRG01", "BRG02" }) &&
+                    q.ExcludeLayananId == "LY01"),
+                It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task ApproveOrderMutasiWithAdjustments_NotifiesRequestStokRefresh()
+    {
+        var order = CreateSubmittedOrder("OM-01", ("BRG01", 10m));
+        _orderMutasiRepoMock
+            .Setup(x => x.LoadEntity(It.Is<IOrderMutasiKey>(k => k.OrderMutasiId == "OM-01")))
+            .Returns(MayBe.From(order));
+
+        var notifierMock = new Mock<IRequestStokRefreshNotifier>();
+        var sut = new LogistikMedisOrderMutasiApproveHandler(
+            _orderMutasiRepoMock.Object,
+            refreshNotifier: notifierMock.Object);
+
+        var response = await sut.Handle(
+            new LogistikMedisOrderMutasiApproveCommand("OM-01", "SPV01"),
+            CancellationToken.None);
+
+        response.State.Should().Be("Approved");
+        notifierMock.Verify(
+            x => x.NotifyRefreshAsync("LY01", "OrderMutasiApprove", It.IsAny<CancellationToken>()),
+            Times.Once);
     }
 
     private static OrderMutasiModel CreateSubmittedOrder(string id, params (string BrgId, decimal Qty)[] items)

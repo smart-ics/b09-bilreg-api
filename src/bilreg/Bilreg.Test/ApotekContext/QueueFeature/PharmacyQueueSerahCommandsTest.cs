@@ -43,7 +43,7 @@ public class PharmacyQueueSerahCommandsTest
             LoketKey: loketKey,
             LoketType: loketType,
             DisplayName: "Loket Serah Obat 1",
-            DepoFarmasiId: depoId,
+            LayananId: depoId,
             AntrianId: antrianId,
             NoUrut: noUrut,
             ClaimState: claimState,

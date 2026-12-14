@@ -1,5 +1,6 @@
 using Ardalis.GuardClauses;
 using Bilreg.Application.AdmisiContext.LayananFeature;
+using Bilreg.Application.InventoryContext.RequestStokFeature;
 using Bilreg.Domain.AdmisiContext.LayananFeature;
 using Bilreg.Domain.InventoryContext.MutasiFeature;
 using MediatR;
@@ -20,18 +21,21 @@ public class OrderMutasiSubmitHandler : IRequestHandler<OrderMutasiSubmitCommand
     private readonly IOrderMutasiRepo _orderMutasiRepo;
     private readonly ILayananRepo _layananRepo;
     private readonly ITglJamProvider? _tglJamProvider;
+    private readonly IRequestStokRefreshNotifier _refreshNotifier;
 
     public OrderMutasiSubmitHandler(
         IOrderMutasiRepo orderMutasiRepo,
         ILayananRepo layananRepo,
-        ITglJamProvider? tglJamProvider = null)
+        ITglJamProvider? tglJamProvider = null,
+        IRequestStokRefreshNotifier? refreshNotifier = null)
     {
         _orderMutasiRepo = orderMutasiRepo;
         _layananRepo = layananRepo;
         _tglJamProvider = tglJamProvider;
+        _refreshNotifier = refreshNotifier ?? new NullRequestStokRefreshNotifier();
     }
 
-    public Task Handle(OrderMutasiSubmitCommand request, CancellationToken cancellationToken)
+    public async Task Handle(OrderMutasiSubmitCommand request, CancellationToken cancellationToken)
     {
         // GUARD
         Guard.Against.NullOrWhiteSpace(request.OrderMutasiId);
@@ -46,7 +50,15 @@ public class OrderMutasiSubmitHandler : IRequestHandler<OrderMutasiSubmitCommand
 
         // WRITE
         _orderMutasiRepo.SaveChanges(order);
-        return Task.CompletedTask;
+
+        try
+        {
+            await _refreshNotifier.NotifyRefreshAsync(order.LayananOrder.LayananId, "OrderMutasiSubmit", cancellationToken);
+        }
+        catch
+        {
+            // Best-effort notification after commit
+        }
     }
 
     private LayananReff GetLayananTujuan(string layananTujuanId)

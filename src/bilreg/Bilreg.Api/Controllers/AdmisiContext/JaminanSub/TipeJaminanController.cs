@@ -28,13 +28,13 @@ namespace Bilreg.Api.Controllers.AdmisiContext.JaminanSub
             return Ok(new JSendOk(result));
         }
 
-        //[HttpGet]
-        //public async Task<IActionResult> ListData()
-        //{
-        //    var query = new TipeJaminanListQuery();
-        //    var result = await _mediator.Send(query);
-        //    return Ok(new JSendOk(result));
-        //}
+        [HttpGet]
+        public async Task<IActionResult> ListData()
+        {
+            var query = new TipeJaminanListQuery();
+            var result = await _mediator.Send(query);
+            return Ok(new JSendOk(result));
+        }
 
         //[HttpGet]
         //[Route("{jaminanId}/list")]

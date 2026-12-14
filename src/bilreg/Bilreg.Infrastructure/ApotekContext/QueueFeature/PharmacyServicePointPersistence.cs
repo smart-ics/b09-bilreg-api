@@ -11,7 +11,7 @@ namespace Bilreg.Infrastructure.ApotekContext.QueueFeature;
 
 public record PharmacyServicePointDto(
     string ServicePointId,
-    string DepoFarmasiId,
+    string LayananId,
     string DisplayName,
     string QueuePrefix,
     bool Active,
@@ -30,7 +30,7 @@ public interface IPharmacyServicePointDal :
 {
     PharmacyServicePointDto? Get(string servicePointId);
     IEnumerable<PharmacyServicePointDto> ListActive();
-    IEnumerable<PharmacyServicePointDto> ListByDepo(string depoFarmasiId);
+    IEnumerable<PharmacyServicePointDto> ListByLayanan(string LayananId);
 }
 
 public class PharmacyServicePointDal : IPharmacyServicePointDal
@@ -47,10 +47,10 @@ public class PharmacyServicePointDal : IPharmacyServicePointDal
         using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
         conn.Execute("""
             INSERT INTO BILRG_AptServicePoint (
-                ServicePointId, DepoFarmasiId, DisplayName, QueuePrefix, Active,
+                ServicePointId, LayananId, DisplayName, QueuePrefix, Active,
                 CrtUser, CrtDate, UpdUser, UpdDate, VodUser, VodDate)
             VALUES (
-                @ServicePointId, @DepoFarmasiId, @DisplayName, @QueuePrefix, @Active,
+                @ServicePointId, @LayananId, @DisplayName, @QueuePrefix, @Active,
                 @CrtUser, @CrtDate, @UpdUser, @UpdDate, @VodUser, @VodDate)
             """, model);
     }
@@ -60,7 +60,7 @@ public class PharmacyServicePointDal : IPharmacyServicePointDal
         using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
         conn.Execute("""
             UPDATE BILRG_AptServicePoint
-            SET DepoFarmasiId = @DepoFarmasiId,
+            SET LayananId = @LayananId,
                 DisplayName = @DisplayName,
                 QueuePrefix = @QueuePrefix,
                 Active = @Active,
@@ -103,12 +103,12 @@ public class PharmacyServicePointDal : IPharmacyServicePointDal
             "SELECT * FROM BILRG_AptServicePoint WHERE Active = 1 AND VodDate = '3000-01-01' ORDER BY ServicePointId");
     }
 
-    public IEnumerable<PharmacyServicePointDto> ListByDepo(string depoFarmasiId)
+    public IEnumerable<PharmacyServicePointDto> ListByLayanan(string LayananId)
     {
         using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
         return conn.Query<PharmacyServicePointDto>(
-            "SELECT * FROM BILRG_AptServicePoint WHERE DepoFarmasiId = @depoFarmasiId AND VodDate = '3000-01-01' ORDER BY ServicePointId",
-            new { depoFarmasiId });
+            "SELECT * FROM BILRG_AptServicePoint WHERE LayananId = @LayananId AND VodDate = '3000-01-01' ORDER BY ServicePointId",
+            new { LayananId });
     }
 }
 
@@ -130,7 +130,7 @@ public class PharmacyServicePointRepo : IPharmacyServicePointRepo
         {
             var dto = new PharmacyServicePointDto(
                 model.ServicePointId,
-                model.DepoFarmasiId,
+                model.LayananId,
                 model.DisplayName,
                 model.QueuePrefix,
                 model.Active,
@@ -146,7 +146,7 @@ public class PharmacyServicePointRepo : IPharmacyServicePointRepo
         {
             var dto = existing with
             {
-                DepoFarmasiId = model.DepoFarmasiId,
+                LayananId = model.LayananId,
                 DisplayName = model.DisplayName,
                 QueuePrefix = model.QueuePrefix,
                 Active = model.Active,
@@ -166,9 +166,9 @@ public class PharmacyServicePointRepo : IPharmacyServicePointRepo
     public IReadOnlyList<PharmacyServicePointModel> ListActive()
         => _dal.ListActive().Select(ToModel).ToList();
 
-    public IReadOnlyList<PharmacyServicePointModel> ListByDepo(string depoFarmasiId)
-        => _dal.ListByDepo(depoFarmasiId).Select(ToModel).ToList();
+    public IReadOnlyList<PharmacyServicePointModel> ListByLayanan(string LayananId)
+        => _dal.ListByLayanan(LayananId).Select(ToModel).ToList();
 
     private static PharmacyServicePointModel ToModel(PharmacyServicePointDto dto)
-        => PharmacyServicePointModel.Rehydrate(dto.ServicePointId, dto.DepoFarmasiId, dto.DisplayName, dto.QueuePrefix, dto.Active);
+        => PharmacyServicePointModel.Rehydrate(dto.ServicePointId, dto.LayananId, dto.DisplayName, dto.QueuePrefix, dto.Active);
 }

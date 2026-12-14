@@ -33,3 +33,8 @@ GO
 CREATE NONCLUSTERED INDEX IX_BILRG_MutasiBrg_Periode
     ON BILRG_MutasiBrg (MutasiBrgDate, LayananAsalId);
 GO
+
+CREATE NONCLUSTERED INDEX IX_BILRG_MutasiBrg_OrderMutasi_State
+    ON BILRG_MutasiBrg (OrderMutasiId, State)
+    INCLUDE (MutasiBrgId, MutasiBrgDate, CrtDate);
+GO

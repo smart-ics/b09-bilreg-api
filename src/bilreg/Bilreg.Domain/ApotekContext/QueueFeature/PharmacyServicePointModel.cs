@@ -6,20 +6,20 @@ public class PharmacyServicePointModel : IPharmacyServicePointKey
 {
     private PharmacyServicePointModel(
         string servicePointId,
-        string depoFarmasiId,
+        string layananId,
         string displayName,
         string queuePrefix,
         bool active)
     {
         ServicePointId = servicePointId;
-        DepoFarmasiId = depoFarmasiId;
+        LayananId = layananId;
         DisplayName = displayName;
         QueuePrefix = queuePrefix;
         Active = active;
     }
 
     public string ServicePointId { get; private set; }
-    public string DepoFarmasiId { get; private set; }
+    public string LayananId { get; private set; }
     public string DisplayName { get; private set; }
     public string QueuePrefix { get; private set; }
     public bool Active { get; private set; }
@@ -29,31 +29,31 @@ public class PharmacyServicePointModel : IPharmacyServicePointKey
 
     public static PharmacyServicePointModel Create(
         string servicePointId,
-        string depoFarmasiId,
+        string layananId,
         string displayName,
         string queuePrefix)
     {
         var id = NormalizeRequired(servicePointId, nameof(servicePointId));
-        var depo = NormalizeRequired(depoFarmasiId, nameof(depoFarmasiId));
+        var layanan = NormalizeRequired(layananId, nameof(layananId));
         var name = NormalizeRequired(displayName, nameof(displayName));
         var prefix = NormalizePrefix(queuePrefix);
 
-        return new PharmacyServicePointModel(id, depo, name, prefix, active: true);
+        return new PharmacyServicePointModel(id, layanan, name, prefix, active: true);
     }
 
     public static PharmacyServicePointModel Rehydrate(
         string servicePointId,
-        string depoFarmasiId,
+        string layananId,
         string displayName,
         string queuePrefix,
         bool active)
     {
         var id = NormalizeRequired(servicePointId, nameof(servicePointId));
-        var depo = NormalizeRequired(depoFarmasiId, nameof(depoFarmasiId));
+        var layanan = NormalizeRequired(layananId, nameof(layananId));
         var name = NormalizeRequired(displayName, nameof(displayName));
         var prefix = NormalizePrefix(queuePrefix);
 
-        return new PharmacyServicePointModel(id, depo, name, prefix, active);
+        return new PharmacyServicePointModel(id, layanan, name, prefix, active);
     }
 
     public void Deactivate()

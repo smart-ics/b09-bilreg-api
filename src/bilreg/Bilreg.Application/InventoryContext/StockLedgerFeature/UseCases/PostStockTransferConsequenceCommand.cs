@@ -20,7 +20,9 @@ public record PostStockTransferConsequenceCommand(
     DateTime TglMutasi,
     string UserId,
     DateTime? TglEd = null,
-    IReadOnlyList<string>? BrgMasukReffIds = null) : IRequest<PostStockTransferConsequenceResult>;
+    IReadOnlyList<string>? BrgMasukReffIds = null,
+    string? NoBatch = null,
+    bool StrictBatchFilter = false) : IRequest<PostStockTransferConsequenceResult>;
 
 public enum PostStockTransferOutcomeEnum
 {
@@ -85,10 +87,36 @@ public class PostStockTransferConsequenceHandler
         if (string.Equals(request.SourceLayananId, request.DestLayananId, StringComparison.Ordinal))
             throw new ArgumentException("Source and destination LayananId must differ.");
 
+        var hasBatchFilter = request.StrictBatchFilter || !string.IsNullOrWhiteSpace(request.NoBatch);
+        var targetBatch = (request.NoBatch ?? string.Empty).Trim();
+
         var priorOuts = _legacyRead.ListJournalsBySource(
             request.TrsReffId, request.BrgId, request.SourceLayananId, "MT_OUT");
         var priorIns = _legacyRead.ListJournalsBySource(
             request.TrsReffId, request.BrgId, request.DestLayananId, "MT_IN");
+
+        if (hasBatchFilter)
+        {
+            priorOuts = priorOuts
+                .Where(j => string.Equals((j.NoBatch ?? string.Empty).Trim(), targetBatch, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            priorIns = priorIns
+                .Where(j => string.Equals((j.NoBatch ?? string.Empty).Trim(), targetBatch, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+        }
+
+        if (request.TglEd.HasValue)
+        {
+            priorOuts = priorOuts.Where(j => j.TglEd == request.TglEd.Value).ToList();
+            priorIns = priorIns.Where(j => j.TglEd == request.TglEd.Value).ToList();
+        }
+
+        if (request.BrgMasukReffIds is { Count: > 0 })
+        {
+            var allowed = request.BrgMasukReffIds.ToHashSet(StringComparer.Ordinal);
+            priorOuts = priorOuts.Where(j => allowed.Contains(j.BrgMasukReffId)).ToList();
+            priorIns = priorIns.Where(j => allowed.Contains(j.BrgMasukReffId)).ToList();
+        }
 
         if (priorOuts.Count > 0 || priorIns.Count > 0)
         {
@@ -115,6 +143,13 @@ public class PostStockTransferConsequenceHandler
         {
             var allowed = request.BrgMasukReffIds.ToHashSet(StringComparer.Ordinal);
             sourceBalances = sourceBalances.Where(x => allowed.Contains(x.BrgMasukReffId)).ToList();
+        }
+
+        if (hasBatchFilter)
+        {
+            sourceBalances = sourceBalances
+                .Where(b => string.Equals((b.NoBatch ?? string.Empty).Trim(), targetBatch, StringComparison.OrdinalIgnoreCase))
+                .ToList();
         }
 
         var candidates = sourceBalances
@@ -155,9 +190,9 @@ public class PostStockTransferConsequenceHandler
         foreach (var line in allocation.Lines)
         {
             var src = balanceByStokId[line.StokLokasiId];
-            var legacyBukuOutId = NunaId.NewLegacyCompact("BK");
-            var legacyBukuInId = NunaId.NewLegacyCompact("BK");
-            var legacyStokInId = NunaId.NewLegacyCompact("ST");
+            var legacyBukuOutId = LegacyStockIdGenerator.NextId("BK");
+            var legacyBukuInId = LegacyStockIdGenerator.NextId("BK");
+            var legacyStokInId = LegacyStockIdGenerator.NextId("ST");
 
             legacyOps.Add(new LegacyStokDepleteWriteOperation(
                 new LegacyStokDepleteRequest(src.LegacyStokId, line.QtyAllocated)));
@@ -236,6 +271,7 @@ public class PostStockTransferConsequenceHandler
             var matchIdx = remainingIns.FindIndex(i =>
                 i.BrgMasukReffId == outLeg.BrgMasukReffId
                 && i.TglEd == outLeg.TglEd
+                && string.Equals((i.NoBatch ?? string.Empty).Trim(), (outLeg.NoBatch ?? string.Empty).Trim(), StringComparison.OrdinalIgnoreCase)
                 && i.QtyIn == outLeg.QtyOut);
             if (matchIdx < 0)
                 matchIdx = 0;

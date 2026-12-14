@@ -188,5 +188,7 @@ public record IgdVisitDto(
             BedIgdId: BedIgdId,
             BedIgdName: "",
             HasPendingBilling: HasPendingBilling,
-            PasienName: PasienName);
+            PasienName: PasienName,
+            TglLahir: VisitorTglLahir == default ? "3000-01-01" : VisitorTglLahir.ToString("yyyy-MM-dd"),
+            VisitorKontak: string.IsNullOrWhiteSpace(VisitorKontak) ? "-" : VisitorKontak);
 }

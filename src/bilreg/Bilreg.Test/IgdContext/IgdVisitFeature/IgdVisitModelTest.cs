@@ -613,4 +613,123 @@ public class IgdVisitModelTest
         visit.Triage.Should().Be(IgdVisitTriageType.Default);
         visit.ListTriage.Should().HaveCount(1);
     }
+
+    [Fact]
+    public void UpdateVisitor_WhenActive_UpdatesVisitorIdentity()
+    {
+        var visit = IgdVisitModel.Create(
+            new VisitorType("Mr. X", "L", new DateOnly(3000, 1, 1), "-"),
+            TestAudit());
+        var updated = new VisitorType("Budi Santoso", "L", new DateOnly(1992, 5, 10), "08123456789");
+
+        visit.UpdateVisitor(updated, TestAudit());
+
+        visit.Visitor.Should().Be(updated);
+    }
+
+    [Fact]
+    public void RedirectToRawatJalan_WithBookingAndQueue_RecordsTruncatedEventNotes()
+    {
+        var visit = IgdVisitModel.Create(TestVisitor(), TestAudit());
+        var longQueue = new string('Q', 250);
+
+        visit.RedirectToRawatJalan("RDR1", "Alih ke poli", TestAudit(), "BOK000000001", longQueue);
+
+        visit.IsRedirected.Should().BeTrue();
+        var redirectEvent = visit.ListEvent.Last();
+        redirectEvent.EventKind.Should().Be(IgdEventEnum.Redirect);
+        redirectEvent.Notes.Length.Should().BeLessOrEqualTo(200);
+        redirectEvent.Notes.Should().Contain("BOK000000001");
+    }
+
+    [Fact]
+    public void AssessTriage_WithVitalSign_StoresNullableTtvValues()
+    {
+        var visit = IgdVisitModel.Create(TestVisitor(), TestAudit());
+        var vitalSign = new IgdVisitVitalSignType(
+            Sistole: 120,
+            Diastole: 80,
+            HeartRate: 88,
+            RespiratoryRate: 20,
+            Spo2: 98,
+            BodyTemp: 36.5m);
+
+        visit.AssessTriage(
+            assessment: TestAtsAssessment(),
+            method: TriageMethodEnum.Ats,
+            level: TriageLevelEnum.Ats3,
+            color: TriageColorEnum.Yellow,
+            notes: "Observasi",
+            isManualOverrideBlack: false,
+            overrideByUserId: "-",
+            overrideReason: "-",
+            nextReTriageAt: null,
+            audit: TestAudit(),
+            vitalSign: vitalSign);
+
+        visit.Triage.Sistole.Should().Be(120);
+        visit.Triage.Diastole.Should().Be(80);
+        visit.Triage.HeartRate.Should().Be(88);
+        visit.Triage.RespiratoryRate.Should().Be(20);
+        visit.Triage.Spo2.Should().Be(98);
+        visit.Triage.BodyTemp.Should().Be(36.5m);
+    }
+
+    [Fact]
+    public void AssessTriage_WithoutVitalSign_DefaultsTtvToNull()
+    {
+        var visit = IgdVisitModel.Create(TestVisitor(), TestAudit());
+
+        visit.AssessTriage(
+            assessment: TestAtsAssessment(),
+            method: TriageMethodEnum.Ats,
+            level: TriageLevelEnum.Ats3,
+            color: TriageColorEnum.Yellow,
+            notes: "Observasi",
+            isManualOverrideBlack: false,
+            overrideByUserId: "-",
+            overrideReason: "-",
+            nextReTriageAt: null,
+            audit: TestAudit());
+
+        visit.Triage.Sistole.Should().BeNull();
+        visit.Triage.Diastole.Should().BeNull();
+        visit.Triage.HeartRate.Should().BeNull();
+        visit.Triage.RespiratoryRate.Should().BeNull();
+        visit.Triage.Spo2.Should().BeNull();
+        visit.Triage.BodyTemp.Should().BeNull();
+    }
+
+    [Fact]
+    public void AssessTriage_WithZeroVitalSignValues_PreservesZeroNotNull()
+    {
+        var visit = IgdVisitModel.Create(TestVisitor(), TestAudit());
+        var vitalSign = new IgdVisitVitalSignType(
+            Sistole: 0,
+            Diastole: 0,
+            HeartRate: 0,
+            RespiratoryRate: 0,
+            Spo2: 0,
+            BodyTemp: null);
+
+        visit.AssessTriage(
+            assessment: TestAtsAssessment(),
+            method: TriageMethodEnum.Ats,
+            level: TriageLevelEnum.Ats1,
+            color: TriageColorEnum.Red,
+            notes: "Henti jantung",
+            isManualOverrideBlack: false,
+            overrideByUserId: "-",
+            overrideReason: "-",
+            nextReTriageAt: null,
+            audit: TestAudit(),
+            vitalSign: vitalSign);
+
+        visit.Triage.Sistole.Should().Be(0);
+        visit.Triage.Diastole.Should().Be(0);
+        visit.Triage.HeartRate.Should().Be(0);
+        visit.Triage.RespiratoryRate.Should().Be(0);
+        visit.Triage.Spo2.Should().Be(0);
+        visit.Triage.BodyTemp.Should().BeNull();
+    }
 }

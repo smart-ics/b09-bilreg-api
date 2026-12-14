@@ -577,6 +577,117 @@ public class DeliveryOrderModelTest
     }
 
     [Fact]
+    public void AddItem_SameBrgAndBatchForRegularAndBonusWithSameTglEd_ShouldSucceed()
+    {
+        // Arrange
+        var sut = CreateSut();
+        var ed = _baseDate.AddMonths(24);
+        var inspRegular = DeliveryInspectionType.Create(10, 10, 0, "", isBonus: false);
+        var inspBonus = DeliveryInspectionType.Create(2, 2, 0, "", isBonus: true);
+
+        // Act
+        sut.AddItem(_brg1, _satuanBox, 10, 50000, 0, 0, "BATCH-SAME", ed, inspRegular, _baseDate);
+        sut.AddItem(_brg1, _satuanBox, 10, 50000, 0, 0, "BATCH-SAME", ed, inspBonus, _baseDate);
+
+        // Assert
+        sut.ListItem.Should().HaveCount(2);
+        sut.ListItem.ElementAt(0).Inspection.IsBonus.Should().BeFalse();
+        sut.ListItem.ElementAt(1).Inspection.IsBonus.Should().BeTrue();
+        sut.ListItem.ElementAt(0).NoBatch.Should().Be("BATCH-SAME");
+        sut.ListItem.ElementAt(1).NoBatch.Should().Be("BATCH-SAME");
+        sut.SubTotal.Should().Be(500000m);
+        sut.Total.Should().Be(500000m);
+        sut.GrandTotal.Should().Be(500000m);
+    }
+
+    [Fact]
+    public void AddItem_DuplicateBonusWithSameBrgAndBatch_ShouldThrowArgumentException()
+    {
+        // Arrange
+        var sut = CreateSut();
+        var ed = _baseDate.AddMonths(24);
+        var inspBonus1 = DeliveryInspectionType.Create(2, 2, 0, "", isBonus: true);
+        var inspBonus2 = DeliveryInspectionType.Create(3, 3, 0, "", isBonus: true);
+        sut.AddItem(_brg1, _satuanBox, 10, 50000, 0, 0, "BATCH-BONUS", ed, inspBonus1, _baseDate);
+
+        // Act
+        var act = () => sut.AddItem(_brg1, _satuanBox, 10, 50000, 0, 0, "batch-bonus", ed.AddMonths(1), inspBonus2, _baseDate);
+
+        // Assert
+        act.Should().Throw<ArgumentException>()
+            .WithMessage("*bonus*sudah ada dalam daftar item*");
+    }
+
+    [Fact]
+    public void DeliveryOrderItemType_Create_NoBatchExceeds15Chars_ShouldThrowArgumentException()
+    {
+        // Arrange
+        var ed = _baseDate.AddMonths(24);
+        var insp = DeliveryInspectionType.Create(10, 10, 0, "");
+        var longBatch = new string('B', 16);
+
+        // Act
+        var act = () => DeliveryOrderItemType.Create(
+            1, _brg1, _satuanBox, 10, 50000, 0, 0, longBatch, ed, insp, 0m, _baseDate);
+
+        // Assert
+        act.Should().Throw<ArgumentException>()
+            .WithMessage("*maksimal 15 karakter*");
+    }
+
+    [Fact]
+    public void AddItem_NoBatchExceeds15Chars_ShouldThrowArgumentException()
+    {
+        // Arrange
+        var sut = CreateSut();
+        var ed = _baseDate.AddMonths(24);
+        var insp = DeliveryInspectionType.Create(10, 10, 0, "");
+        var longBatch = "1234567890123456"; // 16 chars
+
+        // Act
+        var act = () => sut.AddItem(_brg1, _satuanBox, 10, 50000, 0, 0, longBatch, ed, insp, _baseDate);
+
+        // Assert
+        act.Should().Throw<ArgumentException>()
+            .WithMessage("*maksimal 15 karakter*");
+    }
+
+    [Fact]
+    public void AddItem_NoBatch15CharsAfterTrim_ShouldSucceed()
+    {
+        // Arrange
+        var sut = CreateSut();
+        var ed = _baseDate.AddMonths(24);
+        var insp = DeliveryInspectionType.Create(10, 10, 0, "");
+        var padded15Batch = "  123456789012345  "; // 15 chars after trim
+
+        // Act
+        sut.AddItem(_brg1, _satuanBox, 10, 50000, 0, 0, padded15Batch, ed, insp, _baseDate);
+
+        // Assert
+        sut.ListItem.Should().ContainSingle();
+        sut.ListItem.Single().NoBatch.Should().Be("123456789012345");
+    }
+
+    [Fact]
+    public void RemoveItem_WithIsBonusFilter_ShouldRemoveOnlyMatchingLine()
+    {
+        // Arrange
+        var sut = CreateSut();
+        var ed = _baseDate.AddMonths(24);
+        sut.AddItem(_brg1, _satuanBox, 10, 50000, 0, 0, "BATCH-01", ed, DeliveryInspectionType.Create(10, 10, 0, "", isBonus: false), _baseDate);
+        sut.AddItem(_brg1, _satuanBox, 10, 50000, 0, 0, "BATCH-01", ed, DeliveryInspectionType.Create(2, 2, 0, "", isBonus: true), _baseDate);
+
+        // Act
+        sut.RemoveItem(_brg1.BrgId, "BATCH-01", isBonus: true);
+
+        // Assert
+        sut.ListItem.Should().ContainSingle();
+        sut.ListItem.Single().Inspection.IsBonus.Should().BeFalse();
+        sut.ListItem.Single().NoUrut.Should().Be(1);
+    }
+
+    [Fact]
     public void AddItem_InvalidKonversiZeroOrNegative_ShouldThrowArgumentException()
     {
         // Arrange

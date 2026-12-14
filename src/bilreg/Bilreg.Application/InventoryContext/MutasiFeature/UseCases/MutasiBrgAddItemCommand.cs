@@ -1,6 +1,7 @@
 using System.Data;
 using Ardalis.GuardClauses;
 using Bilreg.Application.BrgContext.BrgFeature;
+using Bilreg.Application.InventoryContext.StockLedgerFeature.Ports;
 using Bilreg.Domain.BrgContext.BrgFeature;
 using Bilreg.Domain.InventoryContext.MutasiFeature;
 using MediatR;
@@ -23,20 +24,20 @@ public class MutasiBrgAddItemHandler : IRequestHandler<MutasiBrgAddItemCommand>
     private readonly IBrgRepo _brgRepo;
     private readonly ISatuanRepo _satuanRepo;
     private readonly ISqlDatabase? _sqlDatabase;
-    private readonly IStokLokasiDal? _stokLokasiDal;
+    private readonly ILegacyStockReadPort? _legacyStockReadPort;
 
     public MutasiBrgAddItemHandler(
         IMutasiBrgRepo mutasiBrgRepo,
         IBrgRepo brgRepo,
         ISatuanRepo satuanRepo,
         ISqlDatabase? sqlDatabase = null,
-        IStokLokasiDal? stokLokasiDal = null)
+        ILegacyStockReadPort? legacyStockReadPort = null)
     {
         _mutasiBrgRepo = mutasiBrgRepo;
         _brgRepo = brgRepo;
         _satuanRepo = satuanRepo;
         _sqlDatabase = sqlDatabase;
-        _stokLokasiDal = stokLokasiDal;
+        _legacyStockReadPort = legacyStockReadPort;
     }
 
     public Task Handle(MutasiBrgAddItemCommand request, CancellationToken cancellationToken)
@@ -102,10 +103,10 @@ public class MutasiBrgAddItemHandler : IRequestHandler<MutasiBrgAddItemCommand>
             mutasi.LayananAsal.LayananId,
             normalizedBatchNo,
             request.ExpiredDate,
-            _stokLokasiDal);
+            _legacyStockReadPort);
 
         // 5b. Validate batch availability against active stock at source unit
-        if (_stokLokasiDal is not null)
+        if (_legacyStockReadPort is not null)
         {
             var existingItems = mutasi.ListItem
                 .Where(x => string.Equals(x.Brg.BrgId.Trim(), brg.BrgId.Trim(), StringComparison.OrdinalIgnoreCase)
@@ -113,7 +114,7 @@ public class MutasiBrgAddItemHandler : IRequestHandler<MutasiBrgAddItemCommand>
                 .Select(x => (x.Brg.BrgId, x.BatchNo ?? string.Empty, x.ExpiredDate ?? string.Empty, x.QtyKirim));
 
             MutasiBrgBatchValidationHelper.ValidateBatchAvailability(
-                _stokLokasiDal,
+                _legacyStockReadPort,
                 mutasi.LayananAsal.LayananId,
                 existingItems.Append((brg.BrgId, normalizedBatchNo, normalizedExpiredDate, request.QtyKirim)));
         }

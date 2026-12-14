@@ -1,8 +1,10 @@
 using Ardalis.GuardClauses;
 using Bilreg.Application.LabContext.LabOrderFeature;
 using Bilreg.Application.LabContext.LabResultFeature;
+using Bilreg.Application.Shared.EmrLabelFeature;
 using Bilreg.Domain.LabContext.LabOrderFeature;
 using Bilreg.Domain.LabContext.LabResultFeature;
+using Bilreg.Domain.Shared.EmrLabelFeature;
 using Bilreg.Domain.Shared.Helpers.CommonValueObjects;
 using MediatR;
 using Nuna.Lib.PatternHelper;
@@ -22,11 +24,13 @@ public record LabResultRecordCmd(
 
 public class LabResultRecordHandler : IRequestHandler<LabResultRecordCmd>
 {
+    public const string EmrLabelSourceContext = "Lab.HasilLab";
+
     private readonly ILabOrderRepo _labOrderRepo;
     private readonly ILabResultDocumentRepo _labResultDocumentRepo;
     private readonly ILabResultScaffoldService _scaffoldService;
     private readonly ITglJamProvider _tglJamProvider;
-    private readonly ILabEmrLabelOutboundQueueRepo? _emrLabelQueueRepo;
+    private readonly IEmrLabelOutboundEnqueueService? _emrLabelEnqueueService;
     private readonly ILabEmrLabelPayloadBuilder? _emrLabelPayloadBuilder;
 
     public LabResultRecordHandler(
@@ -34,14 +38,14 @@ public class LabResultRecordHandler : IRequestHandler<LabResultRecordCmd>
         ILabResultDocumentRepo labResultDocumentRepo,
         ILabResultScaffoldService scaffoldService,
         ITglJamProvider tglJamProvider,
-        ILabEmrLabelOutboundQueueRepo? emrLabelQueueRepo,
+        IEmrLabelOutboundEnqueueService? emrLabelEnqueueService,
         ILabEmrLabelPayloadBuilder? emrLabelPayloadBuilder)
     {
         _labOrderRepo = labOrderRepo;
         _labResultDocumentRepo = labResultDocumentRepo;
         _scaffoldService = scaffoldService;
         _tglJamProvider = tglJamProvider;
-        _emrLabelQueueRepo = emrLabelQueueRepo;
+        _emrLabelEnqueueService = emrLabelEnqueueService;
         _emrLabelPayloadBuilder = emrLabelPayloadBuilder;
     }
 
@@ -92,15 +96,15 @@ public class LabResultRecordHandler : IRequestHandler<LabResultRecordCmd>
         using var trans = TransHelper.NewScope();
         _labOrderRepo.SaveChanges(order);
         _labResultDocumentRepo.SaveChanges(result);
-        EnqueueEmrLabelIfEligible(order, result);
+        EnqueueEmrLabelIfEligible(order, result, occurredAt);
         trans.Complete();
 
         return Task.CompletedTask;
     }
 
-    private void EnqueueEmrLabelIfEligible(LabOrderModel order, LabResultDocumentModel result)
+    private void EnqueueEmrLabelIfEligible(LabOrderModel order, LabResultDocumentModel result, DateTime occurredAt)
     {
-        if (_emrLabelQueueRepo is null || _emrLabelPayloadBuilder is null)
+        if (_emrLabelEnqueueService is null || _emrLabelPayloadBuilder is null)
             return;
 
         if (!IsEligibleForEmrLabelOnRecord(order, result))
@@ -108,15 +112,14 @@ public class LabResultRecordHandler : IRequestHandler<LabResultRecordCmd>
 
         var payload = _emrLabelPayloadBuilder.Build(order, result);
         var payloadJson = _emrLabelPayloadBuilder.Serialize(payload);
-        var queueItem = LabEmrLabelOutboundQueueModel.Create(
-            order.OrderId,
-            result.ResultDocumentId,
-            result.VersionNo,
-            order.BillingTindakanId,
-            payload.Discipline,
-            payloadJson);
-
-        _emrLabelQueueRepo.SaveChanges(queueItem);
+        _emrLabelEnqueueService.EnqueueOrUpdate(
+            regId: payload.RegId,
+            reffId: payload.ReffId,
+            labelTypeId: payload.LabelTypeId,
+            sourceContext: EmrLabelSourceContext,
+            payloadJson: payloadJson,
+            targetEndpoint: EmrLabelOutboundQueueModel.DefaultTargetEndpoint,
+            createdAt: occurredAt);
     }
 
     private static bool IsEligibleForEmrLabelOnRecord(LabOrderModel order, LabResultDocumentModel result)

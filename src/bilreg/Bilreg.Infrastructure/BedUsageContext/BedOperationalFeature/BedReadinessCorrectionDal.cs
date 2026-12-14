@@ -1,6 +1,5 @@
 using System.Data;
 using System.Data.SqlClient;
-using Bilreg.Application.Shared;
 using Bilreg.Domain.BedUsageContext.BedOperationalFeature;
 using Bilreg.Infrastructure.Shared.Helpers;
 using Dapper;
@@ -18,15 +17,11 @@ public interface IBedReadinessCorrectionDal :
 public class BedReadinessCorrectionDal : IBedReadinessCorrectionDal
 {
     private readonly DatabaseOptions _opt;
-    private readonly ISqlConnectionScope _connectionScope;
 
-    public BedReadinessCorrectionDal(IOptions<DatabaseOptions> opt, ISqlConnectionScope? connectionScope = null)
+    public BedReadinessCorrectionDal(IOptions<DatabaseOptions> opt)
     {
         _opt = opt.Value;
-        _connectionScope = connectionScope ?? new SqlConnectionScope(opt);
     }
-
-    private SqlConnection GetConnection() => _connectionScope.GetConnection();
 
     public void Insert(IEnumerable<BedReadinessCorrectionDto> listModel)
     {
@@ -47,7 +42,7 @@ public class BedReadinessCorrectionDal : IBedReadinessCorrectionDal
                 @CrtUser, @CrtDate, @UpdUser, @UpdDate, @VodUser, @VodDate
             );
             """;
-        var conn = GetConnection();
+        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
         conn.Execute(sql, rows);
     }
 
@@ -66,7 +61,7 @@ public class BedReadinessCorrectionDal : IBedReadinessCorrectionDal
             """;
         var dp = new DynamicParameters();
         dp.AddParam("@BedId", filter.BedId, SqlDbType.VarChar);
-        var conn = GetConnection();
+        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
         return conn.Read<BedReadinessCorrectionDto>(sql, dp);
     }
 

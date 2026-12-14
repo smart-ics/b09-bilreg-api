@@ -315,6 +315,7 @@ public class MutasiBrgControllerTest
 
         var services = new ServiceCollection();
         services.AddLogging();
+        services.AddSignalR();
         services.AddApplication(config);
         services.AddInfrastructure(config);
         services.AddTransient<MutasiBrgController>();
@@ -329,7 +330,6 @@ public class MutasiBrgControllerTest
         sp.GetService<IMutasiBrgDal>().Should().NotBeNull();
         sp.GetService<IMutasiBrgItemDal>().Should().NotBeNull();
         sp.GetService<IMutasiBrgRepo>().Should().NotBeNull();
-        sp.GetService<IMutasiBrgMovementService>().Should().NotBeNull();
         sp.GetService<ISqlDatabase>().Should().NotBeNull();
         sp.GetService<IRequestHandler<MutasiBrgCreateDraftCommand, MutasiBrgCreateDraftResponse>>().Should().NotBeNull();
         sp.GetService<IRequestHandler<MutasiBrgAddItemCommand>>().Should().NotBeNull();
@@ -340,6 +340,5 @@ public class MutasiBrgControllerTest
         sp.GetService<IRequestHandler<MutasiBrgListQuery, IEnumerable<MutasiBrgHeaderView>>>().Should().NotBeNull();
         sp.GetService<IRequestHandler<MutasiBrgInTransitListQuery, IEnumerable<MutasiBrgHeaderView>>>().Should().NotBeNull();
         sp.GetService<IRequestHandler<MutasiBrgListStokLokasiQuery, IEnumerable<MutasiBrgListStokLokasiResponse>>>().Should().NotBeNull();
-        sp.GetService<IStokLokasiDal>().Should().NotBeNull();
     }
 }

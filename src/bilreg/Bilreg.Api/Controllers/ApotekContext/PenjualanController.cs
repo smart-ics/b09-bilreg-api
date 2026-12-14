@@ -22,7 +22,13 @@ public record PenjualanCreateFromTelaahRequest(
     string? KelasId = null,
     DateTime? TransactionDate = null,
     bool? IsRanap = null,
-    IReadOnlyList<string>? NonFornasBrgIds = null);
+    IReadOnlyList<string>? NonFornasBrgIds = null,
+    string AntrianId = "",
+    int NoUrut = 0,
+    IReadOnlyList<PenjualanDirectItemInput>? Items = null,
+    decimal DiskonLain = 0,
+    decimal BiayaLain = 0,
+    decimal Pembulatan = 0);
 
 /// <summary>
 /// HTTP Request body untuk endpoint penerbitan tagihan penjualan Jenis 2 (langsung registrasi).
@@ -41,7 +47,9 @@ public record PenjualanCreateDirectRequest(
     decimal BiayaLain = 0,
     decimal Pembulatan = 0,
     bool? IsRanap = null,
-    string? PenjualanId = null);
+    string? PenjualanId = null,
+    string AntrianId = "",
+    int NoUrut = 0);
 
 /// <summary>
 /// HTTP Request body untuk endpoint penerbitan tagihan penjualan Jenis 3 (bebas walk-in OTC).
@@ -58,7 +66,23 @@ public record PenjualanCreateWalkInRequest(
     decimal DiskonLain = 0,
     decimal BiayaLain = 0,
     decimal Pembulatan = 0,
-    string? PenjualanId = null);
+    string? PenjualanId = null,
+    string AntrianId = "",
+    int NoUrut = 0);
+
+/// <summary>
+/// HTTP Request body untuk endpoint pembaruan in-place tagihan penjualan (Mode Edit DU Jual).
+/// </summary>
+public record PenjualanUpdateRequest(
+    IReadOnlyList<PenjualanDirectItemInput> Items,
+    string? DokterId = null,
+    string? PasienName = null,
+    string? PasienAlamat = null,
+    string? PasienKota = null,
+    string? Sex = null,
+    decimal DiskonLain = 0,
+    decimal BiayaLain = 0,
+    decimal Pembulatan = 0);
 
 /// <summary>
 /// HTTP Request body untuk endpoint pembatalan tagihan penjualan (Soft-Void).
@@ -113,7 +137,13 @@ public class PenjualanController : ControllerBase
             KelasId: request.KelasId,
             TransactionDate: request.TransactionDate ?? _tglJamProvider.Now,
             IsRanap: request.IsRanap,
-            NonFornasBrgIds: request.NonFornasBrgIds);
+            NonFornasBrgIds: request.NonFornasBrgIds,
+            AntrianId: request.AntrianId ?? string.Empty,
+            NoUrut: request.NoUrut,
+            Items: request.Items,
+            DiskonLain: request.DiskonLain,
+            BiayaLain: request.BiayaLain,
+            Pembulatan: request.Pembulatan);
 
         var result = await _mediator.Send(cmd);
         return Ok(new JSendOk(result));
@@ -150,7 +180,9 @@ public class PenjualanController : ControllerBase
             BiayaLain: request.BiayaLain,
             Pembulatan: request.Pembulatan,
             IsRanap: request.IsRanap,
-            PenjualanId: request.PenjualanId);
+            PenjualanId: request.PenjualanId,
+            AntrianId: request.AntrianId ?? string.Empty,
+            NoUrut: request.NoUrut);
 
         var result = await _mediator.Send(cmd);
         return Ok(new JSendOk(result));
@@ -183,7 +215,9 @@ public class PenjualanController : ControllerBase
             DiskonLain: request.DiskonLain,
             BiayaLain: request.BiayaLain,
             Pembulatan: request.Pembulatan,
-            PenjualanId: request.PenjualanId);
+            PenjualanId: request.PenjualanId,
+            AntrianId: request.AntrianId ?? string.Empty,
+            NoUrut: request.NoUrut);
 
         var result = await _mediator.Send(cmd);
         return Ok(new JSendOk(result));
@@ -210,6 +244,35 @@ public class PenjualanController : ControllerBase
 
         await _mediator.Send(cmd);
         return Ok(new JSendOk(new { message = "Penjualan voided successfully", penjualanId }));
+    }
+
+    /// <summary>
+    /// PUT /api/v1/apotek/penjualan/{penjualanId}: Memperbarui transaksi penjualan secara in-place.
+    /// </summary>
+    [HttpPut("{penjualanId}")]
+    public async Task<IActionResult> Update(string penjualanId, [FromBody] PenjualanUpdateRequest request)
+    {
+        if (string.IsNullOrWhiteSpace(penjualanId))
+            throw new ApotekDomainException("ID Penjualan wajib diisi.");
+
+        if (request == null || request.Items == null || request.Items.Count == 0)
+            throw new ApotekDomainException("Transaksi penjualan wajib memiliki minimal satu baris item.");
+
+        var cmd = new PenjualanUpdateCmd(
+            UserId: AptActor.Require(_user),
+            PenjualanId: penjualanId,
+            Items: request.Items,
+            DokterId: request.DokterId,
+            PasienName: request.PasienName,
+            PasienAlamat: request.PasienAlamat,
+            PasienKota: request.PasienKota,
+            Sex: request.Sex,
+            DiskonLain: request.DiskonLain,
+            BiayaLain: request.BiayaLain,
+            Pembulatan: request.Pembulatan);
+
+        var result = await _mediator.Send(cmd);
+        return Ok(new JSendOk(result));
     }
 
     /// <summary>
@@ -255,7 +318,37 @@ public class PenjualanController : ControllerBase
     }
 
     /// <summary>
-    /// GET /api/v1/apotek/penjualan/search-resep: Pencarian universal e-resep aktif hari ini yang belum tertagih.
+    /// GET /api/v1/apotek/penjualan/history: Mengembalikan riwayat DU Jual (termasuk void) dengan filter dan paginasi.
+    /// </summary>
+    [HttpGet("history")]
+    public async Task<IActionResult> History(
+        [FromQuery] DateOnly? startDate,
+        [FromQuery] DateOnly? endDate,
+        [FromQuery] string? layananId = null,
+        [FromQuery] int? statusFilter = null,
+        [FromQuery] int? jenisPenjualan = null,
+        [FromQuery] string? search = null,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 50)
+    {
+        var effectiveStartDate = startDate ?? DateOnly.FromDateTime(_tglJamProvider.Now);
+        var effectiveEndDate = endDate ?? effectiveStartDate;
+
+        var result = await _mediator.Send(new PenjualanHistoryQry(
+            effectiveStartDate,
+            effectiveEndDate,
+            layananId,
+            statusFilter,
+            jenisPenjualan,
+            search,
+            page,
+            pageSize));
+
+        return Ok(new JSendOk(result));
+    }
+
+    /// <summary>
+    /// GET /api/v1/apotek/penjualan/search-resep: Pencarian universal e-resep aktif hari ini (termasuk status tertagih/belum tertagih).
     /// Multi-parameter: No RM, No Registrasi, Nama Pasien, No Resep.
     /// </summary>
     [HttpGet("search-resep")]
@@ -265,8 +358,41 @@ public class PenjualanController : ControllerBase
         [FromQuery] DateOnly? date)
     {
         var searchQuery = !string.IsNullOrWhiteSpace(q) ? q : query ?? string.Empty;
-        var targetDate = date ?? DateOnly.FromDateTime(_tglJamProvider.Now);
+        var targetDate = date;
+        if (string.IsNullOrWhiteSpace(searchQuery) && !targetDate.HasValue)
+        {
+            targetDate = DateOnly.FromDateTime(_tglJamProvider.Now);
+        }
         var result = await _mediator.Send(new PenjualanSearchResepQry(searchQuery, targetDate));
+        return Ok(new JSendOk(result));
+    }
+
+    /// <summary>
+    /// GET /api/v1/apotek/penjualan/resep/{resepId}/preview:
+    /// Preview satu e-resep lengkap dengan tarif satuan, jasa /r &amp; /R, dan status Fornas item/racikan.
+    /// </summary>
+    [HttpGet("resep/{resepId}/preview")]
+    public async Task<IActionResult> PreviewResep(string resepId)
+    {
+        var result = await _mediator.Send(new PenjualanPreviewResepQry(resepId));
+        return Ok(new JSendOk(result));
+    }
+
+    /// <summary>
+    /// GET /api/v1/apotek/penjualan/search-obat: Pencarian obat/BMHP aktif untuk Mode 2 (Direct / Resep Kertas).
+    /// Parameter isRanap=true memakai konteks penetapan harga rawat inap, selain itu rawat jalan.
+    /// Harga yang tidak dapat ditentukan diserialisasi sebagai null, bukan nol.
+    /// </summary>
+    [HttpGet("search-obat")]
+    public async Task<IActionResult> SearchObat(
+        [FromQuery] string keyword = "",
+        [FromQuery] string layananId = "",
+        [FromQuery] string? tipeJaminanId = null,
+        [FromQuery] int limit = 20,
+        [FromQuery] bool isRanap = false,
+        [FromQuery] string? regId = null)
+    {
+        var result = await _mediator.Send(new PenjualanSearchObatQry(keyword, layananId, tipeJaminanId, limit, isRanap, regId));
         return Ok(new JSendOk(result));
     }
 }

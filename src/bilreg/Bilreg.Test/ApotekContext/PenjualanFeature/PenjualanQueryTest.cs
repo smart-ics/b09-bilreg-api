@@ -1,6 +1,7 @@
 using Bilreg.Application.ApotekContext.PenjualanFeature;
 using Bilreg.Application.ApotekContext.PenjualanFeature.UseCases;
 using Bilreg.Domain.ApotekContext.PenjualanFeature;
+using Bilreg.Domain.ApotekContext.Shared;
 using FluentAssertions;
 
 namespace Bilreg.Test.ApotekContext.PenjualanFeature;
@@ -169,5 +170,113 @@ public class PenjualanQueryTest
         // Assert 2
         issuedOnly.Should().HaveCount(1);
         issuedOnly[0].PenjualanId.Should().Be("DU2730010A");
+    }
+
+    [Fact]
+    public async Task History_throws_ApotekDomainException_when_end_date_before_start_date()
+    {
+        var sut = new PenjualanHistoryHandler(_repo);
+        var qry = new PenjualanHistoryQry(
+            StartDate: new DateOnly(2026, 10, 18),
+            EndDate: new DateOnly(2026, 10, 17));
+
+        var act = async () => await sut.Handle(qry, default);
+
+        await act.Should().ThrowAsync<ApotekDomainException>();
+    }
+
+    [Fact]
+    public async Task History_throws_ApotekDomainException_when_date_range_exceeds_31_days()
+    {
+        var sut = new PenjualanHistoryHandler(_repo);
+        var qry = new PenjualanHistoryQry(
+            StartDate: new DateOnly(2026, 10, 1),
+            EndDate: new DateOnly(2026, 11, 1)); // DayNumber diff = 31 (> 30)
+
+        var act = async () => await sut.Handle(qry, default);
+
+        await act.Should().ThrowAsync<ApotekDomainException>();
+    }
+
+    [Fact]
+    public async Task History_allows_31_day_inclusive_range_and_clamps_pagination()
+    {
+        var start = new DateOnly(2026, 10, 1);
+        var end = new DateOnly(2026, 10, 31); // DayNumber diff = 30 (31 days inclusive)
+
+        CreateSampleModel("DU2730020A", start.ToDateTime(new TimeOnly(8, 0)), "REG001", "Pasien A");
+        CreateSampleModel("DU2730021A", end.ToDateTime(new TimeOnly(9, 0)), "REG002", "Pasien B", isVoid: true);
+        CreateSampleModel("DU2730022A", end.ToDateTime(new TimeOnly(10, 0)), "REG003", "Pasien C");
+
+        var sut = new PenjualanHistoryHandler(_repo);
+
+        // Page < 1 and PageSize > 100 should clamp to Page=1, PageSize=100
+        var resMax = await sut.Handle(new PenjualanHistoryQry(start, end, Page: 0, PageSize: 500), default);
+        resMax.Page.Should().Be(1);
+        resMax.PageSize.Should().Be(100);
+        resMax.TotalCount.Should().Be(3);
+        resMax.TotalPages.Should().Be(1);
+        resMax.Items.Should().HaveCount(3);
+        resMax.Items.Should().Contain(x => x.PenjualanId == "DU2730021A" && x.IsVoid);
+
+        // PageSize < 1 should clamp to 1
+        var resMin = await sut.Handle(new PenjualanHistoryQry(start, end, Page: 2, PageSize: 0), default);
+        resMin.Page.Should().Be(2);
+        resMin.PageSize.Should().Be(1);
+        resMin.TotalCount.Should().Be(3);
+        resMin.TotalPages.Should().Be(3);
+        resMin.Items.Should().HaveCount(1);
+    }
+
+    [Fact]
+    public async Task GetById_sets_IsBillingClosed_from_permission_port_when_charge_exists()
+    {
+        var date = new DateTime(2026, 10, 18, 9, 30, 0);
+        var model = CreateSampleModel("DU2730030A", date, "REG300", "Siti Rahma");
+        model.SetChargeId("BI0000001A");
+        _repo.SaveChanges(model);
+
+        var denyPermission = new FakeTataRekeningPermissionPort { AllowModificationResult = false };
+        var sutClosed = new PenjualanGetByIdHandler(_repo, denyPermission);
+        var resClosed = await sutClosed.Handle(new PenjualanGetByIdQry("DU2730030A"), default);
+        resClosed!.IsBillingClosed.Should().BeTrue();
+
+        var allowPermission = new FakeTataRekeningPermissionPort { AllowModificationResult = true };
+        var sutOpen = new PenjualanGetByIdHandler(_repo, allowPermission);
+        var resOpen = await sutOpen.Handle(new PenjualanGetByIdQry("DU2730030A"), default);
+        resOpen!.IsBillingClosed.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task GetById_sets_IsRegKeluar_from_registrasi_status_port_and_exempts_WalkInOTC()
+    {
+        var date = new DateTime(2026, 10, 18, 9, 30, 0);
+        var registeredModel = CreateSampleModel("DU2730031A", date, "REG301", "Budi");
+        _repo.SaveChanges(registeredModel);
+
+        var walkInModel = PenjualanModel.CreateWalkIn(
+            "Pembeli OTC", "Alamat", "APT01", "USR01", date,
+            new[]
+            {
+                PenjualanItemModel.Create(1, "DU2730032A001", "BRG01", "Paracetamol", "TAB", "Tablet", 2, 1000m, isBeliBebas: true)
+            });
+        _repo.SaveChanges(walkInModel);
+
+        var sutKeluar = new PenjualanGetByIdHandler(
+            _repo,
+            new AllowTataRekeningInvoicePermissionPort(),
+            new DenyRegistrasiStatusPort());
+        var resRegisteredKeluar = await sutKeluar.Handle(new PenjualanGetByIdQry("DU2730031A"), default);
+        resRegisteredKeluar!.IsRegKeluar.Should().BeTrue();
+
+        var resWalkIn = await sutKeluar.Handle(new PenjualanGetByIdQry(walkInModel.PenjualanId), default);
+        resWalkIn!.IsRegKeluar.Should().BeFalse();
+
+        var sutAktif = new PenjualanGetByIdHandler(
+            _repo,
+            new AllowTataRekeningInvoicePermissionPort(),
+            new AllowRegistrasiStatusPort());
+        var resRegisteredAktif = await sutAktif.Handle(new PenjualanGetByIdQry("DU2730031A"), default);
+        resRegisteredAktif!.IsRegKeluar.Should().BeFalse();
     }
 }

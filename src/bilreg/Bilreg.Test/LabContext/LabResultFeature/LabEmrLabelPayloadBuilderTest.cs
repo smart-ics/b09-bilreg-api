@@ -1,7 +1,9 @@
 using System.Text.Json;
 using Bilreg.Application.LabContext.LabResultFeature;
+using Bilreg.Application.Shared.EmrLabelFeature;
 using Bilreg.Domain.LabContext.LabOrderFeature;
 using Bilreg.Domain.LabContext.LabResultFeature;
+using Bilreg.Domain.Shared.EmrLabelFeature;
 using Bilreg.Domain.Shared.Helpers.CommonValueObjects;
 using Bilreg.Test.LabContext.LabOrderFeature;
 using FluentAssertions;
@@ -90,8 +92,17 @@ public class LabEmrLabelPayloadBuilderTest
             expertiseNote: "Anemia berat, perlu evaluasi klinis segera.",
             criticalNote: "Hb 6.8 g/dL dilaporkan ke DPJP.");
 
-        var payload = _sut.Build(order, verifiedDoc);
+        var envelope = _sut.Build(order, verifiedDoc);
 
+        envelope.ReffId.Should().Be("TU2026110001");
+        envelope.RegId.Should().Be("REG-EXEC-001");
+        envelope.LabelTypeId.Should().Be(EmrLabelTypeEnum.LabResult.ToCode());
+        envelope.TglJam.Should().Be("2026-11-30 10:15:00");
+        envelope.Keterangan.Should().Be("LAB-2026-0001 - Darah Lengkap");
+        envelope.UserrId.Should().Be("DR-SPPK-01");
+        envelope.Content.ContentType.Should().Be("json");
+
+        var payload = envelope.Content.Value.Should().BeOfType<LabEmrLabelSyncPayload>().Subject;
         payload.ReffId.Should().Be("TU2026110001");
         payload.RegId.Should().Be("REG-EXEC-001");
         payload.PasienId.Should().Be("MR-001");
@@ -145,8 +156,10 @@ public class LabEmrLabelPayloadBuilderTest
         doc.MarkRecorded("U1", new DateTime(2026, 11, 30, 8, 10, 0));
         doc.Verify("DR-PK", new DateTime(2026, 11, 30, 8, 20, 0));
 
-        var payload = _sut.Build(order, doc);
+        var envelope = _sut.Build(order, doc);
 
+        envelope.RegId.Should().Be("REG-SNAP-01");
+        var payload = envelope.Content.Value.Should().BeOfType<LabEmrLabelSyncPayload>().Subject;
         payload.RegId.Should().Be("REG-SNAP-01");
     }
 
@@ -215,8 +228,15 @@ public class LabEmrLabelPayloadBuilderTest
             ],
             expertiseNote: "Konfirmasi IHK");
 
-        var payload = _sut.Build(order, doc);
+        var envelope = _sut.Build(order, doc);
 
+        envelope.LabelTypeId.Should().Be(EmrLabelTypeEnum.PaResult.ToCode());
+        envelope.ReffId.Should().Be("TU-PA-001");
+        envelope.Keterangan.Should().Be("LAB-PA-001 - Biopsi Jaringan Mammae");
+        envelope.UserrId.Should().Be("DR-SPPA-01");
+        envelope.Content.ContentType.Should().Be("json");
+
+        var payload = envelope.Content.Value.Should().BeOfType<LabEmrLabelSyncPayload>().Subject;
         payload.Discipline.Should().Be("PA");
         payload.ReffId.Should().Be("TU-PA-001");
         payload.PkItems.Should().BeEmpty();
@@ -295,8 +315,14 @@ public class LabEmrLabelPayloadBuilderTest
             ],
             expertiseNote: "ESBL positif; sensitif Karbapenem.");
 
-        var payload = _sut.Build(order, doc);
+        var envelope = _sut.Build(order, doc);
 
+        envelope.LabelTypeId.Should().Be(EmrLabelTypeEnum.MicrobiologyResult.ToCode());
+        envelope.ReffId.Should().Be("TU-MIC-001");
+        envelope.UserrId.Should().Be("DR-SPMK-01");
+        envelope.Content.ContentType.Should().Be("json");
+
+        var payload = envelope.Content.Value.Should().BeOfType<LabEmrLabelSyncPayload>().Subject;
         payload.Discipline.Should().Be("MICRO");
         payload.PkItems.Should().BeEmpty();
         payload.PaPayload.Should().BeNull();
@@ -366,7 +392,8 @@ public class LabEmrLabelPayloadBuilderTest
             ],
             expertiseNote: "Kultur darah steril 5 hari.");
 
-        var payload = _sut.Build(order, doc);
+        var envelope = _sut.Build(order, doc);
+        var payload = envelope.Content.Value.Should().BeOfType<LabEmrLabelSyncPayload>().Subject;
 
         payload.MicroPayload.Should().NotBeNull();
         payload.MicroPayload!.Culture!.GrowthStatus.Should().Be("NoGrowth");
@@ -375,7 +402,7 @@ public class LabEmrLabelPayloadBuilderTest
     }
 
     [Fact]
-    public void Serialize_RoundTrip_PreservesPayloadContract()
+    public void BuildJson_RoundTrip_PreservesEmrLabelGenPayloadAndInnerContent()
     {
         var order = LabOrderTestSupport.CreateEmrOrder();
         order.MarkCharged("TU-SER-01", "U1");
@@ -384,9 +411,21 @@ public class LabEmrLabelPayloadBuilderTest
         doc.MarkRecorded("U1", new DateTime(2026, 11, 30, 9, 0, 0));
         doc.Verify("DR-SPPK", new DateTime(2026, 11, 30, 10, 0, 0), "Normal");
 
-        var payload = _sut.Build(order, doc);
-        var json = _sut.Serialize(payload);
-        var deserialized = JsonSerializer.Deserialize<LabEmrLabelSyncPayload>(json, new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+        var json = _sut.BuildJson(order, doc);
+        using var jsonDoc = JsonDocument.Parse(json);
+        var root = jsonDoc.RootElement;
+
+        root.GetProperty("reffId").GetString().Should().Be("TU-SER-01");
+        root.GetProperty("labelTypeId").GetString().Should().Be("06");
+        root.GetProperty("tglJam").GetString().Should().Be("2026-11-30 10:00:00");
+        root.GetProperty("userrId").GetString().Should().Be("DR-SPPK");
+
+        var content = root.GetProperty("content");
+        content.GetProperty("contentType").GetString().Should().Be("json");
+
+        var deserialized = JsonSerializer.Deserialize<LabEmrLabelSyncPayload>(
+            content.GetProperty("value").GetRawText(),
+            new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
 
         deserialized.Should().NotBeNull();
         deserialized!.ReffId.Should().Be("TU-SER-01");
@@ -428,8 +467,12 @@ public class LabEmrLabelPayloadBuilderTest
             new DateTime(2026, 12, 1, 9, 0, 0));
         doc.MarkRecorded("U1", new DateTime(2026, 12, 1, 9, 0, 0));
 
-        var payload = _sut.Build(order, doc);
+        var envelope = _sut.Build(order, doc);
 
+        envelope.LabelTypeId.Should().Be("06");
+        envelope.UserrId.Should().Be("U1");
+
+        var payload = envelope.Content.Value.Should().BeOfType<LabEmrLabelSyncPayload>().Subject;
         payload.IsVerified.Should().BeFalse();
         payload.PkItems.Should().HaveCount(2);
 
@@ -459,7 +502,8 @@ public class LabEmrLabelPayloadBuilderTest
         doc.MarkRecorded("U1", new DateTime(2026, 12, 1, 9, 0, 0));
         doc.Verify("DR-SPPK", new DateTime(2026, 12, 1, 10, 0, 0), "Normal");
 
-        var payload = _sut.Build(order, doc);
+        var envelope = _sut.Build(order, doc);
+        var payload = envelope.Content.Value.Should().BeOfType<LabEmrLabelSyncPayload>().Subject;
 
         payload.IsVerified.Should().BeTrue();
         payload.PkItems.Should().ContainSingle();
@@ -486,7 +530,8 @@ public class LabEmrLabelPayloadBuilderTest
             new DateTime(2026, 12, 1, 9, 0, 0));
         doc.MarkRecorded("U1", new DateTime(2026, 12, 1, 9, 0, 0));
 
-        var payload = _sut.Build(order, doc);
+        var envelope = _sut.Build(order, doc);
+        var payload = envelope.Content.Value.Should().BeOfType<LabEmrLabelSyncPayload>().Subject;
 
         payload.PkItems.Should().HaveCount(2);
         payload.PkItems[0].Flag.Should().Be("*");

@@ -66,7 +66,9 @@ public record WardCockpitBedDetailTindakanDto(
     string TindakanId = "",
     bool HasJasaDokter = false,
     string RegId = "",
-    bool IsBayi = false
+    bool IsBayi = false,
+    string PakaiBedId = "",
+    string LayananId = ""
 );
 
 public record WardCockpitBedDetailRoomChargeDto(

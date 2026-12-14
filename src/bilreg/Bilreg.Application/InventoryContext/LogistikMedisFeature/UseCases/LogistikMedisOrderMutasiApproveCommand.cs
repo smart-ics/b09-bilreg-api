@@ -1,5 +1,6 @@
 using Ardalis.GuardClauses;
 using Bilreg.Application.InventoryContext.MutasiFeature;
+using Bilreg.Application.InventoryContext.RequestStokFeature;
 using Bilreg.Domain.InventoryContext.MutasiFeature;
 using MediatR;
 using Nuna.Lib.ValidationHelper;
@@ -30,18 +31,21 @@ public class LogistikMedisOrderMutasiApproveHandler
     private readonly IOrderMutasiRepo _orderMutasiRepo;
     private readonly ISqlDatabase? _sqlDatabase;
     private readonly ITglJamProvider? _tglJamProvider;
+    private readonly IRequestStokRefreshNotifier _refreshNotifier;
 
     public LogistikMedisOrderMutasiApproveHandler(
         IOrderMutasiRepo orderMutasiRepo,
         ISqlDatabase? sqlDatabase = null,
-        ITglJamProvider? tglJamProvider = null)
+        ITglJamProvider? tglJamProvider = null,
+        IRequestStokRefreshNotifier? refreshNotifier = null)
     {
         _orderMutasiRepo = orderMutasiRepo;
         _sqlDatabase = sqlDatabase;
         _tglJamProvider = tglJamProvider;
+        _refreshNotifier = refreshNotifier ?? new NullRequestStokRefreshNotifier();
     }
 
-    public Task<LogistikMedisOrderMutasiApproveResponse> Handle(
+    public async Task<LogistikMedisOrderMutasiApproveResponse> Handle(
         LogistikMedisOrderMutasiApproveCommand request,
         CancellationToken cancellationToken)
     {
@@ -119,10 +123,19 @@ public class LogistikMedisOrderMutasiApproveHandler
             _orderMutasiRepo.SaveChanges(order);
         }
 
-        return Task.FromResult(new LogistikMedisOrderMutasiApproveResponse(
+        try
+        {
+            await _refreshNotifier.NotifyRefreshAsync(order.LayananOrder.LayananId, "OrderMutasiApprove", cancellationToken);
+        }
+        catch
+        {
+            // Best-effort notification after commit
+        }
+
+        return new LogistikMedisOrderMutasiApproveResponse(
             OrderMutasiId: order.OrderMutasiId,
             State: order.State.ToString(),
             TotalItem: order.ListItem.Count,
-            TotalQty: order.ListItem.Sum(x => x.Qty)));
+            TotalQty: order.ListItem.Sum(x => x.Qty));
     }
 }

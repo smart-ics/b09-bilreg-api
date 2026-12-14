@@ -1,6 +1,10 @@
+using Bilreg.Application.AdmisiContext.PpaFeature;
+using Bilreg.Application.LabContext.ConfigFeature;
 using Bilreg.Application.LabContext.LabOrderFeature;
 using Bilreg.Application.LabContext.LabResultFeature;
 using Bilreg.Application.LabContext.LabResultFeature.UseCases;
+using Bilreg.Domain.AdmisiContext.PpaFeature;
+using Bilreg.Domain.LabContext.ConfigFeature;
 using Bilreg.Domain.LabContext.LabOrderFeature;
 using Bilreg.Domain.LabContext.LabResultFeature;
 using Bilreg.Domain.Shared.Helpers.CommonValueObjects;
@@ -20,6 +24,8 @@ public class LabResultPdfHandlerTest
     private readonly Mock<ILabResultDocumentRepo> _labResultDocumentRepoMock = new();
     private readonly Mock<ILabResultPdfRenderer> _pdfRendererMock = new();
     private readonly Mock<IGetHospitalProfileService> _hospitalProfileServiceMock = new();
+    private readonly Mock<ILabConfigRepo> _labConfigRepoMock = new();
+    private readonly Mock<IPpaRepo> _ppaRepoMock = new();
     private readonly LabResultPdfHandler _sut;
 
     public LabResultPdfHandlerTest()
@@ -27,13 +33,19 @@ public class LabResultPdfHandlerTest
         var options = Options.Create(new LabResultPdfOptions { HospitalName = "RS Uji Coba" });
         _hospitalProfileServiceMock.Setup(s => s.Execute())
             .Returns(new HospitalProfileModel("1000", "RS Uji Coba", "Jl. Sehat No. 1", "Surabaya", "031-111", "info@rs.com"));
+        _labConfigRepoMock.Setup(r => r.ListByKey(It.IsAny<string>()))
+            .Returns([]);
+        _ppaRepoMock.Setup(r => r.LoadEntity(It.IsAny<IPpaKey>()))
+            .Returns(MayBe<PpaType>.None);
 
         _sut = new LabResultPdfHandler(
             _labOrderRepoMock.Object,
             _labResultDocumentRepoMock.Object,
             _pdfRendererMock.Object,
             options,
-            _hospitalProfileServiceMock.Object);
+            _hospitalProfileServiceMock.Object,
+            _labConfigRepoMock.Object,
+            _ppaRepoMock.Object);
     }
 
     [Fact]
@@ -464,5 +476,154 @@ public class LabResultPdfHandlerTest
         var items = capturedView!.Items.ToList();
         items[0].FlagLabel.Should().Be("*");
         items[1].FlagLabel.Should().Be("C");
+    }
+
+    [Fact]
+    public async Task Handle_MapsLabConfigHeaderAndFooterImageUrls_ToPdfView()
+    {
+        var snapshot = new PatientSnapshotType(
+            "REG123", "MR123", "Pasien Uji", new DateTime(1990, 5, 10), "L", 35);
+        var order = LabOrderTestSupport.CreateEmrOrder(
+            "LAB12345",
+            lines: [LabOrderTestSupport.ResolvedLine()],
+            snapshot: snapshot,
+            audit: new AuditInfoType("U1", DateTime.Now));
+
+        var audit = new AuditInfoType("USR01", new DateTime(2026, 11, 7, 10, 0, 0));
+        var document = LabResultDocumentModel.CreateInitial(order.OrderId, audit);
+        document.RecordResult(LabResultSourceEnum.Manual, [LabResultTestSupport.Capture(numeric: 15.5m)], "USR01", DateTime.Now);
+        document.MarkRecorded("USR01", DateTime.Now);
+
+        _labOrderRepoMock.Setup(r => r.LoadEntity(It.IsAny<ILabOrderKey>()))
+            .Returns(MayBe.From(order));
+        _labResultDocumentRepoMock.Setup(r => r.LoadByOrderId(order.OrderId))
+            .Returns(MayBe.From(document));
+        _labConfigRepoMock.Setup(r => r.ListByKey(LabConfigKeys.PrintHeaderImageUrl))
+            .Returns([new LabConfigModel(LabConfigKeys.PrintHeaderImageUrl, "https://cdn.rs.test/header.png", "U1", DateTime.Now, "U1", DateTime.Now)]);
+        _labConfigRepoMock.Setup(r => r.ListByKey(LabConfigKeys.PrintFooterImageUrl))
+            .Returns([new LabConfigModel(LabConfigKeys.PrintFooterImageUrl, "https://cdn.rs.test/footer.png", "U1", DateTime.Now, "U1", DateTime.Now)]);
+
+        LabResultPdfView? capturedView = null;
+        _pdfRendererMock.Setup(r => r.Render(It.IsAny<LabResultPdfView>()))
+            .Callback<LabResultPdfView>(v => capturedView = v)
+            .Returns([0x25, 0x50, 0x44, 0x46]);
+
+        await _sut.Handle(new LabResultPdfQuery(order.OrderId), CancellationToken.None);
+
+        capturedView.Should().NotBeNull();
+        capturedView!.HeaderImageUrl.Should().Be("https://cdn.rs.test/header.png");
+        capturedView.FooterImageUrl.Should().Be("https://cdn.rs.test/footer.png");
+    }
+
+    [Fact]
+    public async Task Handle_MapsSigneeConfigAndRecordedUserId_WhenPetugasEntry()
+    {
+        var snapshot = new PatientSnapshotType(
+            "REG123", "MR123", "Pasien Uji", new DateTime(1990, 5, 10), "L", 35);
+        var order = LabOrderTestSupport.CreateEmrOrder(
+            "LAB12345",
+            lines: [LabOrderTestSupport.ResolvedLine()],
+            snapshot: snapshot,
+            audit: new AuditInfoType("U1", DateTime.Now));
+
+        var audit = new AuditInfoType("USR01", new DateTime(2026, 11, 7, 10, 0, 0));
+        var document = LabResultDocumentModel.CreateInitial(order.OrderId, audit);
+        document.RecordResult(LabResultSourceEnum.Manual, [LabResultTestSupport.Capture(numeric: 15.5m)], "ANALIS_01", DateTime.Now);
+        document.MarkRecorded("ANALIS_01", DateTime.Now);
+        document.Verify("dr. Patolog Sp.PK", DateTime.Now, "Ekspertise");
+
+        _labOrderRepoMock.Setup(r => r.LoadEntity(It.IsAny<ILabOrderKey>()))
+            .Returns(MayBe.From(order));
+        _labResultDocumentRepoMock.Setup(r => r.LoadByOrderId(order.OrderId))
+            .Returns(MayBe.From(document));
+        _labConfigRepoMock.Setup(r => r.ListByKey(LabConfigKeys.PrintSigneeType))
+            .Returns([new LabConfigModel(LabConfigKeys.PrintSigneeType, "PETUGAS-ENTRY", "U1", DateTime.Now, "U1", DateTime.Now)]);
+        _labConfigRepoMock.Setup(r => r.ListByKey(LabConfigKeys.PrintDefaultDokterLab))
+            .Returns([new LabConfigModel(LabConfigKeys.PrintDefaultDokterLab, "dr. Default Sp.PK", "U1", DateTime.Now, "U1", DateTime.Now)]);
+
+        LabResultPdfView? capturedView = null;
+        _pdfRendererMock.Setup(r => r.Render(It.IsAny<LabResultPdfView>()))
+            .Callback<LabResultPdfView>(v => capturedView = v)
+            .Returns([0x25, 0x50, 0x44, 0x46]);
+
+        await _sut.Handle(new LabResultPdfQuery(order.OrderId), CancellationToken.None);
+
+        capturedView.Should().NotBeNull();
+        capturedView!.SigneeType.Should().Be("petugas-entry");
+        capturedView.RecordedUserId.Should().Be("ANALIS_01");
+        capturedView.DefaultDokterLabName.Should().Be("dr. Default Sp.PK");
+    }
+
+    [Fact]
+    public async Task Handle_DefaultsSigneeTypeToDokterLab_WhenNotConfigured()
+    {
+        var snapshot = new PatientSnapshotType(
+            "REG123", "MR123", "Pasien Uji", new DateTime(1990, 5, 10), "L", 35);
+        var order = LabOrderTestSupport.CreateEmrOrder(
+            "LAB12345",
+            lines: [LabOrderTestSupport.ResolvedLine()],
+            snapshot: snapshot,
+            audit: new AuditInfoType("U1", DateTime.Now));
+
+        var audit = new AuditInfoType("USR01", new DateTime(2026, 11, 7, 10, 0, 0));
+        var document = LabResultDocumentModel.CreateInitial(order.OrderId, audit);
+        document.RecordResult(LabResultSourceEnum.Manual, [LabResultTestSupport.Capture(numeric: 15.5m)], "ANALIS_02", DateTime.Now);
+        document.MarkRecorded("ANALIS_02", DateTime.Now);
+
+        _labOrderRepoMock.Setup(r => r.LoadEntity(It.IsAny<ILabOrderKey>()))
+            .Returns(MayBe.From(order));
+        _labResultDocumentRepoMock.Setup(r => r.LoadByOrderId(order.OrderId))
+            .Returns(MayBe.From(document));
+
+        LabResultPdfView? capturedView = null;
+        _pdfRendererMock.Setup(r => r.Render(It.IsAny<LabResultPdfView>()))
+            .Callback<LabResultPdfView>(v => capturedView = v)
+            .Returns([0x25, 0x50, 0x44, 0x46]);
+
+        await _sut.Handle(new LabResultPdfQuery(order.OrderId), CancellationToken.None);
+
+        capturedView.Should().NotBeNull();
+        capturedView!.SigneeType.Should().Be("dokter-lab");
+        capturedView.RecordedUserId.Should().Be("ANALIS_02");
+        capturedView.DefaultDokterLabName.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Handle_ResolvesRecordedAndVerifiedPegIdToPegName_WhenFoundInPpaRepo()
+    {
+        var snapshot = new PatientSnapshotType(
+            "REG123", "MR123", "Pasien Uji", new DateTime(1990, 5, 10), "L", 35);
+        var order = LabOrderTestSupport.CreateEmrOrder(
+            "LAB12345",
+            lines: [LabOrderTestSupport.ResolvedLine()],
+            snapshot: snapshot,
+            audit: new AuditInfoType("U1", DateTime.Now));
+
+        var audit = new AuditInfoType("USR01", new DateTime(2026, 11, 7, 10, 0, 0));
+        var document = LabResultDocumentModel.CreateInitial(order.OrderId, audit);
+        document.RecordResult(LabResultSourceEnum.Manual, [LabResultTestSupport.Capture(numeric: 15.5m)], "PEG001", DateTime.Now);
+        document.MarkRecorded("PEG001", DateTime.Now);
+        document.Verify("DR002", DateTime.Now);
+
+        _labOrderRepoMock.Setup(r => r.LoadEntity(It.IsAny<ILabOrderKey>()))
+            .Returns(MayBe.From(order));
+        _labResultDocumentRepoMock.Setup(r => r.LoadByOrderId(order.OrderId))
+            .Returns(MayBe.From(document));
+
+        _ppaRepoMock.Setup(r => r.LoadEntity(It.Is<IPpaKey>(k => k.PpaId == "PEG001")))
+            .Returns(MayBe.From(PpaType.Default with { PpaId = "PEG001", PpaName = "Siti Analis, A.Md.AK" }));
+        _ppaRepoMock.Setup(r => r.LoadEntity(It.Is<IPpaKey>(k => k.PpaId == "DR002")))
+            .Returns(MayBe.From(PpaType.Default with { PpaId = "DR002", PpaName = "dr. Budi Santoso, Sp.PK" }));
+
+        LabResultPdfView? capturedView = null;
+        _pdfRendererMock.Setup(r => r.Render(It.IsAny<LabResultPdfView>()))
+            .Callback<LabResultPdfView>(v => capturedView = v)
+            .Returns([0x25, 0x50, 0x44, 0x46]);
+
+        await _sut.Handle(new LabResultPdfQuery(order.OrderId), CancellationToken.None);
+
+        capturedView.Should().NotBeNull();
+        capturedView!.RecordedUserId.Should().Be("Siti Analis, A.Md.AK");
+        capturedView.VerifiedUserId.Should().Be("dr. Budi Santoso, Sp.PK");
     }
 }

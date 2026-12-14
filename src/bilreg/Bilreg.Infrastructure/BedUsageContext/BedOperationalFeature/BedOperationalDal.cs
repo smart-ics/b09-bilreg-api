@@ -1,6 +1,5 @@
 using System.Data;
 using System.Data.SqlClient;
-using Bilreg.Application.Shared;
 using Bilreg.Domain.BedUsageContext.BedOperationalFeature;
 using Bilreg.Infrastructure.Shared.Helpers;
 using Dapper;
@@ -33,15 +32,11 @@ public class BedOperationalDal : IBedOperationalDal
         """;
 
     private readonly DatabaseOptions _opt;
-    private readonly ISqlConnectionScope _connectionScope;
 
-    public BedOperationalDal(IOptions<DatabaseOptions> opt, ISqlConnectionScope? connectionScope = null)
+    public BedOperationalDal(IOptions<DatabaseOptions> opt)
     {
         _opt = opt.Value;
-        _connectionScope = connectionScope ?? new SqlConnectionScope(opt);
     }
-
-    private SqlConnection GetConnection() => _connectionScope.GetConnection();
 
     public void Insert(BedOperationalDto dto)
     {
@@ -63,7 +58,7 @@ public class BedOperationalDal : IBedOperationalDal
                 @OccupancyEpoch, @Version,
                 @CrtUser, @CrtDate, @UpdUser, @UpdDate, @VodUser, @VodDate)
             """;
-        var conn = GetConnection();
+        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
         conn.Execute(sql, BuildParams(dto));
     }
 
@@ -89,7 +84,7 @@ public class BedOperationalDal : IBedOperationalDal
                 VodDate = @VodDate
             WHERE BedId = @BedId
             """;
-        var conn = GetConnection();
+        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
         conn.Execute(sql, BuildParams(dto));
     }
 
@@ -118,7 +113,7 @@ public class BedOperationalDal : IBedOperationalDal
             """;
         var dp = BuildParams(dto);
         dp.AddParam("@ExpectedVersion", expectedVersion, SqlDbType.Int);
-        var conn = GetConnection();
+        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
         return conn.Execute(sql, dp);
     }
 
@@ -127,7 +122,7 @@ public class BedOperationalDal : IBedOperationalDal
         var sql = $"{SelectFrom}\nWHERE aa.BedId = @BedId";
         var dp = new DynamicParameters();
         dp.AddParam("@BedId", key.BedId, SqlDbType.VarChar);
-        var conn = GetConnection();
+        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
         return conn.ReadSingle<BedOperationalDto>(sql, dp);
     }
 

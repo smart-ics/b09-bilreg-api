@@ -1,5 +1,7 @@
+using Bilreg.Application.BrgContext.BrgFeature;
 using Bilreg.Application.InventoryContext.OpnameFeature.Ports;
 using Bilreg.Application.InventoryContext.OpnameFeature.UseCases.Queries;
+using Bilreg.Domain.BrgContext.BrgFeature;
 using Bilreg.Domain.InventoryContext.OpnameFeature;
 using FluentAssertions;
 using Moq;
@@ -438,6 +440,241 @@ public class OpnameQueriesTests
         report.AllVerified.Should().BeFalse();
         report.Items[0].VerificationStatus.Should().Be("Unverified");
         report.Items[0].IsVerified.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task GetSessionResultReport_ShouldEnrichBrgNameWithDeduplicatedLookup_AndFallbackWhenNotFound()
+    {
+        // Arrange
+        var var1 = new StockOpnameVarianceItemModel(
+            "VAR-001", "SES-001", "BRG01", "B01", "2027-12-31", "TAB",
+            countQty: 15, systemQty: 10, varianceQty: 5, hpp: 1000, varianceValuation: 5000,
+            state: 1);
+        var var2 = new StockOpnameVarianceItemModel(
+            "VAR-002", "SES-001", "BRG01", "B02", "2028-01-31", "TAB",
+            countQty: 8, systemQty: 10, varianceQty: -2, hpp: 1000, varianceValuation: -2000,
+            state: 1);
+        var var3 = new StockOpnameVarianceItemModel(
+            "VAR-003", "SES-001", "BRG-MISSING", "B03", "2028-06-30", "BTL",
+            countQty: 3, systemQty: 5, varianceQty: -2, hpp: 5000, varianceValuation: -10000,
+            state: 1);
+
+        var session = CreateSampleSession(
+            "SES-001", "FAR01", SessionScopeEnum.Full, SessionStatusEnum.WaitingApproval,
+            varianceItems: [var1, var2, var3]);
+
+        _sessionRepoMock
+            .Setup(r => r.LoadEntity(It.Is<IStockOpnameSessionKey>(k => k.SessionId == "SES-001")))
+            .Returns(MayBe.From(session));
+
+        var brgMock = new Mock<IBrg>();
+        brgMock.SetupGet(b => b.BrgId).Returns("BRG01");
+        brgMock.SetupGet(b => b.BrgName).Returns("Paracetamol 500mg");
+
+        var brgRepoMock = new Mock<IBrgRepo>();
+        brgRepoMock
+            .Setup(r => r.LoadEntity(It.Is<IBrgKey>(k => k.BrgId == "BRG01")))
+            .Returns(MayBe.From(brgMock.Object));
+        brgRepoMock
+            .Setup(r => r.LoadEntity(It.Is<IBrgKey>(k => k.BrgId == "BRG-MISSING")))
+            .Returns(MayBe<IBrg>.None);
+
+        var adjustmentRepoMock = new Mock<IStockOpnameAdjustmentRepo>();
+        adjustmentRepoMock
+            .Setup(r => r.ListBySessionId("SES-001"))
+            .Returns(Enumerable.Empty<StockOpnameAdjustmentModel>());
+
+        var sut = new GetSessionResultReportHandler(_sessionRepoMock.Object, brgRepoMock.Object, adjustmentRepoMock.Object);
+
+        // Act
+        var report = await sut.Handle(new GetSessionResultReportQuery("SES-001"), CancellationToken.None);
+
+        // Assert
+        report.Should().NotBeNull();
+        report!.Items.Should().HaveCount(3);
+        report.Items[0].BrgName.Should().Be("Paracetamol 500mg");
+        report.Items[1].BrgName.Should().Be("Paracetamol 500mg");
+        report.Items[2].BrgName.Should().BeNull();
+        report.AdjustmentTransactionNumber.Should().BeNull();
+
+        brgRepoMock.Verify(r => r.LoadEntity(It.Is<IBrgKey>(k => k.BrgId == "BRG01")), Times.Once);
+        brgRepoMock.Verify(r => r.LoadEntity(It.Is<IBrgKey>(k => k.BrgId == "BRG-MISSING")), Times.Once);
+    }
+
+    [Fact]
+    public async Task GetSessionResultReport_WhenApprovedWithAdjustments_ShouldPopulateAdjustmentTransactionNumber()
+    {
+        // Arrange
+        var var1 = new StockOpnameVarianceItemModel(
+            "VAR-001", "SES-002", "BRG01", "B01", "2027-12-31", "TAB",
+            countQty: 15, systemQty: 10, varianceQty: 5, hpp: 1000, varianceValuation: 5000,
+            state: 1);
+
+        var session = CreateSampleSession(
+            "SES-002", "FAR01", SessionScopeEnum.Full, SessionStatusEnum.Approved,
+            varianceItems: [var1]);
+
+        _sessionRepoMock
+            .Setup(r => r.LoadEntity(It.Is<IStockOpnameSessionKey>(k => k.SessionId == "SES-002")))
+            .Returns(MayBe.From(session));
+
+        var adjustments = new List<StockOpnameAdjustmentModel>
+        {
+            StockOpnameAdjustmentModel.Create(
+                "ADJ-001", "SES-002", "BRG01", "B01", "2027-12-31", "FAR01",
+                5m, "TAB", 1000m, "SM-2026-001", "BK-001", 1, DateTime.UtcNow, "MGR01"),
+            StockOpnameAdjustmentModel.Create(
+                "ADJ-002", "SES-002", "BRG02", "B02", "2027-12-31", "FAR01",
+                -2m, "BTL", 2000m, "SM-2026-001", "BK-001", -1, DateTime.UtcNow, "MGR01"),
+            StockOpnameAdjustmentModel.Create(
+                "ADJ-003", "SES-002", "BRG03", "B03", "2027-12-31", "FAR01",
+                -1m, "TAB", 500m, "", "BK-002", -1, DateTime.UtcNow, "MGR01")
+        };
+
+        var adjustmentRepoMock = new Mock<IStockOpnameAdjustmentRepo>();
+        adjustmentRepoMock
+            .Setup(r => r.ListBySessionId("SES-002"))
+            .Returns(adjustments);
+
+        var sut = new GetSessionResultReportHandler(_sessionRepoMock.Object, adjustmentRepo: adjustmentRepoMock.Object);
+
+        // Act
+        var report = await sut.Handle(new GetSessionResultReportQuery("SES-002"), CancellationToken.None);
+
+        // Assert
+        report.Should().NotBeNull();
+        report!.AdjustmentTransactionNumber.Should().Be("BK-001, BK-002");
+        report.Items[0].BrgName.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task GetSessionResultReport_WhenHistoricalSessionHasOrphanStokMutasiId_ShouldPrioritizeLegacyBukuId()
+    {
+        // Arrange
+        var var1 = new StockOpnameVarianceItemModel(
+            "VAR-001", "SO-26B-000058", "1.AMOX.6", "B01", "2027-12-31", "TAB",
+            countQty: 19, systemQty: 10, varianceQty: 9, hpp: 1000, varianceValuation: 9000,
+            state: 1);
+
+        var session = CreateSampleSession(
+            "SO-26B-000058", "2RJ32", SessionScopeEnum.Partial, SessionStatusEnum.Approved,
+            varianceItems: [var1]);
+
+        _sessionRepoMock
+            .Setup(r => r.LoadEntity(It.Is<IStockOpnameSessionKey>(k => k.SessionId == "SO-26B-000058")))
+            .Returns(MayBe.From(session));
+
+        var adjustments = new List<StockOpnameAdjustmentModel>
+        {
+            StockOpnameAdjustmentModel.Create(
+                "AJA7ZW05Q3", "SO-26B-000058", "1.AMOX.6", "B01", "2027-12-31", "2RJ32",
+                9m, "TAB", 1000m, "STM0B1MK4Z81", "BKA7ZW05RS", 1, DateTime.UtcNow, "MGR01")
+        };
+
+        var adjustmentRepoMock = new Mock<IStockOpnameAdjustmentRepo>();
+        adjustmentRepoMock
+            .Setup(r => r.ListBySessionId("SO-26B-000058"))
+            .Returns(adjustments);
+
+        var sut = new GetSessionResultReportHandler(_sessionRepoMock.Object, adjustmentRepo: adjustmentRepoMock.Object);
+
+        // Act
+        var report = await sut.Handle(new GetSessionResultReportQuery("SO-26B-000058"), CancellationToken.None);
+
+        // Assert
+        report.Should().NotBeNull();
+        report!.AdjustmentTransactionNumber.Should().Be("BKA7ZW05RS");
+    }
+
+    [Fact]
+    public async Task GetSessionResultReport_WhenLegacyBukuIdIsEmpty_ShouldFallbackToAdjustmentIdAndIgnoreStokMutasiId()
+    {
+        // Arrange
+        var var1 = new StockOpnameVarianceItemModel(
+            "VAR-001", "SES-003", "BRG01", "B01", "2027-12-31", "TAB",
+            countQty: 15, systemQty: 10, varianceQty: 5, hpp: 1000, varianceValuation: 5000,
+            state: 1);
+
+        var session = CreateSampleSession(
+            "SES-003", "FAR01", SessionScopeEnum.Full, SessionStatusEnum.Approved,
+            varianceItems: [var1]);
+
+        _sessionRepoMock
+            .Setup(r => r.LoadEntity(It.Is<IStockOpnameSessionKey>(k => k.SessionId == "SES-003")))
+            .Returns(MayBe.From(session));
+
+        var adjustments = new List<StockOpnameAdjustmentModel>
+        {
+            StockOpnameAdjustmentModel.Create(
+                "AJ-001", "SES-003", "BRG01", "B01", "2027-12-31", "FAR01",
+                5m, "TAB", 1000m, "STM0B1MK4Z81", "", 1, DateTime.UtcNow, "MGR01"),
+            StockOpnameAdjustmentModel.Create(
+                "AJ-002", "SES-003", "BRG02", "B02", "2027-12-31", "FAR01",
+                -2m, "BTL", 2000m, "", "   ", -1, DateTime.UtcNow, "MGR01")
+        };
+
+        var adjustmentRepoMock = new Mock<IStockOpnameAdjustmentRepo>();
+        adjustmentRepoMock
+            .Setup(r => r.ListBySessionId("SES-003"))
+            .Returns(adjustments);
+
+        var sut = new GetSessionResultReportHandler(_sessionRepoMock.Object, adjustmentRepo: adjustmentRepoMock.Object);
+
+        // Act
+        var report = await sut.Handle(new GetSessionResultReportQuery("SES-003"), CancellationToken.None);
+
+        // Assert
+        report.Should().NotBeNull();
+        report!.AdjustmentTransactionNumber.Should().Be("AJ-001, AJ-002");
+    }
+
+    [Fact]
+    public async Task OpnameQueries_ShouldReturnDateTimeKindUtcForAllTimestamps()
+    {
+        // Arrange
+        var recount = StockOpnameRecountResultModel.Create(
+            "REC-1", "VAR-1", 10, 12, 1000, DiscrepancyReasonEnum.ADMIN_ERROR, "ok", "SPV01",
+            new DateTime(2026, 12, 4, 4, 0, 0, DateTimeKind.Unspecified));
+        var var1 = new StockOpnameVarianceItemModel(
+            "VAR-1", "SES-UTC", "BRG01", "B01", "2027-12-31", "TAB",
+            10, 12, -2, 1000, -2000, state: 1, recountResult: recount);
+        var session = StockOpnameSessionModel.Load(
+            "SES-UTC", "FAR01", SessionScopeEnum.Full, SessionStatusEnum.Approved,
+            new DateTime(2026, 12, 4, 1, 0, 0, DateTimeKind.Unspecified),
+            "USR01", new DateTime(2026, 12, 4, 1, 5, 0, DateTimeKind.Unspecified),
+            "USR01", new DateTime(2026, 12, 4, 2, 0, 0, DateTimeKind.Unspecified),
+            "SPV01", new DateTime(2026, 12, 4, 3, 0, 0, DateTimeKind.Unspecified),
+            "MGR01", new DateTime(2026, 12, 4, 5, 0, 0, DateTimeKind.Unspecified),
+            varianceItems: [var1]);
+
+        _sessionRepoMock.Setup(r => r.ListData(null, null, null, null)).Returns([session]);
+        _sessionRepoMock.Setup(r => r.LoadEntity(It.Is<IStockOpnameSessionKey>(k => k.SessionId == "SES-UTC")))
+            .Returns(MayBe.From(session));
+
+        // Act
+        var list = (await new GetSessionListHandler(_sessionRepoMock.Object)
+            .Handle(new GetSessionListQuery(), CancellationToken.None)).ToList();
+        var detail = await new GetSessionDetailHandler(_sessionRepoMock.Object)
+            .Handle(new GetSessionDetailQuery("SES-UTC"), CancellationToken.None);
+        var review = (await new GetVarianceReviewHandler(_sessionRepoMock.Object)
+            .Handle(new GetVarianceReviewQuery("SES-UTC"), CancellationToken.None)).ToList();
+        var report = await new GetSessionResultReportHandler(_sessionRepoMock.Object)
+            .Handle(new GetSessionResultReportQuery("SES-UTC"), CancellationToken.None);
+
+        // Assert
+        list[0].CutoffDate.Kind.Should().Be(DateTimeKind.Utc);
+        list[0].CreatedAt.Kind.Should().Be(DateTimeKind.Utc);
+        list[0].ApprovedAt!.Value.Kind.Should().Be(DateTimeKind.Utc);
+
+        detail!.CutoffDate.Kind.Should().Be(DateTimeKind.Utc);
+        detail.CreatedAt.Kind.Should().Be(DateTimeKind.Utc);
+        detail.CountingSubmittedAt!.Value.Kind.Should().Be(DateTimeKind.Utc);
+        detail.VerifiedAt!.Value.Kind.Should().Be(DateTimeKind.Utc);
+        detail.ApprovedAt!.Value.Kind.Should().Be(DateTimeKind.Utc);
+
+        review[0].RecountTime!.Value.Kind.Should().Be(DateTimeKind.Utc);
+        report!.CutoffDate.Kind.Should().Be(DateTimeKind.Utc);
+        report.Items[0].RecountTime!.Value.Kind.Should().Be(DateTimeKind.Utc);
     }
     #endregion
 }
