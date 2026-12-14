@@ -85,8 +85,8 @@ public sealed class LoadedPdfImage : IDisposable
 
 internal static class LabResultPdfBrandingHelper
 {
-    public const double MaxHeaderHeight = 80.0;
-    public const double MaxFooterHeight = 50.0;
+    public const double MaxHeaderHeight = 200.0;
+    public const double MaxFooterHeight = 120.0;
 
     public static LoadedPdfImage? TryLoadImage(string? url, ILabPdfImageFetcher fetcher)
     {
@@ -150,9 +150,7 @@ internal static class LabResultPdfBrandingHelper
             if (drawWidth > 0 && drawHeight > 0)
             {
                 gfx.DrawImage(headerImage.Image, margin, y, drawWidth, drawHeight);
-                y += drawHeight + lineHeight * 0.6;
-                gfx.DrawLine(new XPen(XColor.FromArgb(203, 213, 225), 0.75), margin, y, margin + maxWidth, y);
-                y += lineHeight * 0.9;
+                y += drawHeight + lineHeight * 0.9;
                 return;
             }
         }
@@ -229,6 +227,45 @@ internal static class LabResultPdfBrandingHelper
         y += drawHeight + lineHeight * 0.5;
     }
 
+    public static void DrawBottomFooter(
+        PdfDocument document,
+        ref PdfPage page,
+        ref XGraphics gfx,
+        string generatedText,
+        LoadedPdfImage? footerImage,
+        XFont fontSmall,
+        double margin,
+        double lineHeight,
+        double currentY,
+        Func<(PdfPage Page, XGraphics Gfx)> createPage)
+    {
+        var footerHeight = GetFooterImageHeight(page, footerImage, margin);
+        var reservedHeight = footerHeight > 0
+            ? footerHeight + lineHeight * 1.6
+            : lineHeight * 1.2;
+
+        if (currentY + lineHeight * 0.5 + reservedHeight > page.Height.Point - margin)
+        {
+            (page, gfx) = createPage();
+            footerHeight = GetFooterImageHeight(page, footerImage, margin);
+        }
+
+        var bottomEdge = page.Height.Point - margin;
+        if (footerImage is not null && footerHeight > 0)
+        {
+            var textY = bottomEdge - footerHeight - lineHeight * 0.5;
+            gfx.DrawString(generatedText, fontSmall, XBrushes.Gray, new XPoint(margin, textY));
+
+            var imageY = bottomEdge - footerHeight;
+            DrawFooterImage(gfx, page, footerImage, margin, lineHeight, ref imageY);
+        }
+        else
+        {
+            var textY = bottomEdge - lineHeight * 0.2;
+            gfx.DrawString(generatedText, fontSmall, XBrushes.Gray, new XPoint(margin, textY));
+        }
+    }
+
     internal static (double Width, double Height) CalculateProportionalSize(
         double sourceWidth,
         double sourceHeight,
@@ -240,5 +277,39 @@ internal static class LabResultPdfBrandingHelper
 
         var scale = Math.Min(maxWidth / sourceWidth, maxHeight / sourceHeight);
         return (sourceWidth * scale, sourceHeight * scale);
+    }
+
+    public static (string RoleLabel, string SignerName) ResolveSignerInfo(
+        LabResultPdfView view,
+        string doctorRoleLabel,
+        string doctorPlaceholder,
+        string lisPrefixLabel)
+    {
+        if (string.Equals(view.SigneeType, "petugas-entry", StringComparison.OrdinalIgnoreCase))
+        {
+            var signerName = !string.IsNullOrWhiteSpace(view.RecordedUserId)
+                ? FormatUserId(view.RecordedUserId, lisPrefixLabel)
+                : !string.IsNullOrWhiteSpace(view.VerifiedUserId)
+                    ? FormatUserId(view.VerifiedUserId, lisPrefixLabel)
+                    : "(Petugas Laboratorium)";
+
+            return ("Petugas Laboratorium:", signerName);
+        }
+
+        var doctorName = !string.IsNullOrWhiteSpace(view.VerifiedUserId)
+            ? FormatUserId(view.VerifiedUserId, lisPrefixLabel)
+            : !string.IsNullOrWhiteSpace(view.DefaultDokterLabName)
+                ? view.DefaultDokterLabName.Trim()
+                : doctorPlaceholder;
+
+        return (doctorRoleLabel, doctorName);
+    }
+
+    private static string FormatUserId(string userId, string lisPrefixLabel)
+    {
+        var trimmed = userId.Trim();
+        return trimmed.StartsWith("lis:", StringComparison.OrdinalIgnoreCase)
+            ? $"{lisPrefixLabel}: {trimmed[4..].Trim()}"
+            : trimmed;
     }
 }
