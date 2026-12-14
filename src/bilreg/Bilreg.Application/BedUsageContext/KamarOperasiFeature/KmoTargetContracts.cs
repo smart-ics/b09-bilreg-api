@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using MediatR;
 
 namespace Bilreg.Application.BedUsageContext.KamarOperasiFeature;
@@ -37,6 +38,7 @@ public static class KmoConfigKeys
         AllKeys.Contains(Normalize(key), StringComparer.Ordinal);
 }
 
+[JsonConverter(typeof(JsonStringEnumConverter))]
 public enum KmoOperationState
 {
     Requested,
@@ -48,6 +50,7 @@ public enum KmoOperationState
     Cancelled
 }
 
+[JsonConverter(typeof(JsonStringEnumConverter))]
 public enum KmoMaterialStatus
 {
     NoMaterial,
@@ -57,6 +60,7 @@ public enum KmoMaterialStatus
     Amended
 }
 
+[JsonConverter(typeof(JsonStringEnumConverter))]
 public enum KmoPacuDestination
 {
     RecoveryRoom,
