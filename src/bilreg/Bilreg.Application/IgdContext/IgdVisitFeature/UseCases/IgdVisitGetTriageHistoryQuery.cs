@@ -20,7 +20,13 @@ public record TriageHistoryItem(
     bool IsVoided,
     string VoidUserId,
     DateTime VoidDateTime,
-    string VoidReason);
+    string VoidReason,
+    int? Sistole = null,
+    int? Diastole = null,
+    int? HeartRate = null,
+    int? RespiratoryRate = null,
+    int? Spo2 = null,
+    decimal? BodyTemp = null);
 
 public class IgdVisitGetTriageHistoryHandler : IRequestHandler<IgdVisitGetTriageHistoryQuery, IEnumerable<TriageHistoryItem>>
 {
@@ -55,7 +61,13 @@ public class IgdVisitGetTriageHistoryHandler : IRequestHandler<IgdVisitGetTriage
                 x.IsVoided,
                 x.VoidUserId,
                 x.VoidDateTime,
-                x.VoidReason));
+                x.VoidReason,
+                x.Sistole,
+                x.Diastole,
+                x.HeartRate,
+                x.RespiratoryRate,
+                x.Spo2,
+                x.BodyTemp));
         return Task.FromResult(items);
     }
 }

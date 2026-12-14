@@ -13,9 +13,23 @@ public class LabResultPkPdfRenderer
     private const double Margin = 40;
     private const double LineHeight = 14;
     private static readonly DateTime EmptyDateSentinel = new(3000, 1, 1);
+    private readonly ILabPdfImageFetcher _imageFetcher;
+
+    public LabResultPkPdfRenderer()
+        : this(new HttpLabPdfImageFetcher())
+    {
+    }
+
+    public LabResultPkPdfRenderer(ILabPdfImageFetcher imageFetcher)
+    {
+        _imageFetcher = imageFetcher ?? throw new ArgumentNullException(nameof(imageFetcher));
+    }
 
     public byte[] Render(LabResultPdfView view)
     {
+        using var headerImage = LabResultPdfBrandingHelper.TryLoadImage(view.HeaderImageUrl, _imageFetcher);
+        using var footerImage = LabResultPdfBrandingHelper.TryLoadImage(view.FooterImageUrl, _imageFetcher);
+
         using var document = new PdfDocument();
         document.Info.Title = $"HASIL PEMERIKSAAN PATOLOGI KLINIK - {view.OrderNo}";
 
@@ -36,38 +50,9 @@ public class LabResultPkPdfRenderer
 
         var y = Margin;
 
-        // 1. Hospital Kop Header
-        gfx.DrawString(view.HospitalName, fontTitle, XBrushes.Black, new XPoint(Margin, y));
-        y += LineHeight * 1.1;
-
-        var addressText = string.Join(", ", new[] { view.HospitalAddress, view.HospitalCity }.Where(s => !string.IsNullOrWhiteSpace(s)));
-        if (!string.IsNullOrWhiteSpace(addressText))
-        {
-            gfx.DrawString(addressText, fontSmall, new XSolidBrush(XColor.FromArgb(71, 85, 105)), new XPoint(Margin, y));
-            y += LineHeight * 0.9;
-        }
-
-        var contactParts = new List<string>();
-        if (!string.IsNullOrWhiteSpace(view.HospitalPhone)) contactParts.Add($"Telp: {view.HospitalPhone}");
-        if (!string.IsNullOrWhiteSpace(view.HospitalEmail)) contactParts.Add($"Email: {view.HospitalEmail}");
-        var contactText = string.Join(" | ", contactParts);
-        if (!string.IsNullOrWhiteSpace(contactText))
-        {
-            gfx.DrawString(contactText, fontSmall, new XSolidBrush(XColor.FromArgb(71, 85, 105)), new XPoint(Margin, y));
-            y += LineHeight * 0.9;
-        }
-
-        if (!string.IsNullOrWhiteSpace(addressText) || !string.IsNullOrWhiteSpace(contactText))
-        {
-            y += 2;
-            var dividerWidth = page.Width.Point - Margin * 2;
-            gfx.DrawLine(new XPen(XColor.FromArgb(203, 213, 225), 0.75), Margin, y, Margin + dividerWidth, y);
-            y += LineHeight * 0.9;
-        }
-        else
-        {
-            y += LineHeight * 0.5;
-        }
+        // 1. Hospital Kop Header (dynamic image or text fallback)
+        LabResultPdfBrandingHelper.DrawHeader(
+            gfx, page, view, headerImage, fontTitle, fontSmall, Margin, LineHeight, ref y);
 
         gfx.DrawString("HASIL PEMERIKSAAN PATOLOGI KLINIK", fontDocType, XBrushes.Black, new XPoint(Margin, y));
         y += LineHeight * 1.3;
@@ -107,7 +92,7 @@ public class LabResultPkPdfRenderer
         DrawField(gfx, fontSmallBold, fontSmall, col1LabelX, col1ValX, ref y, "Nama Pasien", view.PatientName);
         DrawField(gfx, fontSmallBold, fontSmall, col1LabelX, col1ValX, ref y, "JK / Usia", $"{view.Gender} / {view.AgeAtOrder} th");
         var birthDateStr = view.BirthDate.Date != EmptyDateSentinel.Date
-            ? view.BirthDate.ToString("yyyy-MM-dd")
+            ? view.BirthDate.ToString("dd-MM-yyyy")
             : "-";
         DrawField(gfx, fontSmallBold, fontSmall, col1LabelX, col1ValX, ref y, "Tgl. Lahir", birthDateStr);
 
@@ -355,34 +340,38 @@ public class LabResultPkPdfRenderer
             }
 
             var verifierX = page.Width.Point - Margin - 220;
-            gfx.DrawString("Dokter Spesialis Patologi Klinik (Sp.PK):", fontSmall, XBrushes.Black, new XPoint(verifierX, y));
+            var (roleLabel, signerName) = LabResultPdfBrandingHelper.ResolveSignerInfo(
+                view,
+                "Dokter Spesialis Patologi Klinik (Sp.PK):",
+                "(Validator)",
+                "Validator LIS");
+
+            gfx.DrawString(roleLabel, fontSmall, XBrushes.Black, new XPoint(verifierX, y));
             y += LineHeight * 1.3;
             gfx.DrawString("[ Terverifikasi Digital / LIS ]", fontSmall, XBrushes.Gray, new XPoint(verifierX, y));
             y += LineHeight * 1.1;
 
-            var verifierUserId = view.VerifiedUserId;
-            var verifierLabel = string.IsNullOrWhiteSpace(verifierUserId)
-                ? "(Validator)"
-                : verifierUserId.StartsWith("lis:", StringComparison.OrdinalIgnoreCase)
-                    ? $"Validator LIS: {verifierUserId[4..].Trim()}"
-                    : verifierUserId;
-
-            gfx.DrawString(verifierLabel, fontBodyBold, XBrushes.Black, new XPoint(verifierX, y));
+            gfx.DrawString(signerName, fontBodyBold, XBrushes.Black, new XPoint(verifierX, y));
             if (view.VerifiedDate.Date != EmptyDateSentinel.Date)
             {
                 y += LineHeight * 0.9;
-                gfx.DrawString($"Tanggal: {view.VerifiedDate:yyyy-MM-dd HH:mm}", fontSmall, XBrushes.Gray, new XPoint(verifierX, y));
+                gfx.DrawString($"Tanggal: {view.VerifiedDate:dd-MM-yyyy HH:mm}", fontSmall, XBrushes.Gray, new XPoint(verifierX, y));
             }
             y += LineHeight;
         }
 
-        // 7. Footer
-        y += LineHeight;
-        gfx.DrawString(
-            $"Generated {DateTime.Now:yyyy-MM-dd HH:mm} — operational copy, not a legal document.",
+        // 7. Footer (anchored at bottom of page)
+        LabResultPdfBrandingHelper.DrawBottomFooter(
+            document,
+            ref page,
+            ref gfx,
+            $"Generated {DateTime.Now:dd-MM-yyyy HH:mm} — operational copy, not a legal document.",
+            footerImage,
             fontSmall,
-            XBrushes.Gray,
-            new XPoint(Margin, y));
+            Margin,
+            LineHeight,
+            y,
+            () => CreatePage(document, isVerifiedOrReleased));
 
         using var stream = new MemoryStream();
         document.Save(stream, false);

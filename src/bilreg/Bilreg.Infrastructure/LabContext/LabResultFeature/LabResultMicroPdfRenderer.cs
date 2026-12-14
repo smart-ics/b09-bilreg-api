@@ -19,10 +19,24 @@ public class LabResultMicroPdfRenderer
     private const double Margin = 40;
     private const double LineHeight = 14;
     private static readonly DateTime EmptyDateSentinel = new(3000, 1, 1);
+    private readonly ILabPdfImageFetcher _imageFetcher;
+
+    public LabResultMicroPdfRenderer()
+        : this(new HttpLabPdfImageFetcher())
+    {
+    }
+
+    public LabResultMicroPdfRenderer(ILabPdfImageFetcher imageFetcher)
+    {
+        _imageFetcher = imageFetcher ?? throw new ArgumentNullException(nameof(imageFetcher));
+    }
 
     public byte[] Render(LabResultPdfView view)
     {
         ArgumentNullException.ThrowIfNull(view);
+
+        using var headerImage = LabResultPdfBrandingHelper.TryLoadImage(view.HeaderImageUrl, _imageFetcher);
+        using var footerImage = LabResultPdfBrandingHelper.TryLoadImage(view.FooterImageUrl, _imageFetcher);
 
         using var document = new PdfDocument();
         document.Info.Title = $"HASIL PEMERIKSAAN MIKROBIOLOGI - {view.OrderNo}";
@@ -45,38 +59,9 @@ public class LabResultMicroPdfRenderer
 
         var y = Margin;
 
-        // 1. Hospital Kop Header
-        gfx.DrawString(view.HospitalName, fontHospital, XBrushes.Black, new XPoint(Margin, y));
-        y += LineHeight * 1.1;
-
-        var addressText = string.Join(", ", new[] { view.HospitalAddress, view.HospitalCity }.Where(s => !string.IsNullOrWhiteSpace(s)));
-        if (!string.IsNullOrWhiteSpace(addressText))
-        {
-            gfx.DrawString(addressText, fontSmall, new XSolidBrush(XColor.FromArgb(71, 85, 105)), new XPoint(Margin, y));
-            y += LineHeight * 0.9;
-        }
-
-        var contactParts = new List<string>();
-        if (!string.IsNullOrWhiteSpace(view.HospitalPhone)) contactParts.Add($"Telp: {view.HospitalPhone}");
-        if (!string.IsNullOrWhiteSpace(view.HospitalEmail)) contactParts.Add($"Email: {view.HospitalEmail}");
-        var contactText = string.Join(" | ", contactParts);
-        if (!string.IsNullOrWhiteSpace(contactText))
-        {
-            gfx.DrawString(contactText, fontSmall, new XSolidBrush(XColor.FromArgb(71, 85, 105)), new XPoint(Margin, y));
-            y += LineHeight * 0.9;
-        }
-
-        if (!string.IsNullOrWhiteSpace(addressText) || !string.IsNullOrWhiteSpace(contactText))
-        {
-            y += 2;
-            var dividerWidth = page.Width.Point - Margin * 2;
-            gfx.DrawLine(new XPen(XColor.FromArgb(203, 213, 225), 0.75), Margin, y, Margin + dividerWidth, y);
-            y += LineHeight * 0.9;
-        }
-        else
-        {
-            y += LineHeight * 0.5;
-        }
+        // 1. Hospital Kop Header (dynamic image or text fallback)
+        LabResultPdfBrandingHelper.DrawHeader(
+            gfx, page, view, headerImage, fontHospital, fontSmall, Margin, LineHeight, ref y);
 
         // Document Title
         gfx.DrawString("HASIL PEMERIKSAAN MIKROBIOLOGI", fontTitle, new XSolidBrush(XColor.FromArgb(15, 23, 42)), new XPoint(Margin, y));
@@ -117,7 +102,7 @@ public class LabResultMicroPdfRenderer
         y += LineHeight * 1.15;
 
         // Row 4: Gender / Usia & Status Hasil
-        var birthText = view.BirthDate.Date != EmptyDateSentinel.Date ? $" ({view.BirthDate:dd/MM/yyyy})" : "";
+        var birthText = view.BirthDate.Date != EmptyDateSentinel.Date ? $" ({view.BirthDate:dd-MM-yyyy})" : "";
         gfx.DrawString("Gender / Usia", fontHeader, XBrushes.Black, new XPoint(col1Key, y));
         gfx.DrawString($": {view.Gender} / {view.AgeAtOrder} th{birthText}", fontBody, XBrushes.Black, new XPoint(col1Val, y));
         gfx.DrawString("Status Hasil", fontHeader, XBrushes.Black, new XPoint(col2Key, y));
@@ -412,8 +397,13 @@ public class LabResultMicroPdfRenderer
 
         y += LineHeight * 0.8;
         var verifierX = page.Width.Point - Margin - 240;
+        var (roleLabel, signerName) = LabResultPdfBrandingHelper.ResolveSignerInfo(
+            view,
+            "Dokter Spesialis Mikrobiologi Klinik (Sp.MK):",
+            "(Dokter Sp.MK)",
+            "Validator Mikrobiologi");
 
-        gfx.DrawString("Dokter Spesialis Mikrobiologi Klinik (Sp.MK):", fontHeader, XBrushes.Black, new XPoint(verifierX, y));
+        gfx.DrawString(roleLabel, fontHeader, XBrushes.Black, new XPoint(verifierX, y));
         y += LineHeight * 1.3;
 
         if (isVerifiedOrReleased)
@@ -421,34 +411,37 @@ public class LabResultMicroPdfRenderer
             gfx.DrawString("[ Terverifikasi Klinis Mikrobiologi ]", fontSmallBold, new XSolidBrush(XColor.FromArgb(16, 185, 129)), new XPoint(verifierX, y));
             y += LineHeight * 1.1;
 
-            var verifierLabel = !string.IsNullOrWhiteSpace(view.VerifiedUserId)
-                ? (view.VerifiedUserId.StartsWith("lis:", StringComparison.OrdinalIgnoreCase)
-                    ? $"Validator Mikrobiologi: {view.VerifiedUserId[4..].Trim()}"
-                    : view.VerifiedUserId)
-                : "(Dokter Sp.MK)";
-
-            gfx.DrawString(verifierLabel, fontBodyBold, XBrushes.Black, new XPoint(verifierX, y));
+            gfx.DrawString(signerName, fontBodyBold, XBrushes.Black, new XPoint(verifierX, y));
             if (view.VerifiedDate.Date != EmptyDateSentinel.Date)
             {
                 y += LineHeight * 0.95;
-                gfx.DrawString($"Tanggal: {view.VerifiedDate:yyyy-MM-dd HH:mm}", fontSmall, XBrushes.Gray, new XPoint(verifierX, y));
+                gfx.DrawString($"Tanggal: {view.VerifiedDate:dd-MM-yyyy HH:mm}", fontSmall, XBrushes.Gray, new XPoint(verifierX, y));
             }
         }
         else
         {
             gfx.DrawString("[ DRAFT - Belum Diverifikasi ]", fontSmallBold, new XSolidBrush(XColor.FromArgb(234, 88, 12)), new XPoint(verifierX, y));
             y += LineHeight * 1.1;
-            gfx.DrawString("(Dokter Sp.MK)", fontBody, XBrushes.Gray, new XPoint(verifierX, y));
+            gfx.DrawString(signerName, fontBody, XBrushes.Gray, new XPoint(verifierX, y));
         }
 
-        // 10. Footer
-        y += LineHeight * 1.5;
-        EnsurePageSpace(ref page, ref gfx, document, view, LineHeight * 2, ref y);
-        gfx.DrawString(
-            $"Generated {DateTime.Now:yyyy-MM-dd HH:mm} — Laporan Pemeriksaan Mikrobiologi Klinik resmi.",
+        // 10. Footer (anchored at bottom of page)
+        LabResultPdfBrandingHelper.DrawBottomFooter(
+            document,
+            ref page,
+            ref gfx,
+            $"Generated {DateTime.Now:dd-MM-yyyy HH:mm} — Laporan Pemeriksaan Mikrobiologi Klinik resmi.",
+            footerImage,
             fontSmall,
-            XBrushes.Gray,
-            new XPoint(Margin, y));
+            Margin,
+            LineHeight,
+            y,
+            () =>
+            {
+                var nextPage = document.AddPage();
+                var nextGfx = XGraphics.FromPdfPage(nextPage);
+                return (nextPage, nextGfx);
+            });
 
         using var stream = new MemoryStream();
         document.Save(stream, false);

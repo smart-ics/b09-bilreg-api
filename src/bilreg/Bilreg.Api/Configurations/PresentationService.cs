@@ -190,9 +190,15 @@ public static class PresentationService
             options.AddPolicy(ApotekConfigPolicies.PolicyName, policy =>
                 policy.RequireAuthenticatedUser()
                     .AddRequirements(new CaseInsensitiveRoleRequirement(ApotekConfigPolicies.AllowedRoles)));
+            options.AddPolicy(ApotekConfigLocalPolicies.PolicyName, policy =>
+                policy.RequireAuthenticatedUser()
+                    .AddRequirements(new CaseInsensitiveRoleRequirement(ApotekConfigLocalPolicies.AllowedRoles)));
             options.AddPolicy(GudangFarConfigPolicies.PolicyName, policy =>
                 policy.RequireAuthenticatedUser()
                     .AddRequirements(new CaseInsensitiveRoleRequirement(GudangFarConfigPolicies.AllowedRoles)));
+            options.AddPolicy(LabConfigPolicies.PolicyName, policy =>
+                policy.RequireAuthenticatedUser()
+                    .AddRequirements(new CaseInsensitiveRoleRequirement(LabConfigPolicies.AllowedRoles)));
             options.AddPolicy(KmoAuthorizationPolicies.OperationPolicy, policy =>
                 policy.RequireAuthenticatedUser()
                     .AddRequirements(new CaseInsensitiveRoleRequirement(KmoAuthorizationPolicies.OperationAllowedRoles)));
@@ -210,8 +216,7 @@ public static class PresentationService
                     .AddRequirements(new CaseInsensitiveRoleRequirement(KmoAuthorizationPolicies.SupervisorOverrideAllowedRoles)));
             options.AddPolicy(KmoAuthorizationPolicies.ConfigPolicy, policy =>
                 policy.RequireAuthenticatedUser()
-                    .AddRequirements(new CaseInsensitiveRoleRequirement(KmoAuthorizationPolicies.ConfigAllowedRoles)));
-        });
+                    .AddRequirements(new CaseInsensitiveRoleRequirement(KmoAuthorizationPolicies.ConfigAllowedRoles)));        });
         services.AddScoped<IAuthorizationHandler, PermissionAuthorizationHandler>();
         services.AddScoped<IAuthorizationHandler, CaseInsensitiveRoleAuthorizationHandler>();
         services.AddScoped<IAuthorizationHandler, KmoEmrCallbackAuthorizationHandler>();

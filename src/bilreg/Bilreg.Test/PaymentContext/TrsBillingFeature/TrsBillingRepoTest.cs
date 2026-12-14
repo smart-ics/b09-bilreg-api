@@ -42,7 +42,8 @@ public class TrsBillingRepoTest
         string billingId = BillingId,
         IEnumerable<TrsBill2TransEventType>? transactions = null,
         IEnumerable<TrsBill2FinalizationEventType>? finalizations = null,
-        IEnumerable<TrsBill2PaymentEventType>? payments = null)
+        IEnumerable<TrsBill2PaymentEventType>? payments = null,
+        string regId = RegId)
     {
         var trans = TrsBill2TransEventType.Create(
             1,
@@ -56,7 +57,7 @@ public class TrsBillingRepoTest
             billingId,
             BillModulGroup.Jasa,
             new DateTime(2026, 6, 17, 10, 0, 0),
-            new RegReff(RegId, "MR-01", "Pasien Repo"),
+            new RegReff(regId, "MR-01", "Pasien Repo"),
             LayananType.Default.ToReff(),
             KelasType.Default.ToReff(),
             new AuditInfoType("USR-01", new DateTime(2026, 6, 17, 10, 0, 0)),
@@ -68,8 +69,8 @@ public class TrsBillingRepoTest
             payments ?? []);
     }
 
-    private static TrsBillingDto BuildHeaderDto(string billingId = BillingId) =>
-        TrsBillingDto.FromModel(BuildBill(billingId, transactions: [], finalizations: [], payments: []));
+    private static TrsBillingDto BuildHeaderDto(string billingId = BillingId, string regId = RegId) =>
+        TrsBillingDto.FromModel(BuildBill(billingId, transactions: [], finalizations: [], payments: [], regId: regId));
 
     private static TaTrsBilling2Dto BuildTransBill2Dto(string billingId = BillingId) =>
         TaTrsBilling2Dto.FromModelTrans(
@@ -337,5 +338,36 @@ public class TrsBillingRepoTest
         _billingDalMock.Verify(x => x.ListData(It.IsAny<IRegKey>()), Times.Once);
         _billing2DalMock.Verify(x => x.ListData(It.IsAny<IRegKey>()), Times.Once);
         _billing2DalMock.Verify(x => x.ListData(It.IsAny<ITrsBillingKey>()), Times.Never);
+    }
+
+    [Fact]
+    public void GivenMergedRegistrationBills_WhenListEntity_ThenHydratesOriginBillWithTransactions()
+    {
+        const string originRegId = "RG-ASAL-01";
+        var mainHeader = BuildHeaderDto("BIL-MAIN-001", RegId);
+        var mergedHeader = BuildHeaderDto("BIL-MERGED-001", originRegId);
+        var bill2Rows = new List<TaTrsBilling2Dto>
+        {
+            BuildTransBill2Dto("BIL-MAIN-001"),
+            BuildTransBill2Dto("BIL-MERGED-001")
+        };
+
+        _billingDalMock
+            .Setup(x => x.ListData(It.Is<IRegKey>(k => k.RegId == RegId)))
+            .Returns([mainHeader, mergedHeader]);
+        _billing2DalMock
+            .Setup(x => x.ListData(It.Is<IRegKey>(k => k.RegId == RegId)))
+            .Returns(bill2Rows);
+
+        var result = _sut.ListEntity(RegModel.Key(RegId)).ToList();
+
+        result.Should().HaveCount(2);
+        var mainBill = result.Single(x => x.TrsBillingId == "BIL-MAIN-001");
+        var mergedBill = result.Single(x => x.TrsBillingId == "BIL-MERGED-001");
+        mainBill.Reg.RegId.Should().Be(RegId);
+        mainBill.ListTransaction.Should().NotBeEmpty();
+        mergedBill.Reg.RegId.Should().Be(originRegId);
+        mergedBill.ListTransaction.Should().NotBeEmpty();
+        _billing2DalMock.Verify(x => x.ListData(It.Is<IRegKey>(k => k.RegId == RegId)), Times.Once);
     }
 }

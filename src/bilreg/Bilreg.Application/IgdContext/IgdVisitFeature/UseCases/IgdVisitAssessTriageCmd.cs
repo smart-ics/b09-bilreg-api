@@ -25,7 +25,13 @@ public record IgdVisitAssessTriageCmd(
     bool IsManualOverrideBlack,
     string OverrideReason,
     string Notes,
-    string UserId)
+    string UserId,
+    int? Sistole = null,
+    int? Diastole = null,
+    int? HeartRate = null,
+    int? RespiratoryRate = null,
+    int? Spo2 = null,
+    decimal? BodyTemp = null)
     : IRequest<IgdVisitAssessTriageResponse>, IIgdVisitKey;
 
 public record IgdVisitAssessTriageResponse(
@@ -43,7 +49,7 @@ public class IgdVisitAssessTriageHandler : IRequestHandler<IgdVisitAssessTriageC
 {
     private readonly IIgdVisitRepo _igdVisitRepo;
     private readonly IPpaRepo _ppaRepo;
-    private readonly ITriageMethodEngineResolver _engineResolver;
+    private readonly ITriageEvaluationService _triageEvaluationService;
     private readonly ITglJamProvider _tglJamProvider;
     private readonly IIgdVisitSmassTaskRepo _smassTaskRepo;
     private readonly ISmassAssessmentGateway _smassGateway;
@@ -53,7 +59,7 @@ public class IgdVisitAssessTriageHandler : IRequestHandler<IgdVisitAssessTriageC
 
     public IgdVisitAssessTriageHandler(IIgdVisitRepo igdVisitRepo,
         IPpaRepo ppaRepo,
-        ITriageMethodEngineResolver engineResolver,
+        ITriageEvaluationService triageEvaluationService,
         ITglJamProvider tglJamProvider,
         IIgdVisitSmassTaskRepo smassTaskRepo,
         ISmassAssessmentGateway smassGateway,
@@ -63,7 +69,7 @@ public class IgdVisitAssessTriageHandler : IRequestHandler<IgdVisitAssessTriageC
     {
         _igdVisitRepo = igdVisitRepo;
         _ppaRepo = ppaRepo;
-        _engineResolver = engineResolver;
+        _triageEvaluationService = triageEvaluationService;
         _tglJamProvider = tglJamProvider;
         _smassTaskRepo = smassTaskRepo;
         _smassGateway = smassGateway;
@@ -82,6 +88,14 @@ public class IgdVisitAssessTriageHandler : IRequestHandler<IgdVisitAssessTriageC
         Guard.Against.OutOfRange(request.GcsEyeScore, nameof(request.GcsEyeScore), 1, 4);
         Guard.Against.OutOfRange(request.GcsMotorScore, nameof(request.GcsMotorScore), 1, 6);
         Guard.Against.OutOfRange(request.GcsVoiceScore, nameof(request.GcsVoiceScore), 1, 5);
+
+        var vitalSign = IgdVisitVitalSignValidator.ValidateAndCreate(
+            request.Sistole,
+            request.Diastole,
+            request.HeartRate,
+            request.RespiratoryRate,
+            request.Spo2,
+            request.BodyTemp);
 
         if (request.IsManualOverrideBlack)
         {
@@ -106,8 +120,11 @@ public class IgdVisitAssessTriageHandler : IRequestHandler<IgdVisitAssessTriageC
             request.GcsMotorScore,
             request.GcsVoiceScore);
 
-        var engine = _engineResolver.Resolve(TriageMethodEnum.Ats);
-        var triageResult = engine.Calculate(assessment, audit.Timestamp);
+        var triageResult = await _triageEvaluationService.Evaluate(
+            assessment,
+            vitalSign,
+            audit.Timestamp,
+            cancellationToken);
         visit.AssessTriage(
             assessment: assessment,
             method: triageResult.Method,
@@ -118,7 +135,8 @@ public class IgdVisitAssessTriageHandler : IRequestHandler<IgdVisitAssessTriageC
             overrideByUserId: request.UserId,
             overrideReason: request.OverrideReason?.Trim() ?? "-",
             nextReTriageAt: triageResult.NextReTriageAt,
-            audit: audit);
+            audit: audit,
+            vitalSign: vitalSign);
 
         using (var trans = TransHelper.NewScope())
         {

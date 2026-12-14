@@ -1164,5 +1164,121 @@ public class PenjualanCommandTest
             .WithMessage("*Tata Rekening*");
     }
 
+    [Fact]
+    public async Task Void_rejected_when_registrasi_sudah_keluar_leaves_repo_and_billing_untouched()
+    {
+        var reg = SeedReg("REG030", "00000", isRanap: true);
+        var createHandler = new PenjualanCreateDirectHandler(
+            _penjualanRepo, _regRepo, _pricingPort, _billingChargePort, _auth);
+        var penjualanId = await createHandler.Handle(new PenjualanCreateDirectCmd(
+            UserId: "USER01",
+            RegId: reg.RegId,
+            DokterId: "DOK01",
+            LayananId: "APT01",
+            Items: new[]
+            {
+                new PenjualanDirectItemInput("BRG01", "Obat", "TAB", "Tablet", 1, CustomHargaSatuan: 5000m)
+            }), default);
+
+        var regStatusPort = new FakeRegistrasiStatusPort();
+        regStatusPort.ClosedRegIds.Add(reg.RegId);
+        var sut = new PenjualanVoidHandler(_penjualanRepo, _permissionPort, _billingChargePort, _auth, regStatusPort);
+
+        var act = () => sut.Handle(new PenjualanVoidCmd("USER01", penjualanId, "Batal"), default);
+        await act.Should().ThrowAsync<ApotekDomainException>()
+            .WithMessage("*REG030*sudah keluar*");
+
+        _penjualanRepo.LoadEntity(new PenjualanKey(penjualanId)).Value.IsVoid.Should().BeFalse();
+        _billingChargePort.CancelledCharges.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Void_exempts_WalkInOTC_even_when_registrasi_port_defaults_true()
+    {
+        var createHandler = new PenjualanCreateWalkInHandler(
+            _penjualanRepo, _pricingPort, _auth);
+        var penjualanId = await createHandler.Handle(new PenjualanCreateWalkInCmd(
+            UserId: "USER01",
+            PembeliName: "Pembeli OTC",
+            PembeliAlamat: "Alamat",
+            LayananId: "APT01",
+            Items: new[]
+            {
+                new PenjualanWalkInItemInput("BRG01", "Obat OTC", "TAB", "Tablet", 1, CustomHargaSatuan: 5000m)
+            }), default);
+
+        var regStatusPort = new FakeRegistrasiStatusPort { DefaultIsRegKeluar = true };
+        var sut = new PenjualanVoidHandler(_penjualanRepo, _permissionPort, _billingChargePort, _auth, regStatusPort);
+
+        await sut.Handle(new PenjualanVoidCmd("USER01", penjualanId, "Batal OTC"), default);
+        _penjualanRepo.LoadEntity(new PenjualanKey(penjualanId)).Value.IsVoid.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Update_rejected_when_registrasi_sudah_keluar_leaves_repo_and_billing_untouched()
+    {
+        var reg = SeedReg("REG031", "00000", isRanap: true);
+        var createHandler = new PenjualanCreateDirectHandler(
+            _penjualanRepo, _regRepo, _pricingPort, _billingChargePort, _auth);
+        var penjualanId = await createHandler.Handle(new PenjualanCreateDirectCmd(
+            UserId: "USER01",
+            RegId: reg.RegId,
+            DokterId: "DOK01",
+            LayananId: "APT01",
+            Items: new[]
+            {
+                new PenjualanDirectItemInput("BRG01", "Obat", "TAB", "Tablet", 1, CustomHargaSatuan: 5000m)
+            }), default);
+
+        var regStatusPort = new FakeRegistrasiStatusPort();
+        regStatusPort.ClosedRegIds.Add(reg.RegId);
+        var sut = new PenjualanUpdateHandler(
+            _penjualanRepo, _permissionPort, _pricingPort, _billingChargePort, _auth, _regRepo, null, regStatusPort);
+
+        var act = () => sut.Handle(new PenjualanUpdateCmd(
+            UserId: "USER01",
+            PenjualanId: penjualanId,
+            Items: new[]
+            {
+                new PenjualanDirectItemInput("BRG01", "Obat", "TAB", "Tablet", 3, CustomHargaSatuan: 5000m)
+            }), default);
+
+        await act.Should().ThrowAsync<ApotekDomainException>()
+            .WithMessage("*REG031*sudah keluar*");
+
+        _penjualanRepo.LoadEntity(new PenjualanKey(penjualanId)).Value.Items.Single().Qty.Should().Be(1);
+        _billingChargePort.UpdatedCharges.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Update_exempts_WalkInOTC_even_when_registrasi_port_defaults_true()
+    {
+        var createHandler = new PenjualanCreateWalkInHandler(
+            _penjualanRepo, _pricingPort, _auth);
+        var penjualanId = await createHandler.Handle(new PenjualanCreateWalkInCmd(
+            UserId: "USER01",
+            PembeliName: "Pembeli OTC",
+            PembeliAlamat: "Alamat",
+            LayananId: "APT01",
+            Items: new[]
+            {
+                new PenjualanWalkInItemInput("BRG01", "Obat OTC", "TAB", "Tablet", 1, CustomHargaSatuan: 5000m)
+            }), default);
+
+        var regStatusPort = new FakeRegistrasiStatusPort { DefaultIsRegKeluar = true };
+        var sut = new PenjualanUpdateHandler(
+            _penjualanRepo, _permissionPort, _pricingPort, _billingChargePort, _auth, _regRepo, null, regStatusPort);
+
+        var res = await sut.Handle(new PenjualanUpdateCmd(
+            UserId: "USER01",
+            PenjualanId: penjualanId,
+            Items: new[]
+            {
+                new PenjualanDirectItemInput("BRG01", "Obat OTC", "TAB", "Tablet", 2, CustomHargaSatuan: 5000m)
+            }), default);
+
+        res.Items.Single().Qty.Should().Be(2);
+    }
+
     #endregion
 }

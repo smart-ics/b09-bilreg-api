@@ -16,6 +16,7 @@ namespace Bilreg.Infrastructure.IgdContext.Integration;
 /// </summary>
 public class SmassAssessmentGateway : ISmassAssessmentGateway
 {
+    private const string EvaluateRoute = "/api/Assesment/evaluateIgdTriage";
     private const string GenerateRoute = "/api/Assesment/generateIgdTriage";
     private const string LinkRoute = "/api/Assesment/linkIgdVisit";
     private const string DeleteRoutePrefix = "/api/Assesment/";
@@ -185,6 +186,62 @@ public class SmassAssessmentGateway : ISmassAssessmentGateway
         }
     }
 
+    public async Task<SmassEvaluateIgdTriageResult> EvaluateIgdTriage(
+        SmassEvaluateIgdTriageRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var configurationError = ValidateEvaluateConfiguration();
+            if (configurationError is not null)
+                return FailedEvaluate(configurationError);
+
+            if (request is null)
+                return FailedEvaluate("Payload evaluate IGD triage kosong.");
+
+            var payload = request with
+            {
+                PaperId = _igdVisit.SmassTriagePaperId
+            };
+
+            var token = await _tokenService.GetToken(cancellationToken);
+            if (string.IsNullOrWhiteSpace(token))
+                return FailedEvaluate("Token SMASS tidak tersedia.");
+
+            var client = _restClientFactory.Create(_smass.BaseApiUrl);
+            var restRequest = new RestRequest(EvaluateRoute, Method.Post)
+                .AddHeader("Authorization", $"Bearer {token}")
+                .AddStringBody(JsonSerializer.Serialize(payload, JsonOption), DataFormat.Json);
+            restRequest.Timeout = RequestTimeout;
+
+            var response = await client.ExecutePostAsync(restRequest, cancellationToken);
+            if (!response.IsSuccessful)
+                return FailedEvaluate(DescribeHttpFailure("evaluateIgdTriage", response));
+
+            var envelope = response.Content?.DeserializeOrThrow<JSend<EvaluateResponse>>(
+                $"Parsing failed: {response.Content}", JsonOption);
+
+            if (envelope is null || !IsSuccess(envelope.Status) || envelope.Data is null)
+                return FailedEvaluate(DescribeEnvelopeFailure(
+                    "evaluateIgdTriage", envelope?.Status, envelope?.Code, response.Content));
+
+            return new SmassEvaluateIgdTriageResult(
+                Success: true,
+                TriageScore: envelope.Data.TriageScore,
+                AtsLevel: envelope.Data.AtsLevel,
+                TriageColor: envelope.Data.TriageColor,
+                AirwaysComponentScore: envelope.Data.AirwaysComponentScore,
+                BreathingComponentScore: envelope.Data.BreathingComponentScore,
+                CirculationComponentScore: envelope.Data.CirculationComponentScore,
+                GcsComponentScore: envelope.Data.GcsComponentScore,
+                ErrorMessage: null);
+        }
+        catch (Exception ex)
+        {
+            return FailedEvaluate($"SMASS evaluateIgdTriage gagal: {ex.Message}");
+        }
+    }
+
     private TimeSpan RequestTimeout
     {
         get
@@ -215,6 +272,17 @@ public class SmassAssessmentGateway : ISmassAssessmentGateway
         return null;
     }
 
+    private string? ValidateEvaluateConfiguration()
+    {
+        var baseError = ValidateBaseConfiguration();
+        if (baseError is not null)
+            return baseError;
+        if (string.IsNullOrWhiteSpace(_igdVisit.SmassTriagePaperId))
+            return "Konfigurasi IgdVisit:SmassTriagePaperId belum diisi.";
+
+        return null;
+    }
+
     private string? ValidateBaseConfiguration()
     {
         if (string.IsNullOrWhiteSpace(_smass.BaseApiUrl))
@@ -237,6 +305,9 @@ public class SmassAssessmentGateway : ISmassAssessmentGateway
 
     private static SmassGatewayResult Failed(string message)
         => new(false, null, message);
+
+    private static SmassEvaluateIgdTriageResult FailedEvaluate(string message)
+        => new(false, 0, null, null, 0, 0, 0, 0, message);
 
     private static string DescribeHttpFailure(string operation, RestResponse response)
     {
@@ -278,5 +349,16 @@ public class SmassAssessmentGateway : ISmassAssessmentGateway
         public string IgdVisitId { get; set; } = string.Empty;
         public int LinkedCount { get; set; }
         public string[] ListAssesmentId { get; set; } = Array.Empty<string>();
+    }
+
+    private sealed class EvaluateResponse
+    {
+        public int TriageScore { get; set; }
+        public string AtsLevel { get; set; } = string.Empty;
+        public string TriageColor { get; set; } = string.Empty;
+        public int AirwaysComponentScore { get; set; }
+        public int BreathingComponentScore { get; set; }
+        public int CirculationComponentScore { get; set; }
+        public int GcsComponentScore { get; set; }
     }
 }
