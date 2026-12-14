@@ -34,7 +34,7 @@ public class BookingDeleteHandler : IRequestHandler<BookingDeleteCmd>
         _emrAntrianOutboundQueueRepo = emrAntrianOutboundQueueRepo;
     }
 
-    public Task Handle(BookingDeleteCmd request, CancellationToken cancellationToken)
+    public async Task Handle(BookingDeleteCmd request, CancellationToken cancellationToken)
     {
 
         Guard.Against.NullOrWhiteSpace(request.BookingId);
@@ -45,7 +45,7 @@ public class BookingDeleteHandler : IRequestHandler<BookingDeleteCmd>
         var snapshotJson = AuditLogSnapshotJson.Serialize(booking);
         
 
-        _deleteBookingWorkflow.Execute(request);
+        await _deleteBookingWorkflow.Execute(request);
         _emrAntrianOutboundQueueRepo.DeleteBySource(booking.BookingId);
 
         var removeBooking = new RemoveBookingCmd(request.BookingId);
@@ -53,8 +53,6 @@ public class BookingDeleteHandler : IRequestHandler<BookingDeleteCmd>
 
         var audit = CreateAudit(snapshotJson, request, _tglJamProvider.Now);
         _auditRepo.SaveChanges(audit);
-
-        return Task.CompletedTask;
     }
     private static AuditLog CreateAudit(string snapShotJson, BookingDeleteCmd cmd, DateTime occurredAt)
     {
