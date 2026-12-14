@@ -659,7 +659,7 @@ public record TataRekeningModel : IRegKey
             throw new InvalidOperationException(
                 $"Alokasi {modulGroup} tidak dapat didistribusikan karena tidak ada bill {modulGroup}.");
 
-        var bills = _listTrsBill.Where(x => x.ModulGroup == modulGroup).ToList();
+        var bills = _listTrsBill.Where(x => x.ModulGroup == modulGroup && x.FinancialTotal != 0).ToList();
         if (bills.Count == 0)
             throw new InvalidOperationException(
                 $"Alokasi {modulGroup} tidak dapat didistribusikan karena tidak ada bill {modulGroup}.");

@@ -858,5 +858,103 @@ public class TataRekeningModelTest
         bill.ListFinalization.Sum(x => x.Nilai).Should().Be(bill.FinancialTotal);
     }
 
+    [Fact]
+    public void GivenZeroBillWithoutComponentsAndPaidBillInSameModul_WhenAllocateAndFinalize_ThenSucceedsAndSkipsZeroBill()
+    {
+        // Arrange: e.g. RG01850351 - karcis registrasi Rp 0 tanpa komponen + bill berbayar
+        var zeroBill = CreateBillWithoutComponents("BILL-ZERO-01", BillModulGroup.Jasa, 0m);
+        var paidBill = CreateBill("BILL-PAID-01", BillModulGroup.Jasa, 100_000m);
+
+        var tataRekening = HydrateOpened(zeroBill, paidBill);
+        tataRekening.Close();
+        tataRekening.CompleteFinancialVerification("verif-01", TestDate);
+
+        // Act
+        tataRekening.AllocateFinancialResponsibility([
+            BuildPayment(PaymentType.ByKas, 100_000m, 0m)
+        ]);
+        var actFinalize = () => tataRekening.FinalizeFinancialResponsibility("kasir-01", TestDate);
+
+        // Assert
+        actFinalize.Should().NotThrow();
+        tataRekening.Status.Should().Be(TataRekeningStatusEnum.Finalized);
+        zeroBill.ListFinalization.Should().BeEmpty();
+        paidBill.ListFinalization.Sum(x => x.Nilai).Should().Be(100_000m);
+    }
+
+    [Fact]
+    public void GivenFullDiscountZeroEffectiveBillAndPaidBillInSameModul_WhenAllocateAndFinalize_ThenSucceedsAndSkipsZeroBill()
+    {
+        // Arrange: bill dengan nilai efektif Rp 0 akibat diskon/waive penuh + bill berbayar
+        var template = CreateBill("BILL-WAIVE-01", BillModulGroup.Jasa, 25_000m);
+        var zeroEffectiveBill = new TrsBillType(
+            template.TrsBillingId,
+            template.ModulGroup,
+            template.TglTrs,
+            template.Reg,
+            template.Layanan,
+            template.Kelas,
+            template.AuditInfo,
+            template.RekapCetak,
+            new TrsBillNilaiType(25_000m, 25_000m, 0, 0),
+            template.Keterangan,
+            template.ListTransaction, [], []);
+        var paidBill = CreateBill("BILL-PAID-02", BillModulGroup.Jasa, 75_000m);
+
+        var tataRekening = HydrateOpened(zeroEffectiveBill, paidBill);
+        tataRekening.Close();
+        tataRekening.CompleteFinancialVerification("verif-01", TestDate);
+
+        // Act
+        tataRekening.AllocateFinancialResponsibility([
+            BuildPayment(PaymentType.ByKas, 75_000m, 0m)
+        ]);
+        var actFinalize = () => tataRekening.FinalizeFinancialResponsibility("kasir-01", TestDate);
+
+        // Assert
+        actFinalize.Should().NotThrow();
+        tataRekening.Status.Should().Be(TataRekeningStatusEnum.Finalized);
+        zeroEffectiveBill.FinancialTotal.Should().Be(0m);
+        zeroEffectiveBill.ListFinalization.Should().BeEmpty();
+        paidBill.ListFinalization.Sum(x => x.Nilai).Should().Be(75_000m);
+    }
+
+    [Fact]
+    public void GivenNonZeroBillWithoutComponents_WhenAllocateFinancialResponsibility_ThenThrowsCannotFinalizeWithoutComponents()
+    {
+        // Arrange: bill bernilai tidak nol (> 0) tanpa komponen transaksi harus tetap ditolak
+        var invalidBill = CreateBillWithoutComponents("BILL-NONZERO-NOCOMP", BillModulGroup.Jasa, 50_000m);
+
+        var tataRekening = HydrateOpened(invalidBill);
+        tataRekening.Close();
+        tataRekening.CompleteFinancialVerification("verif-01", TestDate);
+
+        // Act
+        var act = () => tataRekening.AllocateFinancialResponsibility([
+            BuildPayment(PaymentType.ByKas, 50_000m, 0m)
+        ]);
+
+        // Assert
+        act.Should().Throw<InvalidOperationException>()
+            .WithMessage("Cannot finalize bill without transaction components.");
+    }
+
+    private static TrsBillType CreateBillWithoutComponents(string billId, BillModulGroup modulGroup, decimal amount)
+    {
+        var template = CreateBill(billId, modulGroup, amount);
+        return new TrsBillType(
+            template.TrsBillingId,
+            template.ModulGroup,
+            template.TglTrs,
+            template.Reg,
+            template.Layanan,
+            template.Kelas,
+            template.AuditInfo,
+            template.RekapCetak,
+            new TrsBillNilaiType(amount, 0, 0, 0),
+            template.Keterangan,
+            [], [], []);
+    }
+
     #endregion
 }
