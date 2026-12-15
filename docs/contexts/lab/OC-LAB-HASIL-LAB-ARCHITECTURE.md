@@ -18,7 +18,7 @@ Arsitektur ini mengorkestrasi 3 repositori utama:
 1. **Core Billing/Registration Backend (`b09-bilreg-api`)**:
    - Pemodelan domain `LabResultDocumentModel` dengan proteksi immutability, amandemen snapshot versi baru N+1 dengan validasi alasan minimal 10 karakter (**EX-03**), guard komponen mandatori (**EX-02**), catatan ekspertise patolog (`ExpertiseNote VARCHAR(2000)`), dan catatan nilai kritis (`CriticalNote VARCHAR(1000)`).
    - Penyediaan endpoint REST API realtime ingesti hasil LIS pihak ketiga (`POST /api/LabContext/LabResultFeature/ingest-lis`) dengan pencocokan deterministik 1:1 ke perancah order (*order scaffold*), penandaan `ResultSource = ExternalLis`, dan adopsi otomatis status `Verified` beserta identitas validator asal LIS.
-   - Penegakan otorisasi verifikasi medis manual berbasis klaim JWT/Role (`doktersppk` / `lab.result.verify`) (**EX-01**).
+   - Penegakan otorisasi verifikasi medis manual berbasis klaim JWT/Role (`doktersppk`, `LAB-SPV` / `LabSupervisor`, `admin` / `administrator`, `celestial`, atau `lab.result.verify`), di mana `LAB-SPV`/`admin` wajib memilih Dokter Lab *in-charge* sebagai `VerifiedUserId` (**EX-01**).
    - Perluasan kontrak DTO baca `LabResultView` pada `LabResultGetQuery` untuk menyajikan seluruh metadata audit dan klinis (`ExpertiseNote`, `CriticalNote`, `AmendmentReason`, `PreviousVersionId`, `AmendedDate`, `AmendedUserId`).
    - Perluasan DTO dan kueri DAL `LabResultVerificationWorklistDal` untuk menyajikan metadata lengkap antrean kerja Sp.PK (prioritas CITO di baris teratas, indikator nilai kritis, ringkasan nama tes, identitas pasien, dan badge sumber LIS).
    - Penyediaan generator nomor register fisik Patologi Anatomi adaptif menggunakan `ISequencer` (`H.{YY}.{NoUrut:D4}` untuk Histopatologi vs `S.{YY}.{NoUrut:D4}` untuk Sitopatologi).
@@ -102,7 +102,7 @@ Arsitektur ini merealisasikan secara langsung seluruh keputusan penutupan celah 
   - `LabResultGetQuery` & `LabResultGetHandler`: membaca dokumen aktif, memetakan DTO `LabResultView` lengkap dengan `ExpertiseNote`, `CriticalNote`, `AmendmentReason`, `PreviousVersionId`, `AmendedDate`, `AmendedUserId`.
   - `LabResultVerificationWorklistDal` & `ILabResultVerificationWorklistDal`: kueri daftar kerja verifikasi Sp.PK dengan field `IsCito`, `Gender`, `AgeAtOrder`, `LayananPerujukName`, `DokterPerujukName`, `TestNames`, `HasCriticalValue`, `VersionNo`, `ResultSource`, terurut `ORDER BY o.Urgency DESC, d.RecordedDate DESC`.
   - `LabResultRecordCmd`: menerima `CriticalNote`, mengevaluasi auto-flagging, dan memajukan status dokumen ke `Recorded`.
-  - `LabResultVerifyCmd`: memvalidasi otorisasi role `doktersppk` / izin `lab.result.verify`, memeriksa kelengkapan komponen mandatori (`EX-02`), menyimpan `ExpertiseNote`, dan memajukan status ke `Verified`.
+  - `LabResultVerifyCmd`: memvalidasi otorisasi role (`doktersppk`, `LAB-SPV` / `LabSupervisor`, `admin` / `administrator`, `celestial`, atau izin `lab.result.verify`), menormalisasi `VerifiedDate` UTC ke waktu lokal server, memeriksa kelengkapan komponen mandatori (`EX-02`), menyimpan `ExpertiseNote`, mencatat `VerifiedUserId` sebagai Dokter Lab *in-charge* dan `AuditTrail` sebagai aktor pelaksana, dan memajukan status ke `Verified`.
   - `LabResultIngestFromLisCmd`: menerima payload dari Oware, mencocokkan kode tes ke perancah order 1:1, menyimpan hasil bersumber `ExternalLis`, dan mengadopsi status `Verified` dengan nama validator LIS.
   - `LabResultAmendCmd`: memvalidasi otorisasi Sp.PK / Supervisor, menegakkan alasan >= 10 karakter, memensiunkan versi lama, dan membentuk versi N+1 berstatus `Recorded`.
   - `LabPaRegisterSequencer`: helper generator nomor urut register fisik PA menggunakan `ISequencer` (`H.{YY}.{NoUrut:D4}` untuk `DISC-PAH` vs `S.{YY}.{NoUrut:D4}` untuk `DISC-PAS`).
@@ -159,7 +159,7 @@ Arsitektur ini merealisasikan secara langsung seluruh keputusan penutupan celah 
 # 4. Technical Decisions
 
 ## TD-01: Dual-Path Medical Verification Strategy
-- **Manual Entry Path**: Ketika hasil diinput langsung oleh analis di HIS, verifikasi medis wajib melewati pengecekan otorisasi pada Controller/Handler: pengguna wajib memiliki Role `doktersppk` atau permission `lab.result.verify` (**EX-01**). Jika pengguna bukan Sp.PK, sistem menolak dengan HTTP 403 / Domain Exception. Dokumen juga memvalidasi seluruh komponen mandatori (`IsMandatory == true`) sebelum verifikasi disahkan (**EX-02**).
+- **Manual Entry Path**: Ketika hasil diinput langsung oleh analis di HIS, verifikasi medis wajib melewati pengecekan otorisasi pada Controller/Handler: pengguna wajib memiliki Role `doktersppk`, `LAB-SPV` (`LabSupervisor`), `admin`/`administrator`, `celestial`, atau permission `lab.result.verify` (**EX-01**). Jika pengguna tidak berwenang, sistem menolak dengan HTTP 403 / Domain Exception. Untuk `LAB-SPV`/`admin`, `VerifiedUserId` diisi dari Dokter Lab *in-charge* (`selectedDokterLabId`) sedangkan `AuditTrail` mencatat aktor yang login. Dokumen juga memvalidasi seluruh komponen mandatori (`IsMandatory == true`) sebelum verifikasi disahkan (**EX-02**).
 - **Bridging LIS Path (*Zero-Friction Ingestion*)**: Hasil analitik dari LIS pihak ketiga yang dialirkan via Oware dianggap telah melewati kendali mutu dan verifikasi di sistem LIS asal. Endpoint ingesti mencatat status dokumen langsung sebagai `Verified` dengan menyimpan nama validator yang dikirim LIS pada properti `VerifiedUserId` / `ValidatorName`, diberi badge `[🤖 LIS Bridge • Tervalidasi Otomatis]`, dan langsung dialirkan ke antrean `Siap Rilis` tanpa membebani Sp.PK untuk verifikasi ulang hasil instrumen rutin.
 
 ## TD-02: Realtime Ingestion REST API Contract & Oware Mapping Strategy
@@ -235,7 +235,7 @@ Arsitektur ini merealisasikan secara langsung seluruh keputusan penutupan celah 
 | `LabResultGetQuery` / `LabResultGetHandler` | `b09-bilreg-api` (Application) | Query handler pembaca data hasil lengkap: membaca dokumen aktif dan memetakan DTO `LabResultView` beserta catatan ekspertise, nilai kritis, dan riwayat amandemen. |
 | `LabResultVerificationWorklistDal` | `b09-bilreg-api` (Infrastructure) | DAL Dapper pengambil antrean verifikasi Sp.PK dengan metadata lengkap (`IsCito`, `Gender`, `AgeAtOrder`, `LayananPerujukName`, `DokterPerujukName`, `TestNames`, `HasCriticalValue`, `VersionNo`, `ResultSource`) terurut prioritas CITO teratas. |
 | `LabResultRecordCmd` | `b09-bilreg-api` (Application) | Use case perekaman hasil analitis analis: menerima nilai analit dan `CriticalNote`, mengevaluasi auto-flagging, dan memajukan status ke `Recorded`. |
-| `LabResultVerifyCmd` | `b09-bilreg-api` (Application) | Use case pengesahan medis Sp.PK: memvalidasi peran `doktersppk` / `lab.result.verify`, memverifikasi kelengkapan mandatori, menyimpan `ExpertiseNote`, dan memajukan status ke `Verified`. |
+| `LabResultVerifyCmd` | `b09-bilreg-api` (Application) | Use case pengesahan medis: memvalidasi peran (`doktersppk`, `LAB-SPV`, `admin`/`administrator`, `celestial`, atau `lab.result.verify`), menormalisasi `VerifiedDate` UTC, memverifikasi kelengkapan mandatori, menyimpan `ExpertiseNote`, dan memajukan status ke `Verified`. |
 | `LabResultIngestFromLisCmd` | `b09-bilreg-api` (Application) | Use case penerima hasil LIS dari Oware: memetakan tes 1:1 ke perancah order, menandai `ExternalLis`, dan menetapkan validator LIS otomatis. |
 | `LabResultAmendCmd` | `b09-bilreg-api` (Application) | Use case amandemen hasil: memvalidasi otorisasi Sp.PK/Supervisor, memeriksa panjang alasan >= 10 karakter, memensiunkan versi lama, dan membentuk versi N+1. |
 | `LabOrderReleaseCmd` | `b09-bilreg-api` (Application) | Use case rilis penyerahan hasil ke pasien: mengevaluasi kelayakan tagihan kasir `TRK-BILLING`, menandai status `Released`, dan mengembalikan DTO respon terstruktur. |
@@ -339,7 +339,7 @@ GO
 
 1. **Security & Authorization**:
    - Endpoint internal `ingest-lis` dilindungi oleh API Key / Service Token internal antara Oware dan Bilreg.
-   - Endpoint verifikasi lokal `verify` memeriksa klaim role pengguna (`User.IsInRole("doktersppk")` atau policy `lab.result.verify`).
+   - Endpoint verifikasi lokal `verify` memeriksa klaim role pengguna (`doktersppk`, `LAB-SPV` / `LabSupervisor`, `admin` / `administrator`, `celestial`, atau policy `lab.result.verify`).
    - Dialog dan use case amandemen `amend` membatasi eksekusi hanya untuk peran Dokter Spesialis Patologi Klinik (`doktersppk`) atau Supervisor Laboratorium (`supervisor`).
 2. **Audit Trail & Immutability**:
    - Seluruh mutasi rekaman hasil dicatat melalui `AuditTrailType` (`Created`, `Modified`, `Voided`).

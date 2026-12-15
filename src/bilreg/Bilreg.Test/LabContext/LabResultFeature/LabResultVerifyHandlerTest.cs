@@ -81,6 +81,52 @@ public class LabResultVerifyHandlerTest
     }
 
     [Fact]
+    public async Task Handle_UtcVerifiedDate_NormalizesToLocalTime()
+    {
+        var order = RecordedLabOrder();
+        var doc = RecordedResultDocument(order.OrderId);
+        var utcVerifiedAt = new DateTime(2026, 5, 18, 9, 0, 0, DateTimeKind.Utc);
+        var expectedLocal = utcVerifiedAt.ToLocalTime();
+
+        _orderRepo.Setup(x => x.LoadEntity(It.IsAny<ILabOrderKey>())).Returns(MayBe.From(order));
+        _resultRepo.Setup(x => x.LoadByOrderId(order.OrderId)).Returns(MayBe.From(doc));
+
+        await _sut.Handle(new LabResultVerifyCmd(order.OrderId, "PATH1", utcVerifiedAt), CancellationToken.None);
+
+        _resultRepo.Verify(x => x.SaveChanges(It.Is<LabResultDocumentModel>(r =>
+            r.ResultStatus == LabResultStatusEnum.Verified
+            && r.VerifiedDate == expectedLocal
+            && r.VerifiedDate.Kind != DateTimeKind.Utc)), Times.Once);
+    }
+
+    [Theory]
+    [InlineData("LAB-SPV")]
+    [InlineData("LabSupervisor")]
+    [InlineData("admin")]
+    [InlineData("administrator")]
+    public async Task Handle_SupervisorOrAdminRole_AllowsVerifyAndRecordsActorInAuditTrail(string role)
+    {
+        var order = RecordedLabOrder();
+        var doc = RecordedResultDocument(order.OrderId);
+        var verifiedAt = new DateTime(2026, 5, 18, 16, 0, 0);
+
+        _currentUserMock.Setup(x => x.GetRoles()).Returns([role]);
+        _currentUserMock.Setup(x => x.GetActorUserId()).Returns("SPV-USER-01");
+        _orderRepo.Setup(x => x.LoadEntity(It.IsAny<ILabOrderKey>())).Returns(MayBe.From(order));
+        _resultRepo.Setup(x => x.LoadByOrderId(order.OrderId)).Returns(MayBe.From(doc));
+
+        await _sut.Handle(new LabResultVerifyCmd(order.OrderId, "DR-MARIA-SPPK", verifiedAt), CancellationToken.None);
+
+        _orderRepo.Verify(x => x.SaveChanges(It.Is<LabOrderModel>(o =>
+            o.LabOrderStatus == LabOrderStatusEnum.Verified
+            && o.AuditTrail.Modified.UserId == "SPV-USER-01")), Times.Once);
+        _resultRepo.Verify(x => x.SaveChanges(It.Is<LabResultDocumentModel>(r =>
+            r.ResultStatus == LabResultStatusEnum.Verified
+            && r.VerifiedUserId == "DR-MARIA-SPPK"
+            && r.AuditTrail.Modified.UserId == "SPV-USER-01")), Times.Once);
+    }
+
+    [Fact]
     public async Task Handle_Success_SavesExpertiseNoteWhenProvided()
     {
         var order = RecordedLabOrder();

@@ -31,7 +31,11 @@ public class LabOrderCollectSpecimenHandler : IRequestHandler<LabOrderCollectSpe
 
         var order = _labOrderRepo.LoadEntity(request).GetValueOrThrow($"LabOrder '{request.OrderId}' not found");
 
-        var collectedAt = request.CollectedDate ?? _tglJamProvider.Now;
+        var collectedAt = request.CollectedDate.HasValue
+            ? (request.CollectedDate.Value.Kind == DateTimeKind.Utc
+                ? request.CollectedDate.Value.ToLocalTime()
+                : request.CollectedDate.Value)
+            : _tglJamProvider.Now;
         var info = new CollectionInfoType(
             collectedAt,
             request.UserId,

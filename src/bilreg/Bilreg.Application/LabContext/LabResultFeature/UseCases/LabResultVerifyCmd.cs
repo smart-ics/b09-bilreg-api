@@ -67,6 +67,10 @@ public class LabResultVerifyHandler : IRequestHandler<LabResultVerifyCmd>
         if (request.VerifiedDate == default || request.VerifiedDate.Date == EmptyDateSentinel.Date)
             throw new ArgumentException("VerifiedDate wajib diisi dengan tanggal valid.", nameof(request.VerifiedDate));
 
+        var verifiedAt = request.VerifiedDate.Kind == DateTimeKind.Utc
+            ? request.VerifiedDate.ToLocalTime()
+            : request.VerifiedDate;
+
         EnsureVerifierAuthorization();
 
         var order = _labOrderRepo.LoadEntity(new OrderIdKey(request.OrderId))
@@ -83,8 +87,13 @@ public class LabResultVerifyHandler : IRequestHandler<LabResultVerifyCmd>
             throw new InvalidOperationException(
                 $"Hasil untuk order '{request.OrderId}' sudah diverifikasi.");
 
-        result.Verify(request.VerifiedUserId, request.VerifiedDate, request.ExpertiseNote);
-        order.MarkVerified(request.VerifiedUserId, request.VerifiedDate);
+        var actorUserId = _currentUser?.GetActorUserId();
+        var auditUserId = string.IsNullOrWhiteSpace(actorUserId) || actorUserId == "SYSTEM"
+            ? request.VerifiedUserId
+            : actorUserId;
+
+        result.Verify(request.VerifiedUserId, verifiedAt, request.ExpertiseNote, auditUserId);
+        order.MarkVerified(auditUserId, verifiedAt);
 
         using var trans = TransHelper.NewScope();
         _labOrderRepo.SaveChanges(order);
@@ -126,7 +135,7 @@ public class LabResultVerifyHandler : IRequestHandler<LabResultVerifyCmd>
         if (roles is null || !roles.Any(IsAuthorizedRoleOrPermission))
         {
             throw new UnauthorizedAccessException(
-                "Verifikasi hasil laboratorium hanya dapat dilakukan oleh Dokter Spesialis Patologi Klinik (doktersppk) atau pemilik izin 'lab.result.verify'.");
+                "Verifikasi hasil laboratorium hanya dapat dilakukan oleh Dokter Spesialis Patologi Klinik (doktersppk), LAB-SPV, administrator, atau pemilik izin 'lab.result.verify'.");
         }
     }
 
@@ -140,6 +149,10 @@ public class LabResultVerifyHandler : IRequestHandler<LabResultVerifyCmd>
             || normalized.Equals("dokter_sppk", StringComparison.OrdinalIgnoreCase)
             || normalized.Equals("sp.pk", StringComparison.OrdinalIgnoreCase)
             || normalized.Equals("sppk", StringComparison.OrdinalIgnoreCase)
+            || normalized.Equals("LAB-SPV", StringComparison.OrdinalIgnoreCase)
+            || normalized.Equals("LabSupervisor", StringComparison.OrdinalIgnoreCase)
+            || normalized.Equals("admin", StringComparison.OrdinalIgnoreCase)
+            || normalized.Equals("administrator", StringComparison.OrdinalIgnoreCase)
             || normalized.Equals("lab.result.verify", StringComparison.OrdinalIgnoreCase)
             || normalized.Equals("celestial", StringComparison.OrdinalIgnoreCase);
     }
