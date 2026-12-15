@@ -16,6 +16,4 @@ public interface IJadwalPraktekRepo :
     IListData<JadwalPraktekType, IGroupSpesialisKey>
 {
     void Migrasi();
-    string GetJamMulaiFromReal(string dokterId, int fnHari, string jamMulaiReal);
-    string GetJamMulaiReal(string dokterId, int fnHari, string jamMulai, string layananId = "");
 }

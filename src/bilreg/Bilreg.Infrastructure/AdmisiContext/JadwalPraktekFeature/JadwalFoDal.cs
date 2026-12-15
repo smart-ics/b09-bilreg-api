@@ -10,8 +10,6 @@ namespace Bilreg.Infrastructure.AdmisiContext.JadwalPraktekFeature;
 public interface IJadwalFoDal :
     IListData<JadwalFoDto>
 {
-    string GetJamMulaiFromReal(string dokterId, int fnHari, string jamMulaiReal);
-    string GetJamMulaiReal(string dokterId, int fnHari, string jamMulai, string layananId = "");
 }
 
 public class JadwalFoDal : IJadwalFoDal
@@ -23,49 +21,6 @@ public class JadwalFoDal : IJadwalFoDal
         _opt = opt.Value;
     }
 
-    public string GetJamMulaiFromReal(string dokterId, int fnHari, string jamMulaiReal)
-    {
-        const string sql = """
-            SELECT TOP 1 fs_jam_mulai 
-            FROM ta_jadwal_dokter 
-            WHERE fs_kd_dokter = @dokterId 
-              AND fn_hari = @fnHari 
-              AND (fs_jam_mulai_real = @jamMulaiReal OR fs_jam_mulai = @jamMulaiReal)
-            """;
-
-        var dp = new DynamicParameters();
-        dp.AddParam("@dokterId", dokterId, SqlDbType.VarChar);
-        dp.AddParam("@fnHari", fnHari, SqlDbType.Int);
-        dp.AddParam("@jamMulaiReal", jamMulaiReal, SqlDbType.VarChar);
-
-        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
-        var result = conn.ExecuteScalar<string>(sql, dp);
-        return result?.Trim() ?? string.Empty;
-    }
-
-    public string GetJamMulaiReal(string dokterId, int fnHari, string jamMulai, string layananId = "")
-    {
-        const string sql = """
-            SELECT TOP 1 fs_jam_mulai_real
-            FROM ta_jadwal_dokter
-            WHERE fs_kd_dokter = @dokterId
-              AND fn_hari = @fnHari
-              AND fs_jam_mulai = @jamMulai
-              AND NULLIF(LTRIM(RTRIM(ISNULL(fs_jam_mulai_real, ''))), '') IS NOT NULL
-            ORDER BY CASE WHEN fs_kd_layanan = @layananId THEN 0 ELSE 1 END
-            """;
-
-        var dp = new DynamicParameters();
-        dp.AddParam("@dokterId", dokterId, SqlDbType.VarChar);
-        dp.AddParam("@fnHari", fnHari, SqlDbType.Int);
-        dp.AddParam("@jamMulai", jamMulai, SqlDbType.VarChar);
-        dp.AddParam("@layananId", layananId, SqlDbType.VarChar);
-
-        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
-        var result = conn.ExecuteScalar<string>(sql, dp);
-        return result?.Trim() ?? string.Empty;
-    }
-
     public IEnumerable<JadwalFoDto> ListData()
     {
         const string sql = """
@@ -75,7 +30,7 @@ public class JadwalFoDal : IJadwalFoDal
                	aa.fs_kd_layanan AS LayananId,
             	aa.fs_kd_fruang AS RuangId,
                	aa.fn_hari - 1 AS Hari,
-               	aa.fs_jam_mulai AS JamMulai,
+               	LEFT(COALESCE(NULLIF(LTRIM(RTRIM(aa.fs_jam_mulai_real)), ''), aa.fs_jam_mulai), 5) AS JamMulai,
                	aa.fs_jam_selesai AS JamSelesai,
                	aa.fn_max AS MaxPasien, aa.fs_pola_antrian AS AntrianPattern,
                	ISNULL(bb.fs_nm_peg,'') AS DokterName,
@@ -85,7 +40,8 @@ public class JadwalFoDal : IJadwalFoDal
                	ISNULL(ee.GroupSpesialisId, '') AS GroupSpesialisId,
                	ISNULL(ff.GroupSpesialisName,'') AS GroupSpesialisName,
             	ISNULL(gg.RuangName,'') AS RuangName,
-            	ISNULL(gg.PrefixAntrian,'') AS PrefixAntrian
+            	ISNULL(gg.PrefixAntrian,'') AS PrefixAntrian,
+            	'JADW' + FORMAT(rank() OVER(order by aa.fs_kd_dokter, aa.fs_kd_layanan, aa.fs_kd_fruang, aa.fn_hari-1, aa.fs_jam_mulai),'000') + '_' + LEFT(LTRIM(RTRIM(aa.fs_jam_mulai)), 5) AS JadwalCode
             FROM 
                	ta_jadwal_dokter aa
                	LEFT JOIN td_peg bb ON aa.fs_kd_dokter = bb.fs_kd_peg AND bb.fb_aktif_dinas = 1
@@ -119,4 +75,5 @@ public record JadwalFoDto(
     string GroupSpesialisId,
     string GroupSpesialisName,
     string RuangName,
-    string PrefixAntrian);
+    string PrefixAntrian,
+    string JadwalCode = "");

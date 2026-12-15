@@ -479,4 +479,92 @@ public class RegJalanByBookingHandlerTest
         result.QueueLabel.Should().Be("OB1");
         result.PrefixAntrian.Should().Be("OB");
     }
+
+    [Fact]
+    public async Task Handle_WhenBookingJamPraktekDiffersFromFormalJamJadwal_FindsAntrianMapViaJadwalId()
+    {
+        // Arrange
+        var cmd = CreateCommand();
+        SetupSuccessfulBooking(cmd, "RG00000001");
+
+        var tglBerobat = DateOnly.FromDateTime(TestTglJamProvider.Instance.Now);
+        var jamPraktekReal = new TimeOnly(8, 30);
+        var jamJadwalFormal = new TimeOnly(8, 0);
+
+        var person = new PersonInfoType("BUDI", new DateOnly(1990, 1, 1), "L",
+            AlamatType.Default, ContactType.Default, IdentitasType.Default);
+        var dokter = new PpaType("DR01", "dr. Budi", "Dokter Umum", SmfType.Default, GroupSpesialisType.Default, [], [], []);
+        var layanan = LayananType.Default with { LayananId = "LAY01", LayananName = "Poli Umum" };
+
+        var booking = new BookingModel(
+            cmd.BookingId,
+            DateTime.Now,
+            person,
+            "P01",
+            RegModel.Default.ToReff(),
+            tglBerobat,
+            jamPraktekReal,
+            layanan.ToReff(),
+            dokter.ToReff(),
+            1,
+            AuditTrailType.Default,
+            ExtAppReffType.Default,
+            CoverageInfoType.Default,
+            jadwalPraktekId: "J01");
+        _bookingRepo.Setup(x => x.LoadEntity(It.Is<IBookingKey>(k => k.BookingId == "BK01")))
+            .Returns(MayBe.From(booking));
+
+        var tracker = PasienTrackerModel.Create(booking, TestTglJamProvider.Instance.Now);
+        var entry = AntrianEntryModel.Create(1, person, tracker, booking.BookingId, "BOOKING", TestTglJamProvider.Instance.Now);
+        var sequenceTag = AntrianModel.GenSequenceTag(tglBerobat, jamPraktekReal, dokter);
+        var queue = new AntrianModel("AN01", tglBerobat, jamPraktekReal, new TimeOnly(12, 0),
+            sequenceTag, "Poli Umum", new ServicePointType("TAG1", "desc"), [entry], null!);
+        var header = new AntrianHeaderView("AN01", "Poli Umum", tglBerobat, jamPraktekReal, sequenceTag);
+        _antrianRepo.Setup(x => x.ListData(tglBerobat)).Returns([header]);
+        _antrianRepo.Setup(x => x.LoadEntity(It.Is<IAntrianKey>(k => k.AntrianId == "AN01"))).Returns(MayBe.From(queue));
+        _trackerRepo.Setup(x => x.LoadEntity(It.IsAny<IPasienTrackerKey>())).Returns(MayBe.From(tracker));
+
+        var hdrView = new AntrianMapHdrView(
+            "AM01", "J01",
+            dokter.ToReff(),
+            layanan.ToReff(),
+            tglBerobat,
+            jamJadwalFormal,
+            jamPraktekReal);
+        _antrianMapRepo.Setup(x => x.ListData(It.IsAny<ILayananKey>(), It.IsAny<IPpaKey>(), tglBerobat))
+            .Returns([hdrView]);
+
+        var antrianMap = new AntrianMapModel(
+            "AM01", "J01",
+            dokter.ToReff(),
+            layanan.ToReff(),
+            tglBerobat,
+            jamJadwalFormal,
+            jamPraktekReal,
+            AntrianPatternType.Default,
+            10,
+            []);
+        _antrianMapRepo.Setup(x => x.LoadEntity(It.Is<IAntrianMapKey>(k => k.AntrianMapId == "AM01")))
+            .Returns(MayBe.From(antrianMap));
+        _queueNumberAdapter.Setup(x => x.ProjectSourceReffForRegistration(antrianMap, 1, It.IsAny<RegModel>()))
+            .Returns(true);
+
+        var jadwal = JadwalPraktekType.Default with
+        {
+            JadwalPraktekId = "J01",
+            JadwalCode = "J01_08:00",
+            Hari = tglBerobat.DayOfWeek,
+            JamMulai = jamPraktekReal,
+            Ruang = new RuangType("R01", "Ruang Dokter", "B")
+        };
+        _jadwalRepo.Setup(x => x.ListData(It.IsAny<IPpaKey>())).Returns([jadwal]);
+
+        // Act
+        var result = await _sut.Handle(cmd, CancellationToken.None);
+
+        // Assert
+        result.RegId.Should().Be("RG00000001");
+        _antrianMapRepo.Verify(x => x.LoadEntity(It.Is<IAntrianMapKey>(k => k.AntrianMapId == "AM01")), Times.Once);
+        _antrianMapRepo.Verify(x => x.SaveChanges(antrianMap), Times.Once);
+    }
 }

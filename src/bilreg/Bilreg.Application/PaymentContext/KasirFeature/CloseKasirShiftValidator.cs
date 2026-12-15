@@ -14,5 +14,11 @@ public class CloseKasirShiftValidator : AbstractValidator<CloseKasirShiftCommand
 
         RuleFor(x => x.SaldoAkhirFisik)
             .GreaterThanOrEqualTo(0).WithMessage("Saldo akhir fisik tidak boleh negatif.");
+
+        When(x => !string.IsNullOrWhiteSpace(x.SupervisorId), () =>
+        {
+            RuleFor(x => x.SupervisorPassword)
+                .NotEmpty().WithMessage("SupervisorPassword wajib diisi apabila SupervisorId disertakan.");
+        });
     }
 }

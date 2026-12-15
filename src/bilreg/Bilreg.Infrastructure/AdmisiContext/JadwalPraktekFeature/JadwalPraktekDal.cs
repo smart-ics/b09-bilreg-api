@@ -24,10 +24,10 @@ public class JadwalPraktekDal
         const string sql = """
             INSERT INTO BILRG_JadwalPraktek(
                 JadwalPraktekId, DokterId, LayananId, RuangId, 
-                Hari, JamMulai, JamSelesai, MaxPasien, AntrianPattern)
+                Hari, JamMulai, JamSelesai, MaxPasien, AntrianPattern, JadwalCode)
             VALUES (
                 @JadwalPraktekId, @DokterId, @LayananId, @RuangId, 
-                @Hari, @JamMulai, @JamSelesai, @MaxPasien, @AntrianPattern)
+                @Hari, @JamMulai, @JamSelesai, @MaxPasien, @AntrianPattern, @JadwalCode)
             """;
 
         var dp = new DynamicParameters();
@@ -40,6 +40,7 @@ public class JadwalPraktekDal
         dp.AddParam("@JamSelesai", dto.JamSelesai, SqlDbType.VarChar);
         dp.AddParam("@MaxPasien", dto.MaxPasien, SqlDbType.Int);
         dp.AddParam("@AntrianPattern", dto.AntrianPattern, SqlDbType.VarChar);
+        dp.AddParam("@JadwalCode", dto.JadwalCode ?? string.Empty, SqlDbType.VarChar);
 
         using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
         conn.Execute(sql, dp);
@@ -116,7 +117,8 @@ public class JadwalPraktekDal
                ISNULL(ee.GroupSpesialisId,'') AS GroupSpesialisId,
                ISNULL(ff.GroupSpesialisName,'') AS GroupSpesialisName,
                ISNULL(gg.RuangName,'') AS RuangName, 
-               ISNULL(gg.PrefixAntrian,'') AS PrefixAntrian
+               ISNULL(gg.PrefixAntrian,'') AS PrefixAntrian,
+               aa.JadwalCode
             FROM 
                BILRG_JadwalPraktek aa
                LEFT JOIN td_peg bb ON aa.DokterId = bb.fs_kd_peg
@@ -152,7 +154,8 @@ public class JadwalPraktekDal
                ISNULL(ee.GroupSpesialisId,'') AS GroupSpesialisId,
                ISNULL(ff.GroupSpesialisName,'') AS GroupSpesialisName,
                ISNULL(gg.RuangName,'') AS RuangName, 
-               ISNULL(gg.PrefixAntrian,'') AS PrefixAntrian
+               ISNULL(gg.PrefixAntrian,'') AS PrefixAntrian,
+               aa.JadwalCode
             FROM 
                BILRG_JadwalPraktek aa
                LEFT JOIN td_peg bb ON aa.DokterId = bb.fs_kd_peg
@@ -189,7 +192,8 @@ public class JadwalPraktekDal
                ISNULL(ee.GroupSpesialisId,'') AS GroupSpesialisId,
                ISNULL(ff.GroupSpesialisName,'') AS GroupSpesialisName,
                ISNULL(gg.RuangName,'') AS RuangName, 
-               ISNULL(gg.PrefixAntrian,'') AS PrefixAntrian
+               ISNULL(gg.PrefixAntrian,'') AS PrefixAntrian,
+               aa.JadwalCode
             FROM 
                BILRG_JadwalPraktek aa
                LEFT JOIN td_peg bb ON aa.DokterId = bb.fs_kd_peg
@@ -226,7 +230,8 @@ public class JadwalPraktekDal
                ISNULL(ee.GroupSpesialisId,'') AS GroupSpesialisId,
                ISNULL(ff.GroupSpesialisName,'') AS GroupSpesialisName,
                ISNULL(gg.RuangName,'') AS RuangName, 
-               ISNULL(gg.PrefixAntrian,'') AS PrefixAntrian
+               ISNULL(gg.PrefixAntrian,'') AS PrefixAntrian,
+               aa.JadwalCode
             FROM 
                BILRG_JadwalPraktek aa
                LEFT JOIN td_peg bb ON aa.DokterId = bb.fs_kd_peg
@@ -259,7 +264,8 @@ public class JadwalPraktekDal
                ISNULL(ee.GroupSpesialisId,'') AS GroupSpesialisId,
                ISNULL(ff.GroupSpesialisName,'') AS GroupSpesialisName,
                ISNULL(gg.RuangName,'') AS RuangName, 
-               ISNULL(gg.PrefixAntrian,'') AS PrefixAntrian
+               ISNULL(gg.PrefixAntrian,'') AS PrefixAntrian,
+               aa.JadwalCode
             FROM 
                BILRG_JadwalPraktek aa
                LEFT JOIN td_peg bb ON aa.DokterId = bb.fs_kd_peg
@@ -296,7 +302,8 @@ public class JadwalPraktekDal
                ISNULL(ee.GroupSpesialisId,'') AS GroupSpesialisId,
                ISNULL(ff.GroupSpesialisName,'') AS GroupSpesialisName,
                ISNULL(gg.RuangName,'') AS RuangName, 
-               ISNULL(gg.PrefixAntrian,'') AS PrefixAntrian
+               ISNULL(gg.PrefixAntrian,'') AS PrefixAntrian,
+               aa.JadwalCode
             FROM 
                BILRG_JadwalPraktek aa
                LEFT JOIN td_peg bb ON aa.DokterId = bb.fs_kd_peg
