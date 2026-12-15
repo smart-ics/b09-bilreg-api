@@ -81,6 +81,25 @@ public class LabResultVerifyHandlerTest
     }
 
     [Fact]
+    public async Task Handle_UtcVerifiedDate_NormalizesToLocalTime()
+    {
+        var order = RecordedLabOrder();
+        var doc = RecordedResultDocument(order.OrderId);
+        var utcVerifiedAt = new DateTime(2026, 5, 18, 9, 0, 0, DateTimeKind.Utc);
+        var expectedLocal = utcVerifiedAt.ToLocalTime();
+
+        _orderRepo.Setup(x => x.LoadEntity(It.IsAny<ILabOrderKey>())).Returns(MayBe.From(order));
+        _resultRepo.Setup(x => x.LoadByOrderId(order.OrderId)).Returns(MayBe.From(doc));
+
+        await _sut.Handle(new LabResultVerifyCmd(order.OrderId, "PATH1", utcVerifiedAt), CancellationToken.None);
+
+        _resultRepo.Verify(x => x.SaveChanges(It.Is<LabResultDocumentModel>(r =>
+            r.ResultStatus == LabResultStatusEnum.Verified
+            && r.VerifiedDate == expectedLocal
+            && r.VerifiedDate.Kind != DateTimeKind.Utc)), Times.Once);
+    }
+
+    [Fact]
     public async Task Handle_Success_SavesExpertiseNoteWhenProvided()
     {
         var order = RecordedLabOrder();

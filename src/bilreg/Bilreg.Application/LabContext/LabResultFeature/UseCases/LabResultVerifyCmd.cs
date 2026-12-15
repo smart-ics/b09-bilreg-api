@@ -67,6 +67,10 @@ public class LabResultVerifyHandler : IRequestHandler<LabResultVerifyCmd>
         if (request.VerifiedDate == default || request.VerifiedDate.Date == EmptyDateSentinel.Date)
             throw new ArgumentException("VerifiedDate wajib diisi dengan tanggal valid.", nameof(request.VerifiedDate));
 
+        var verifiedAt = request.VerifiedDate.Kind == DateTimeKind.Utc
+            ? request.VerifiedDate.ToLocalTime()
+            : request.VerifiedDate;
+
         EnsureVerifierAuthorization();
 
         var order = _labOrderRepo.LoadEntity(new OrderIdKey(request.OrderId))
@@ -83,8 +87,8 @@ public class LabResultVerifyHandler : IRequestHandler<LabResultVerifyCmd>
             throw new InvalidOperationException(
                 $"Hasil untuk order '{request.OrderId}' sudah diverifikasi.");
 
-        result.Verify(request.VerifiedUserId, request.VerifiedDate, request.ExpertiseNote);
-        order.MarkVerified(request.VerifiedUserId, request.VerifiedDate);
+        result.Verify(request.VerifiedUserId, verifiedAt, request.ExpertiseNote);
+        order.MarkVerified(request.VerifiedUserId, verifiedAt);
 
         using var trans = TransHelper.NewScope();
         _labOrderRepo.SaveChanges(order);
