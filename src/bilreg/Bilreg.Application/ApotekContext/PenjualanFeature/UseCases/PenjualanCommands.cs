@@ -1,3 +1,4 @@
+using System.Transactions;
 using Ardalis.GuardClauses;
 using Bilreg.Application.AdmisiContext.RegFeature;
 using Bilreg.Application.ApotekContext.QueueFeature;
@@ -1743,8 +1744,12 @@ public class PenjualanVoidHandler : IRequestHandler<PenjualanVoidCmd, Unit>
             && (_registrasiStatusPort?.IsRegKeluar(model.RegId) ?? false);
         var voidAt = request.VoidAt ?? DateTime.Now;
 
-        // Domain method memeriksa allowsVoid & isRegKeluar dan menerapkan soft-void pada header & detail
+        // Domain method memeriksa TglSerah, allowsVoid & isRegKeluar dan menerapkan soft-void pada header & detail
         model.Void(request.UserId, voidAt, request.Reason, allowsVoid, isRegKeluar);
+
+        using var scope = new TransactionScope(
+            TransactionScopeOption.Required,
+            TransactionScopeAsyncFlowOption.Enabled);
 
         // Jika terdapat link pembebanan billing rawat inap, picu pembatalan di Tata Rekening
         if (!string.IsNullOrWhiteSpace(model.TrsChargeId))
@@ -1753,6 +1758,8 @@ public class PenjualanVoidHandler : IRequestHandler<PenjualanVoidCmd, Unit>
         }
 
         _penjualanRepo.SaveChanges(model);
+        scope.Complete();
+
         return Task.FromResult(Unit.Value);
     }
 }

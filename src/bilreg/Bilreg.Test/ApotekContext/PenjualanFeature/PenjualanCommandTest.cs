@@ -1215,6 +1215,36 @@ public class PenjualanCommandTest
     }
 
     [Fact]
+    public async Task Void_rejected_when_obat_sudah_diserahkan_leaves_repo_and_billing_untouched()
+    {
+        var reg = SeedReg("REG032", "00000", isRanap: true);
+        var createHandler = new PenjualanCreateDirectHandler(
+            _penjualanRepo, _regRepo, _pricingPort, _billingChargePort, _auth);
+        var penjualanId = await createHandler.Handle(new PenjualanCreateDirectCmd(
+            UserId: "USER01",
+            RegId: reg.RegId,
+            DokterId: "DOK01",
+            LayananId: "APT01",
+            Items: new[]
+            {
+                new PenjualanDirectItemInput("BRG01", "Obat", "TAB", "Tablet", 1, CustomHargaSatuan: 5000m)
+            }), default);
+
+        var handoverHandler = new PenjualanUpdateHandoverInfoHandler(_penjualanRepo, _auth);
+        await handoverHandler.Handle(new PenjualanUpdateHandoverInfoCmd(
+            "USER01", penjualanId, new DateTime(2026, 12, 15), "10:30:00", "FARMASI1", "DI2730001A"), default);
+
+        var sut = new PenjualanVoidHandler(_penjualanRepo, _permissionPort, _billingChargePort, _auth);
+
+        var act = () => sut.Handle(new PenjualanVoidCmd("USER01", penjualanId, "Batal"), default);
+        await act.Should().ThrowAsync<ApotekDomainException>()
+            .WithMessage("*sudah diserahkan ke pasien*");
+
+        _penjualanRepo.LoadEntity(new PenjualanKey(penjualanId)).Value.IsVoid.Should().BeFalse();
+        _billingChargePort.CancelledCharges.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Update_rejected_when_registrasi_sudah_keluar_leaves_repo_and_billing_untouched()
     {
         var reg = SeedReg("REG031", "00000", isRanap: true);
