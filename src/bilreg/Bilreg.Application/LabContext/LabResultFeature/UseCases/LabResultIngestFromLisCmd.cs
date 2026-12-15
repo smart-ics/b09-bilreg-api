@@ -68,7 +68,9 @@ public class LabResultIngestFromLisHandler : IRequestHandler<LabResultIngestFrom
         Guard.Against.Null(request.Items, nameof(request.Items));
 
         var validatedDate = request.ValidatedDate != default
-            ? request.ValidatedDate
+            ? (request.ValidatedDate.Kind == DateTimeKind.Utc
+                ? request.ValidatedDate.ToLocalTime()
+                : request.ValidatedDate)
             : _tglJamProvider?.Now ?? DateTime.Now;
 
         var order = _labOrderRepo.LoadEntity(new OrderIdKey(request.OrderId))
