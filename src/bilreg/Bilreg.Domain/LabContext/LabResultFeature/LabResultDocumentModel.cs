@@ -457,7 +457,7 @@ public class LabResultDocumentModel : ILabResultDocumentKey
         ExpertiseNote = trimmed;
     }
 
-    public void Verify(string verifiedUserId, DateTime verifiedDate, string expertiseNote = "")
+    public void Verify(string verifiedUserId, DateTime verifiedDate, string expertiseNote = "", string? auditUserId = null)
     {
         Guard.Against.NullOrWhiteSpace(verifiedUserId, nameof(verifiedUserId));
 
@@ -496,7 +496,8 @@ public class LabResultDocumentModel : ILabResultDocumentKey
             ExpertiseNote = note;
         }
 
-        AuditTrail.Modif(verifiedUserId, verifiedDate);
+        var modUserId = string.IsNullOrWhiteSpace(auditUserId) ? verifiedUserId : auditUserId;
+        AuditTrail.Modif(modUserId, verifiedDate);
     }
 
     public void MarkReleased(string userId, DateTime releasedAt = default)
