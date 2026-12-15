@@ -16,7 +16,11 @@ public static class PhysicianAntrianMapLookup
             PpaType.Key(booking.Dokter.PpaId),
             booking.TglBerobat)?.ToList() ?? [];
 
-        var hdr = list.FirstOrDefault(x => x.JamJadwal == booking.JamPraktek);
+        var hdr = !string.IsNullOrWhiteSpace(booking.JadwalPraktekId) && booking.JadwalPraktekId != "-"
+            ? list.FirstOrDefault(x => x.JadwalId == booking.JadwalPraktekId)
+            : null;
+        hdr ??= list.FirstOrDefault(x => x.JamPraktek == booking.JamPraktek)
+            ?? list.FirstOrDefault(x => x.JamJadwal == booking.JamPraktek);
         return hdr is null
             ? AntrianMapModel.Default
             : repo.LoadEntity(AntrianMapModel.Key(hdr.AntrianMapId)).Value;
@@ -29,7 +33,8 @@ public static class PhysicianAntrianMapLookup
             PpaType.Key(reg.Dokter.PpaId),
             reg.RegDate)?.ToList() ?? [];
 
-        var hdr = list.FirstOrDefault(x => x.JamJadwal == queue.StartTime);
+        var hdr = list.FirstOrDefault(x => x.JamPraktek == queue.StartTime)
+            ?? list.FirstOrDefault(x => x.JamJadwal == queue.StartTime);
         return hdr is null
             ? AntrianMapModel.Default
             : repo.LoadEntity(AntrianMapModel.Key(hdr.AntrianMapId)).Value;

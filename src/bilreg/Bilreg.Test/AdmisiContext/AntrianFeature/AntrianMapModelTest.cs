@@ -438,6 +438,44 @@ public class AntrianMapModelTest
 			var slot = model.ListMap.Single(x => x.NoUrut == noUrut);
 			slot.Flag.Should().Be("AUTO", $"slot {noUrut} must always be AUTO when tipe is not FLAG");
 		}
+
+		[Fact]
+		public void CreateFromJadwal_ShouldUseFormalJamFromJadwalCode_AndRealJamMulaiForJamPraktek()
+		{
+			var jadwal = JadwalPraktekType.Default with
+			{
+				JadwalPraktekId = "JADW001",
+				JadwalCode = "JADW001_08:00",
+				JamMulai = new TimeOnly(8, 30),
+				JamSelesai = new TimeOnly(12, 0),
+				MaxPasien = 5,
+				AntrianPattern = AntrianPatternType.Default
+			};
+
+			var model = AntrianMapModel.CreateFromJadwal(jadwal, new DateOnly(2026, 7, 15), seedMap: false);
+
+			model.JamJadwal.Should().Be(new TimeOnly(8, 0));
+			model.JamPraktek.Should().Be(new TimeOnly(8, 30));
+		}
+
+		[Fact]
+		public void CreateFromJadwal_ShouldFallbackJamJadwalToJamMulai_WhenJadwalCodeIsEmpty()
+		{
+			var jadwal = JadwalPraktekType.Default with
+			{
+				JadwalPraktekId = "JADW001",
+				JadwalCode = "",
+				JamMulai = new TimeOnly(8, 30),
+				JamSelesai = new TimeOnly(12, 0),
+				MaxPasien = 5,
+				AntrianPattern = AntrianPatternType.Default
+			};
+
+			var model = AntrianMapModel.CreateFromJadwal(jadwal, new DateOnly(2026, 7, 15), seedMap: false);
+
+			model.JamJadwal.Should().Be(new TimeOnly(8, 30));
+			model.JamPraktek.Should().Be(new TimeOnly(8, 30));
+		}
 	}
 
 	public class AddAutoOccupiedTests
