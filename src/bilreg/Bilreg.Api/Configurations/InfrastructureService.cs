@@ -76,6 +76,7 @@ using Bilreg.Infrastructure.ChargeContext.TindakanFeature;
 using Bilreg.Infrastructure.IgdContext.Integration;
 using Bilreg.Infrastructure.IgdContext.TindakanIgdFeature;
 using Bilreg.Infrastructure.LabContext;
+using Bilreg.Infrastructure.LabContext.ConfigFeature;
 using Bilreg.Infrastructure.LabContext.Integration;
 using Bilreg.Infrastructure.LabContext.LabExternalFeature;
 using Bilreg.Infrastructure.LabContext.LabMasterFeature;
@@ -243,6 +244,7 @@ public static class InfrastructureService
             .AddScoped<ITindakanIgdEmrLabelUpdater, TindakanIgdEmrLabelUpdater>()
             .AddScoped<ILabResultEmrLabelUpdater, LabResultEmrLabelUpdater>()
             .AddScoped<ILabOrderItemEmrLabelUpdater, LabOrderItemEmrLabelUpdater>()
+            .AddSingleton<ILabPdfImageFetcher, HttpLabPdfImageFetcher>()
             .AddScoped<ILabResultPdfRenderer, LabResultPdfRenderer>()
             .AddScoped<ILabResultScaffoldService, LabResultScaffoldService>()
             .AddScoped<ITarifPublishLogRepo, TarifPublishLogRepo>()
@@ -431,6 +433,7 @@ public static class InfrastructureService
         services.AddScoped<IDeliveryOrderRepo, DeliveryOrderRepo>();
         services.AddPricingBarangFeature();
         services.AddApotekConfigFeature();
+        services.AddLabConfigFeature();
         services.AddApotekPenjualanFeature();
         services.AddApotekQueueFeature();
 

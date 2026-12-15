@@ -19,7 +19,23 @@ public record TransaksiKasirSummaryDto(
     string Keterangan,
     decimal TotalNilai,
     string StatusTrs,
-    bool IsVoid);
+    bool IsVoid)
+{
+    public static TransaksiKasirSummaryDto FromModel(TrsKasirModel model) => new(
+        TrsKasirId: model.TrsKasirId,
+        TglTrs: model.TglTrs,
+        JamTrs: model.JamTrs,
+        TglJamTrs: model.TglJamTrsStr,
+        JenisTrs: model.JenisTrs,
+        RegId: model.RegId,
+        PasienId: model.PasienId,
+        PasienName: model.PasienName,
+        OrderRef: model.OrderRef,
+        Keterangan: model.Keterangan,
+        TotalNilai: model.TotalNilai,
+        StatusTrs: model.StatusTrs,
+        IsVoid: model.IsVoid);
+}
 
 public class GetTransaksiKasirByShiftHandler : IRequestHandler<GetTransaksiKasirByShiftQuery, IEnumerable<TransaksiKasirSummaryDto>>
 {
@@ -38,20 +54,7 @@ public class GetTransaksiKasirByShiftHandler : IRequestHandler<GetTransaksiKasir
         var list = (_trsKasirRepo.ListByShift(request.ShiftId.Trim()) ?? Enumerable.Empty<TrsKasirModel>())
             .OrderByDescending(x => x.TglJamTrs)
             .ThenByDescending(x => x.TrsKasirId)
-            .Select(model => new TransaksiKasirSummaryDto(
-                TrsKasirId: model.TrsKasirId,
-                TglTrs: model.TglTrs,
-                JamTrs: model.JamTrs,
-                TglJamTrs: model.TglJamTrsStr,
-                JenisTrs: model.JenisTrs,
-                RegId: model.RegId,
-                PasienId: model.PasienId,
-                PasienName: model.PasienName,
-                OrderRef: model.OrderRef,
-                Keterangan: model.Keterangan,
-                TotalNilai: model.TotalNilai,
-                StatusTrs: model.StatusTrs,
-                IsVoid: model.IsVoid))
+            .Select(TransaksiKasirSummaryDto.FromModel)
             .ToList();
 
         return Task.FromResult<IEnumerable<TransaksiKasirSummaryDto>>(list);

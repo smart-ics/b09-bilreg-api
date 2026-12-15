@@ -11,4 +11,5 @@ public interface IKasirShiftRepo :
     KasirShiftModel? GetKey(string shiftId);
     KasirShiftModel? GetActiveShift(string kasirId);
     IEnumerable<KasirShiftModel> ListByTgl(string tglShift);
+    IEnumerable<KasirShiftModel> ListHistory(string? tglDari, string? tglSampai, string? kasirId, string? statusShift);
 }

@@ -20,7 +20,12 @@ public record KasirShiftActiveResponse(
     string StatusShift,
     string NamaKasir = "",
     string NamaLoket = "",
-    string NamaShift = "");
+    string NamaShift = "",
+    decimal TotalNonTunai = 0m,
+    decimal TotalDebit = 0m,
+    decimal TotalKredit = 0m,
+    decimal TotalQris = 0m,
+    decimal TotalTransfer = 0m);
 
 public class GetKasirShiftActiveHandler : IRequestHandler<GetKasirShiftActiveQuery, KasirShiftActiveResponse?>
 {
@@ -49,6 +54,9 @@ public class GetKasirShiftActiveHandler : IRequestHandler<GetKasirShiftActiveQue
 
         var totals = await _trsKasirDal.GetShiftTotalsAsync(shift.ShiftId, cancellationToken);
         var saldoKasBerjalan = shift.SaldoAwal + totals.TotalTerima - totals.TotalKeluar;
+        var totalNonTunai = totals.TotalNonTunai > 0m
+            ? totals.TotalNonTunai
+            : totals.TotalDebit + totals.TotalKredit + totals.TotalQris + totals.TotalTransfer;
 
         var namaKasir = !string.IsNullOrWhiteSpace(shift.KasirName) ? shift.KasirName : shift.KasirId;
         var namaLoket = _receiptContextDal.GetNamaLoket(shift.Loket);
@@ -68,7 +76,12 @@ public class GetKasirShiftActiveHandler : IRequestHandler<GetKasirShiftActiveQue
             StatusShift: shift.StatusShift,
             NamaKasir: namaKasir,
             NamaLoket: namaLoket,
-            NamaShift: namaShift);
+            NamaShift: namaShift,
+            TotalNonTunai: totalNonTunai,
+            TotalDebit: totals.TotalDebit,
+            TotalKredit: totals.TotalKredit,
+            TotalQris: totals.TotalQris,
+            TotalTransfer: totals.TotalTransfer);
 
         return response;
     }

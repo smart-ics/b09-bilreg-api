@@ -196,6 +196,9 @@ public static class PresentationService
             options.AddPolicy(GudangFarConfigPolicies.PolicyName, policy =>
                 policy.RequireAuthenticatedUser()
                     .AddRequirements(new CaseInsensitiveRoleRequirement(GudangFarConfigPolicies.AllowedRoles)));
+            options.AddPolicy(LabConfigPolicies.PolicyName, policy =>
+                policy.RequireAuthenticatedUser()
+                    .AddRequirements(new CaseInsensitiveRoleRequirement(LabConfigPolicies.AllowedRoles)));
         });
         services.AddScoped<IAuthorizationHandler, PermissionAuthorizationHandler>();
         services.AddScoped<IAuthorizationHandler, CaseInsensitiveRoleAuthorizationHandler>();
