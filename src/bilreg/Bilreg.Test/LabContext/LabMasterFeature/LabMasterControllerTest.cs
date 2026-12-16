@@ -56,6 +56,22 @@ public class LabMasterControllerTest
         var listAntibiotics = typeof(LabMasterController).GetMethod(nameof(LabMasterController.ListAntibiotics));
         listAntibiotics.Should().NotBeNull();
         listAntibiotics!.GetCustomAttribute<HttpGetAttribute>()!.Template.Should().Be("antibiotics");
+
+        var listSpecimens = typeof(LabMasterController).GetMethod(nameof(LabMasterController.ListSpecimens));
+        listSpecimens.Should().NotBeNull();
+        listSpecimens!.GetCustomAttribute<HttpGetAttribute>()!.Template.Should().Be("specimens");
+
+        var getSpecimen = typeof(LabMasterController).GetMethod(nameof(LabMasterController.GetSpecimen));
+        getSpecimen.Should().NotBeNull();
+        getSpecimen!.GetCustomAttribute<HttpGetAttribute>()!.Template.Should().Be("specimens/{specimenId}");
+
+        var createSpecimen = typeof(LabMasterController).GetMethod(nameof(LabMasterController.CreateSpecimen));
+        createSpecimen.Should().NotBeNull();
+        createSpecimen!.GetCustomAttribute<HttpPostAttribute>()!.Template.Should().Be("specimens");
+
+        var updateSpecimen = typeof(LabMasterController).GetMethod(nameof(LabMasterController.UpdateSpecimen));
+        updateSpecimen.Should().NotBeNull();
+        updateSpecimen!.GetCustomAttribute<HttpPutAttribute>()!.Template.Should().Be("specimens/{specimenId}");
     }
 
     [Fact]
@@ -153,6 +169,67 @@ public class LabMasterControllerTest
             .ReturnsAsync(response);
 
         var result = await _sut.ListAntibiotics("Amikacin");
+
+        var okResult = result.Should().BeOfType<OkObjectResult>().Subject;
+        var jsend = okResult.Value.Should().BeOfType<JSendOk>().Subject;
+        jsend.data.Should().BeEquivalentTo(response);
+    }
+
+    [Fact]
+    public async Task ListSpecimens_DispatchesQuery_ReturnsOkWithJSendOk()
+    {
+        var response = new List<LabSpecimenMasterResponse>
+        {
+            new("SPM-SERUM", "SERUM", "Serum", "119364003", true)
+        };
+        _mediatorMock.Setup(m => m.Send(It.Is<LabSpecimenMasterListQuery>(q => q.Search == "Serum" && q.IsActive == true), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(response);
+
+        var result = await _sut.ListSpecimens("Serum", true);
+
+        var okResult = result.Should().BeOfType<OkObjectResult>().Subject;
+        var jsend = okResult.Value.Should().BeOfType<JSendOk>().Subject;
+        jsend.data.Should().BeEquivalentTo(response);
+    }
+
+    [Fact]
+    public async Task GetSpecimen_DispatchesQuery_ReturnsOkWithJSendOk()
+    {
+        var response = new LabSpecimenMasterResponse("SPM-SERUM", "SERUM", "Serum", "119364003", true);
+        _mediatorMock.Setup(m => m.Send(It.Is<LabSpecimenMasterGetQuery>(q => q.SpecimenId == "SPM-SERUM"), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(response);
+
+        var result = await _sut.GetSpecimen("SPM-SERUM");
+
+        var okResult = result.Should().BeOfType<OkObjectResult>().Subject;
+        var jsend = okResult.Value.Should().BeOfType<JSendOk>().Subject;
+        jsend.data.Should().BeEquivalentTo(response);
+    }
+
+    [Fact]
+    public async Task CreateSpecimen_DispatchesCmd_ReturnsOkWithJSendOk()
+    {
+        var cmd = new LabSpecimenMasterCreateCmd("SPM-SERUM", "SERUM", "Serum", "119364003", true, "admin1");
+        var response = new LabSpecimenMasterResponse("SPM-SERUM", "SERUM", "Serum", "119364003", true);
+        _mediatorMock.Setup(m => m.Send(cmd, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(response);
+
+        var result = await _sut.CreateSpecimen(cmd);
+
+        var okResult = result.Should().BeOfType<OkObjectResult>().Subject;
+        var jsend = okResult.Value.Should().BeOfType<JSendOk>().Subject;
+        jsend.data.Should().BeEquivalentTo(response);
+    }
+
+    [Fact]
+    public async Task UpdateSpecimen_DispatchesCmdWithRouteId_ReturnsOkWithJSendOk()
+    {
+        var cmd = new LabSpecimenMasterUpdateCmd("IGNORED", "SERUM", "Serum Updated", "119364003", true, "admin1");
+        var response = new LabSpecimenMasterResponse("SPM-SERUM", "SERUM", "Serum Updated", "119364003", true);
+        _mediatorMock.Setup(m => m.Send(It.Is<LabSpecimenMasterUpdateCmd>(c => c.SpecimenId == "SPM-SERUM" && c.SpecimenName == "Serum Updated"), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(response);
+
+        var result = await _sut.UpdateSpecimen("SPM-SERUM", cmd);
 
         var okResult = result.Should().BeOfType<OkObjectResult>().Subject;
         var jsend = okResult.Value.Should().BeOfType<JSendOk>().Subject;

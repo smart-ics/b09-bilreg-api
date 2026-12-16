@@ -5,9 +5,11 @@ using Nuna.Lib.PatternHelper;
 namespace Bilreg.Application.LabContext.LabComponentMasterFeature;
 
 public interface ILabComponentMasterRepo :
+    ISaveChange<LabComponentMasterModel>,
     ILoadEntity<LabComponentMasterModel, ILabComponentMasterKey>,
     IListData<LabComponentMasterModel>,
     IListData<LabComponentMasterModel, LabComponentMasterListFilter>
 {
     MayBe<LabComponentMasterModel> LoadByComponentCode(string componentCode);
+    string AllocateNextComponentId();
 }

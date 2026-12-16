@@ -1,3 +1,4 @@
+using System.Globalization;
 using Bilreg.Application.LabContext.LabComponentMasterFeature;
 using Bilreg.Domain.LabContext.LabComponentMasterFeature;
 using Nuna.Lib.PatternHelper;
@@ -7,22 +8,54 @@ namespace Bilreg.Infrastructure.LabContext.LabComponentMasterFeature;
 public class LabComponentMasterRepo : ILabComponentMasterRepo
 {
     private readonly ILabComponentMasterDal _dal;
+    private readonly ILabComponentOptionDal? _optionDal;
 
-    public LabComponentMasterRepo(ILabComponentMasterDal dal)
+    public LabComponentMasterRepo(
+        ILabComponentMasterDal dal,
+        ILabComponentOptionDal? optionDal = null)
     {
         _dal = dal;
+        _optionDal = optionDal;
+    }
+
+    public void SaveChanges(LabComponentMasterModel model)
+    {
+        var dto = LabComponentMasterDto.FromModel(model);
+        LoadEntity(model)
+            .Match(
+                onSome: _ => _dal.Update(dto),
+                onNone: () => _dal.Insert(dto));
+
+        if (_optionDal is not null)
+        {
+            var optionDtos = model.Options
+                .Select(x => LabComponentOptionDto.FromModel(model.ComponentId, x))
+                .ToList();
+
+            _optionDal.Delete(model);
+            _optionDal.Insert(optionDtos);
+        }
     }
 
     public MayBe<LabComponentMasterModel> LoadEntity(ILabComponentMasterKey key)
     {
         var dto = _dal.GetData(key);
-        return MayBe.From(dto?.ToModel()!);
+        if (dto is null)
+            return MayBe<LabComponentMasterModel>.None;
+
+        var options = _optionDal?.ListData(key)?.Select(x => x.ToModel()).ToList();
+        return MayBe.From(dto.ToModel(options));
     }
 
     public MayBe<LabComponentMasterModel> LoadByComponentCode(string componentCode)
     {
         var dto = _dal.GetByComponentCode(componentCode);
-        return MayBe.From(dto?.ToModel()!);
+        if (dto is null)
+            return MayBe<LabComponentMasterModel>.None;
+
+        var key = LabComponentMasterModel.Key(dto.ComponentId);
+        var options = _optionDal?.ListData(key)?.Select(x => x.ToModel()).ToList();
+        return MayBe.From(dto.ToModel(options));
     }
 
     public IEnumerable<LabComponentMasterModel> ListData()
@@ -33,5 +66,23 @@ public class LabComponentMasterRepo : ILabComponentMasterRepo
     public IEnumerable<LabComponentMasterModel> ListData(LabComponentMasterListFilter filter)
     {
         return (_dal.ListData(filter) ?? Enumerable.Empty<LabComponentMasterDto>()).Select(x => x.ToModel());
+    }
+
+    public string AllocateNextComponentId()
+    {
+        var maxId = _dal.GetMaxComponentId();
+        var next = 1;
+        if (!string.IsNullOrWhiteSpace(maxId)
+            && maxId.Length == 7
+            && maxId.StartsWith("MLC", StringComparison.OrdinalIgnoreCase)
+            && int.TryParse(maxId.AsSpan(3, 4), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var parsed))
+        {
+            next = parsed + 1;
+        }
+
+        if (next > 0xFFFF)
+            throw new InvalidOperationException("LAB_COMPONENT_ID_EXHAUSTED: Maximum MLCXXXX sequence reached.");
+
+        return $"MLC{next:X4}";
     }
 }

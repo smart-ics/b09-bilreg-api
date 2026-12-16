@@ -1,6 +1,7 @@
 CREATE TABLE BILRG_LabComponentMaster (
     ComponentId VARCHAR(7) NOT NULL CONSTRAINT DF_BILRG_LabComponentMaster_ComponentId DEFAULT(''),
     LoincCode VARCHAR(20) NULL,
+    LoincScale VARCHAR(20) NULL,
     ComponentCode VARCHAR(30) NOT NULL CONSTRAINT DF_BILRG_LabComponentMaster_ComponentCode DEFAULT(''),
     ComponentName VARCHAR(120) NOT NULL CONSTRAINT DF_BILRG_LabComponentMaster_ComponentName DEFAULT(''),
     ComponentNameIndonesia VARCHAR(120) NULL,

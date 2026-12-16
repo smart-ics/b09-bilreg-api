@@ -1,4 +1,5 @@
 using Ardalis.GuardClauses;
+using Bilreg.Domain.LabContext.LabComponentMasterFeature;
 using Bilreg.Domain.Shared.Helpers.CommonValueObjects;
 using Nuna.Lib.AutoNumberHelper;
 
@@ -28,7 +29,9 @@ public class LabResultDocumentModel : ILabResultDocumentKey
         AuditTrailType auditTrail,
         IEnumerable<LabResultItemModel> items,
         string expertiseNote = "",
-        string criticalNote = "")
+        string criticalNote = "",
+        string? snomedSpecimenCode = null,
+        string? satuSehatStagingStatus = null)
     {
         ResultDocumentId = resultDocumentId;
         OrderId = orderId;
@@ -48,6 +51,8 @@ public class LabResultDocumentModel : ILabResultDocumentKey
         _items = items.ToList();
         ExpertiseNote = expertiseNote ?? string.Empty;
         CriticalNote = criticalNote ?? string.Empty;
+        SnomedSpecimenCode = NormalizeOptionalCode(snomedSpecimenCode);
+        SatuSehatStagingStatus = NormalizeOptionalCode(satuSehatStagingStatus);
     }
 
     public static LabResultDocumentModel Default => new(
@@ -96,7 +101,9 @@ public class LabResultDocumentModel : ILabResultDocumentKey
         AuditTrailType auditTrail,
         IEnumerable<LabResultItemModel> items,
         string expertiseNote = "",
-        string criticalNote = "")
+        string criticalNote = "",
+        string? snomedSpecimenCode = null,
+        string? satuSehatStagingStatus = null)
         => new(
             resultDocumentId,
             orderId,
@@ -115,9 +122,11 @@ public class LabResultDocumentModel : ILabResultDocumentKey
             auditTrail,
             items,
             expertiseNote,
-            criticalNote);
+            criticalNote,
+            snomedSpecimenCode,
+            satuSehatStagingStatus);
 
-    public static LabResultDocumentModel CreateInitial(string orderId, AuditInfoType audit)
+    public static LabResultDocumentModel CreateInitial(string orderId, AuditInfoType audit, string? snomedSpecimenCode = null)
     {
         Guard.Against.NullOrWhiteSpace(orderId, nameof(orderId));
         Guard.Against.Null(audit);
@@ -144,7 +153,8 @@ public class LabResultDocumentModel : ILabResultDocumentKey
             auditTrail,
             [],
             "",
-            "");
+            "",
+            snomedSpecimenCode);
     }
 
     public static LabResultDocumentModel CreateFromLisIngestion(
@@ -154,7 +164,9 @@ public class LabResultDocumentModel : ILabResultDocumentKey
         DateTime validatedAt,
         AuditInfoType audit,
         string criticalNote = "",
-        string expertiseNote = "")
+        string expertiseNote = "",
+        string? snomedSpecimenCode = null,
+        string? satuSehatStagingStatus = null)
     {
         Guard.Against.NullOrWhiteSpace(orderId, nameof(orderId));
         Guard.Against.Null(items, nameof(items));
@@ -193,7 +205,9 @@ public class LabResultDocumentModel : ILabResultDocumentKey
             auditTrail,
             itemList,
             expNote,
-            critNote);
+            critNote,
+            snomedSpecimenCode,
+            satuSehatStagingStatus);
     }
 
     /// <summary>
@@ -255,7 +269,9 @@ public class LabResultDocumentModel : ILabResultDocumentKey
             retiredAudit,
             retiredItems,
             ExpertiseNote,
-            CriticalNote);
+            CriticalNote,
+            SnomedSpecimenCode,
+            SatuSehatStagingStatus);
 
         var newId = NunaId.New(IdPrefix);
         var newAudit = AuditTrailType.Create(amendedBy, amendedAt);
@@ -278,7 +294,9 @@ public class LabResultDocumentModel : ILabResultDocumentKey
             newAudit,
             newItems,
             ExpertiseNote,
-            CriticalNote);
+            CriticalNote,
+            SnomedSpecimenCode,
+            satuSehatStagingStatus: null);
 
         return (retired, newVersion);
     }
@@ -301,7 +319,10 @@ public class LabResultDocumentModel : ILabResultDocumentKey
             i.ReferenceRangeText,
             i.IsMandatory,
             i.FlagStatus,
-            i.IsValueFilled)).ToList();
+            i.IsValueFilled,
+            i.LoincCode,
+            i.LoincScale,
+            i.ResultTerminologyCode)).ToList();
 
     private static List<LabResultItemModel> RenumberItems(IReadOnlyList<LabResultItemModel> items)
     {
@@ -323,7 +344,10 @@ public class LabResultDocumentModel : ILabResultDocumentKey
             i.ReferenceRangeText,
             i.IsMandatory,
             i.FlagStatus,
-            i.IsValueFilled)).ToList();
+            i.IsValueFilled,
+            i.LoincCode,
+            i.LoincScale,
+            i.ResultTerminologyCode)).ToList();
     }
 
     public void RecordResult(LabResultSourceEnum source, IEnumerable<LabResultItemCapture> captures, string userId, DateTime recordedAt = default)
@@ -374,6 +398,15 @@ public class LabResultDocumentModel : ILabResultDocumentKey
             if (option.Length > 200)
                 option = option[..200];
 
+            var resultTerminologyCode = c.IsValueFilled
+                ? LabResultTerminologyMapper.ResolveResultTerminologyCode(
+                    c.LoincScale,
+                    flag,
+                    c.ResultTerminologyCode,
+                    c.NumericValue,
+                    c.ReferenceRangeText)
+                : null;
+
             next.Add(new LabResultItemModel(
                 no++,
                 c.ComponentId,
@@ -391,7 +424,10 @@ public class LabResultDocumentModel : ILabResultDocumentKey
                 c.ReferenceRangeText ?? "",
                 c.IsMandatory,
                 flag,
-                c.IsValueFilled));
+                c.IsValueFilled,
+                NormalizeOptionalCode(c.LoincCode, 20),
+                c.LoincScale,
+                NormalizeOptionalCode(resultTerminologyCode, 50)));
         }
 
         _items.Clear();
@@ -455,6 +491,58 @@ public class LabResultDocumentModel : ILabResultDocumentKey
             trimmed = trimmed[..2000];
 
         ExpertiseNote = trimmed;
+    }
+
+    public void SetSnomedSpecimenCode(string? snomedSpecimenCode)
+    {
+        if (AuditTrail.IsVoided)
+            throw new InvalidOperationException(
+                $"LabResultDocument {ResultDocumentId} sudah void; perubahan SNOMED spesimen tidak diperbolehkan.");
+
+        if (ResultStatus == LabResultStatusEnum.Verified || ResultStatus == LabResultStatusEnum.Released)
+            throw new InvalidOperationException(
+                $"LabResultDocument {ResultDocumentId} sudah diverifikasi; perubahan SNOMED spesimen tidak dapat diubah tanpa amandemen.");
+
+        SnomedSpecimenCode = NormalizeOptionalCode(snomedSpecimenCode, 30);
+    }
+
+    public const string StagingPendingMapping = "PendingMapping";
+    public const string StagingStaged = "Staged";
+    public const string StagingFailed = "StagingFailed";
+
+    public void SetSatuSehatStagingStatus(string? status)
+    {
+        SatuSehatStagingStatus = NormalizeOptionalCode(status, 20);
+    }
+
+    public void MarkSatuSehatPendingMapping() => SatuSehatStagingStatus = StagingPendingMapping;
+
+    public void MarkSatuSehatStaged() => SatuSehatStagingStatus = StagingStaged;
+
+    public void MarkSatuSehatStagingFailed() => SatuSehatStagingStatus = StagingFailed;
+
+    public bool IsTerminologyComplete()
+    {
+        if (string.IsNullOrWhiteSpace(SnomedSpecimenCode))
+            return false;
+
+        var filledItems = _items.Where(i => i.IsValueFilled).ToList();
+        if (filledItems.Count == 0)
+            return false;
+
+        return filledItems.All(i =>
+            !string.IsNullOrWhiteSpace(i.LoincCode) &&
+            (i.LoincScale is not (LoincScaleEnum.Nominal or LoincScaleEnum.Ordinal)
+             || !string.IsNullOrWhiteSpace(i.ResultTerminologyCode)));
+    }
+
+    private static string? NormalizeOptionalCode(string? code, int maxLen = 50)
+    {
+        if (string.IsNullOrWhiteSpace(code))
+            return null;
+
+        var trimmed = code.Trim();
+        return trimmed.Length <= maxLen ? trimmed : trimmed[..maxLen];
     }
 
     public void Verify(string verifiedUserId, DateTime verifiedDate, string expertiseNote = "", string? auditUserId = null)
@@ -543,6 +631,8 @@ public class LabResultDocumentModel : ILabResultDocumentKey
     public string PreviousVersionId { get; init; }
     public string ExpertiseNote { get; private set; }
     public string CriticalNote { get; private set; }
+    public string? SnomedSpecimenCode { get; private set; }
+    public string? SatuSehatStagingStatus { get; private set; }
     public AuditTrailType AuditTrail { get; init; }
     public IReadOnlyList<LabResultItemModel> Items => _items;
 }

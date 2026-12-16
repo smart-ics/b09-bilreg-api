@@ -25,7 +25,9 @@ public record LabTestDefinitionModel : ILabTestDefinitionKey
         IEnumerable<LabTestComponentModel> components,
         LaboratoryServiceType serviceType = LaboratoryServiceType.ClinicalPathology,
         string disciplineId = "",
-        string testGroupId = "")
+        string testGroupId = "",
+        string? specimenId = null,
+        string? snomedSpecimenCode = null)
     {
         Guard.Against.NullOrWhiteSpace(testDefinitionId, nameof(testDefinitionId));
         Guard.Against.NullOrWhiteSpace(tarifId, nameof(tarifId));
@@ -58,6 +60,8 @@ public record LabTestDefinitionModel : ILabTestDefinitionKey
         ServiceType = serviceType;
         DisciplineId = disciplineId ?? string.Empty;
         TestGroupId = testGroupId ?? string.Empty;
+        SpecimenId = string.IsNullOrWhiteSpace(specimenId) ? null : specimenId.Trim();
+        SnomedSpecimenCode = string.IsNullOrWhiteSpace(snomedSpecimenCode) ? null : snomedSpecimenCode.Trim();
     }
 
     public static LabTestDefinitionModel Default =>
@@ -82,7 +86,9 @@ public record LabTestDefinitionModel : ILabTestDefinitionKey
         IEnumerable<LabTestComponentModel> components,
         LaboratoryServiceType serviceType = LaboratoryServiceType.ClinicalPathology,
         string disciplineId = "",
-        string testGroupId = "")
+        string testGroupId = "",
+        string? specimenId = null,
+        string? snomedSpecimenCode = null)
         => new(
             testDefinitionId,
             tarifId,
@@ -97,7 +103,9 @@ public record LabTestDefinitionModel : ILabTestDefinitionKey
             components,
             serviceType,
             disciplineId,
-            testGroupId);
+            testGroupId,
+            specimenId,
+            snomedSpecimenCode);
 
     public static LabTestDefinitionModel CreateNew(
         string testDefinitionId,
@@ -115,7 +123,9 @@ public record LabTestDefinitionModel : ILabTestDefinitionKey
         IReadOnlyDictionary<string, LabComponentMasterModel> componentCatalog,
         LaboratoryServiceType serviceType = LaboratoryServiceType.ClinicalPathology,
         string disciplineId = "",
-        string testGroupId = "")
+        string testGroupId = "",
+        string? specimenId = null,
+        string? snomedSpecimenCode = null)
     {
         var model = new LabTestDefinitionModel(
             testDefinitionId,
@@ -131,7 +141,9 @@ public record LabTestDefinitionModel : ILabTestDefinitionKey
             components,
             serviceType,
             disciplineId,
-            testGroupId);
+            testGroupId,
+            specimenId,
+            snomedSpecimenCode);
 
         model.ValidateComponentStructure(componentCatalog);
         if (isActive)
@@ -155,6 +167,8 @@ public record LabTestDefinitionModel : ILabTestDefinitionKey
     public LaboratoryServiceType ServiceType { get; init; }
     public string DisciplineId { get; init; }
     public string TestGroupId { get; init; }
+    public string? SpecimenId { get; init; }
+    public string? SnomedSpecimenCode { get; init; }
 
     public IEnumerable<LabTestComponentModel> Components => _components;
 
@@ -173,7 +187,9 @@ public record LabTestDefinitionModel : ILabTestDefinitionKey
         IReadOnlyDictionary<string, LabComponentMasterModel> componentCatalog,
         LaboratoryServiceType serviceType = LaboratoryServiceType.ClinicalPathology,
         string disciplineId = "",
-        string testGroupId = "")
+        string testGroupId = "",
+        string? specimenId = null,
+        string? snomedSpecimenCode = null)
     {
         var model = new LabTestDefinitionModel(
             TestDefinitionId,
@@ -189,7 +205,9 @@ public record LabTestDefinitionModel : ILabTestDefinitionKey
             components,
             serviceType,
             disciplineId,
-            testGroupId);
+            testGroupId,
+            specimenId,
+            snomedSpecimenCode);
 
         model.ValidateComponentStructure(componentCatalog);
         if (isActive)
@@ -220,7 +238,9 @@ public record LabTestDefinitionModel : ILabTestDefinitionKey
             _components,
             ServiceType,
             DisciplineId,
-            TestGroupId);
+            TestGroupId,
+            SpecimenId,
+            SnomedSpecimenCode);
 
         model.ValidateActiveInvariants(componentCatalog);
         return model;
@@ -245,7 +265,9 @@ public record LabTestDefinitionModel : ILabTestDefinitionKey
             _components,
             ServiceType,
             DisciplineId,
-            TestGroupId);
+            TestGroupId,
+            SpecimenId,
+            SnomedSpecimenCode);
     }
 
     private static AuditTrailType ModifiedAudit(AuditTrailType current, string userId, DateTime modifiedAt = default)

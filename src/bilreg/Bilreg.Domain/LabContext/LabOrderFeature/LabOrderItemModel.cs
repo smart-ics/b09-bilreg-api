@@ -16,7 +16,9 @@ public record LabOrderItemModel(
     string DisciplineId = "",
     string DisciplineName = "",
     string TestGroupId = "",
-    string TestGroupName = "")
+    string TestGroupName = "",
+    string? SpecimenId = null,
+    string? SnomedSpecimenCode = null)
 {
     public bool IsCito => Urgency == LabOrderUrgencyEnum.Cito;
 
@@ -35,7 +37,9 @@ public record LabOrderItemModel(
         string disciplineId = "",
         string disciplineName = "",
         string testGroupId = "",
-        string testGroupName = "")
+        string testGroupName = "",
+        string? specimenId = null,
+        string? snomedSpecimenCode = null)
         => new(
             ItemNo: 0,
             TestDefinitionId: testDefinitionId,
@@ -52,5 +56,7 @@ public record LabOrderItemModel(
             DisciplineId: disciplineId ?? string.Empty,
             DisciplineName: disciplineName ?? string.Empty,
             TestGroupId: testGroupId ?? string.Empty,
-            TestGroupName: testGroupName ?? string.Empty);
+            TestGroupName: testGroupName ?? string.Empty,
+            SpecimenId: string.IsNullOrWhiteSpace(specimenId) ? null : specimenId.Trim(),
+            SnomedSpecimenCode: string.IsNullOrWhiteSpace(snomedSpecimenCode) ? null : snomedSpecimenCode.Trim());
 }

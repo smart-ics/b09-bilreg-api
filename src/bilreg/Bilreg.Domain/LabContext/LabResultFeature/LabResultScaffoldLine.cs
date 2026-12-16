@@ -1,3 +1,5 @@
+using Bilreg.Domain.LabContext.LabComponentMasterFeature;
+
 namespace Bilreg.Domain.LabContext.LabResultFeature;
 
 /// <summary>
@@ -13,4 +15,8 @@ public record LabResultScaffoldLine(
     int SequenceNo,
     bool IsMandatory,
     string TestDefinitionId,
-    string LabTestName);
+    string LabTestName,
+    string? LoincCode = null,
+    LoincScaleEnum? LoincScale = null,
+    string? SnomedSpecimenCode = null,
+    IReadOnlyList<LabComponentOptionModel>? Options = null);

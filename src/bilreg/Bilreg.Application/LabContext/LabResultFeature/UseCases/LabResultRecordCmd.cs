@@ -19,7 +19,8 @@ public record LabResultRecordCmd(
     int ResultSource,
     IEnumerable<LabResultRecordValueDto> Values,
     string CriticalNote = "",
-    IEnumerable<LabResultRecordItemInputDto>? Items = null)
+    IEnumerable<LabResultRecordItemInputDto>? Items = null,
+    string? SnomedSpecimenCode = null)
     : IRequest;
 
 public class LabResultRecordHandler : IRequestHandler<LabResultRecordCmd>
@@ -88,7 +89,12 @@ public class LabResultRecordHandler : IRequestHandler<LabResultRecordCmd>
                     request.OrderId,
                     new AuditInfoType(request.UserId, occurredAt)));
 
+        var snomedSpecimenCode = !string.IsNullOrWhiteSpace(request.SnomedSpecimenCode)
+            ? request.SnomedSpecimenCode.Trim()
+            : order.Items.Select(i => i.SnomedSpecimenCode).FirstOrDefault(s => !string.IsNullOrWhiteSpace(s));
+
         result.RecordResult(source, captures, request.UserId, occurredAt);
+        result.SetSnomedSpecimenCode(snomedSpecimenCode);
         result.SetCriticalNote(request.CriticalNote);
         result.MarkRecorded(request.UserId, occurredAt);
         order.MarkRecorded(request.UserId, occurredAt);

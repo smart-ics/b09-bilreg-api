@@ -1,5 +1,7 @@
 using Ardalis.GuardClauses;
 using Bilreg.Application.LabContext.LabComponentMasterFeature;
+using Bilreg.Application.LabContext.LabMasterFeature;
+using Bilreg.Domain.LabContext.LabMasterFeature;
 using Bilreg.Domain.LabContext.LabOrderFeature;
 using Bilreg.Domain.LabContext.LabTestDefinitionFeature;
 using MediatR;
@@ -21,7 +23,9 @@ public record LabTestDefinitionUpdateCmd(
     IReadOnlyList<LabTestComponentInput> Components,
     LaboratoryServiceType ServiceType = LaboratoryServiceType.ClinicalPathology,
     string DisciplineId = "",
-    string TestGroupId = "")
+    string TestGroupId = "",
+    string? SpecimenId = null,
+    string? SnomedSpecimenCode = null)
     : IRequest, ILabTestDefinitionKey;
 
 public class LabTestDefinitionUpdateHandler : IRequestHandler<LabTestDefinitionUpdateCmd>
@@ -29,15 +33,18 @@ public class LabTestDefinitionUpdateHandler : IRequestHandler<LabTestDefinitionU
     private readonly ILabTestDefinitionRepo _definitionRepo;
     private readonly ILabComponentMasterRepo _componentMasterRepo;
     private readonly ITglJamProvider _tglJamProvider;
+    private readonly ILabSpecimenMasterRepo? _specimenMasterRepo;
 
     public LabTestDefinitionUpdateHandler(
         ILabTestDefinitionRepo definitionRepo,
         ILabComponentMasterRepo componentMasterRepo,
-        ITglJamProvider tglJamProvider)
+        ITglJamProvider tglJamProvider,
+        ILabSpecimenMasterRepo? specimenMasterRepo = null)
     {
         _definitionRepo = definitionRepo;
         _componentMasterRepo = componentMasterRepo;
         _tglJamProvider = tglJamProvider;
+        _specimenMasterRepo = specimenMasterRepo;
     }
 
     public Task Handle(LabTestDefinitionUpdateCmd request, CancellationToken cancellationToken)
@@ -64,6 +71,16 @@ public class LabTestDefinitionUpdateHandler : IRequestHandler<LabTestDefinitionU
             _componentMasterRepo, request.Components);
         var components = LabTestDefinitionSupport.ToComponentModels(request.Components);
 
+        var snomedSpecimenCode = request.SnomedSpecimenCode;
+        if (!string.IsNullOrWhiteSpace(request.SpecimenId)
+            && string.IsNullOrWhiteSpace(snomedSpecimenCode)
+            && _specimenMasterRepo is not null)
+        {
+            var specimen = _specimenMasterRepo.LoadEntity(LabSpecimenMasterModel.Key(request.SpecimenId.Trim()));
+            if (specimen.HasValue)
+                snomedSpecimenCode = specimen.Value.SnomedCode;
+        }
+
         var updated = existing.ApplyUpdate(
             request.TarifId,
             request.TarifCode,
@@ -79,7 +96,9 @@ public class LabTestDefinitionUpdateHandler : IRequestHandler<LabTestDefinitionU
             catalog,
             request.ServiceType,
             request.DisciplineId,
-            request.TestGroupId);
+            request.TestGroupId,
+            request.SpecimenId,
+            snomedSpecimenCode);
 
         _definitionRepo.SaveChanges(updated);
         return Task.CompletedTask;

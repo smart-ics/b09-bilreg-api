@@ -204,4 +204,102 @@ public class LabTestResolutionServiceTest
         act.Should().Throw<InvalidOperationException>()
             .WithMessage("*LAB_COMPONENT_INACTIVE*");
     }
+
+    [Fact]
+    public void ResolveByTarifItems_SnapshotsLoincAndSnomedSpecimenFromDefinitionAndMaster()
+    {
+        var definition = new LabTestDefinitionModel(
+            "LTD0001",
+            "TR1",
+            "T-HB",
+            "Tarif HB",
+            "HB",
+            "Hemoglobin",
+            "Blood",
+            VacutainerTypeEnum.Edta,
+            true,
+            AuditTrailType.Create("U1", DateTime.Now),
+            [new LabTestComponentModel(1, "MLC0001", "12-16", false, true)],
+            LaboratoryServiceType.ClinicalPathology,
+            "DISC-HEM",
+            "GRP-RUT",
+            specimenId: "SPC001",
+            snomedSpecimenCode: "119297000");
+
+        _definitionRepo.Setup(r => r.LoadActiveByTarifId("TR1")).Returns(MayBe.From(definition));
+        _componentMasterRepo
+            .Setup(r => r.LoadEntity(It.IsAny<ILabComponentMasterKey>()))
+            .Returns(MayBe.From(new LabComponentMasterModel(
+                "MLC0001",
+                "718-7",
+                "HB",
+                "Hemoglobin",
+                LabResultTypeEnum.Numeric,
+                "g/dL",
+                true,
+                true,
+                loincScale: LoincScaleEnum.Quantitative)));
+
+        var lines = _sut.ResolveByTarifItems([new LabOrderTarifItemInput("TR1", null)]);
+
+        lines.Should().HaveCount(1);
+        lines[0].Item.SpecimenId.Should().Be("SPC001");
+        lines[0].Item.SnomedSpecimenCode.Should().Be("119297000");
+        lines[0].Components.Should().HaveCount(1);
+        lines[0].Components[0].LoincCode.Should().Be("718-7");
+        lines[0].Components[0].LoincScale.Should().Be(LoincScaleEnum.Quantitative);
+    }
+
+    [Fact]
+    public void ResolveByTarifItems_WhenDefinitionHasSpecimenIdWithoutSnomed_ResolvesFromSpecimenMasterRepo()
+    {
+        var specimenMasterRepo = new Mock<ILabSpecimenMasterRepo>();
+        specimenMasterRepo
+            .Setup(r => r.LoadEntity(It.Is<ILabSpecimenKey>(k => k.SpecimenId == "SPC002")))
+            .Returns(MayBe.From(LabSpecimenMasterModel.Create("SPC002", "SERUM", "Serum", "119364003", true, "U1", DateTime.Now)));
+
+        var sut = new LabTestResolutionService(
+            _definitionRepo.Object,
+            _componentMasterRepo.Object,
+            _disciplineRepo.Object,
+            _testGroupRepo.Object,
+            specimenMasterRepo.Object);
+
+        var definition = new LabTestDefinitionModel(
+            "LTD0003",
+            "TR-GLU",
+            "T-GLU",
+            "Tarif Glukosa",
+            "GLU",
+            "Glukosa",
+            "Serum",
+            VacutainerTypeEnum.Edta,
+            true,
+            AuditTrailType.Create("U1", DateTime.Now),
+            [new LabTestComponentModel(1, "MLC0002", "70-100", false, true)],
+            specimenId: "SPC002",
+            snomedSpecimenCode: null);
+
+        _definitionRepo.Setup(r => r.LoadActiveByTarifId("TR-GLU")).Returns(MayBe.From(definition));
+        _componentMasterRepo
+            .Setup(r => r.LoadEntity(It.IsAny<ILabComponentMasterKey>()))
+            .Returns(MayBe.From(new LabComponentMasterModel(
+                "MLC0002",
+                "2345-7",
+                "GLU",
+                "Glukosa",
+                LabResultTypeEnum.Numeric,
+                "mg/dL",
+                true,
+                true,
+                loincScale: LoincScaleEnum.Quantitative)));
+
+        var lines = sut.ResolveByTarifItems([new LabOrderTarifItemInput("TR-GLU", null)]);
+
+        lines.Should().HaveCount(1);
+        lines[0].Item.SpecimenId.Should().Be("SPC002");
+        lines[0].Item.SnomedSpecimenCode.Should().Be("119364003");
+        lines[0].Components[0].LoincCode.Should().Be("2345-7");
+        lines[0].Components[0].LoincScale.Should().Be(LoincScaleEnum.Quantitative);
+    }
 }

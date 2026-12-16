@@ -70,7 +70,9 @@ public class LabTestDefinitionRepo : ILabTestDefinitionRepo
                 x.TarifPrice,
                 x.ServiceType,
                 x.DisciplineId,
-                x.TestGroupId));
+                x.TestGroupId,
+                x.SpecimenId,
+                x.SnomedSpecimenCode));
     }
 
     public MayBe<LabTestDefinitionModel> LoadActiveByTarifId(string tarifId)

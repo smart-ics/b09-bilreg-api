@@ -97,7 +97,9 @@ public record LabOrderItemResponse(
     string DisciplineId = "",
     string DisciplineName = "",
     string TestGroupId = "",
-    string TestGroupName = "");
+    string TestGroupName = "",
+    string? SpecimenId = null,
+    string? SnomedSpecimenCode = null);
 
 public record LabOrderItemComponentResponse(
     int ItemNo,
@@ -109,7 +111,9 @@ public record LabOrderItemComponentResponse(
     string Unit,
     string ReferenceRangeText,
     int SequenceNo,
-    bool IsMandatory);
+    bool IsMandatory,
+    string? LoincCode = null,
+    string? LoincScale = null);
 
 public class LabOrderGetHandler : IRequestHandler<LabOrderGetQuery, LabOrderGetResponse>
 {
@@ -163,7 +167,9 @@ public class LabOrderGetHandler : IRequestHandler<LabOrderGetQuery, LabOrderGetR
             x.DisciplineId,
             x.DisciplineName,
             x.TestGroupId,
-            x.TestGroupName)).ToList();
+            x.TestGroupName,
+            x.SpecimenId,
+            x.SnomedSpecimenCode)).ToList();
 
         var components = order.ItemComponents.Select(x => new LabOrderItemComponentResponse(
             x.ItemNo,
@@ -175,7 +181,9 @@ public class LabOrderGetHandler : IRequestHandler<LabOrderGetQuery, LabOrderGetR
             x.Unit,
             x.ReferenceRangeText,
             x.SequenceNo,
-            x.IsMandatory)).ToList();
+            x.IsMandatory,
+            x.LoincCode,
+            x.LoincScale?.ToString())).ToList();
 
         var response = new LabOrderGetResponse(
             OrderId: order.OrderId,

@@ -48,7 +48,8 @@ public class LabTestDefinitionDalTest
         {
             using var conn = new SqlConnection(ConnStringHelper.Get(ConnStringHelper.GetTestEnv().Value));
             conn.Open();
-            var count = conn.ExecuteScalar<int>("SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_NAME = 'BILRG_LabTestDefinition'");
+            var count = conn.ExecuteScalar<int>(
+                "SELECT CASE WHEN COL_LENGTH('BILRG_LabTestDefinition', 'SpecimenId') IS NOT NULL AND COL_LENGTH('BILRG_LabTestDefinition', 'SnomedSpecimenCode') IS NOT NULL THEN 1 ELSE 0 END");
             return count > 0;
         }
         catch
@@ -70,18 +71,24 @@ public class LabTestDefinitionDalTest
             },
             serviceType: LaboratoryServiceType.AnatomicalPathology,
             disciplineId: "DISC-PAH",
-            testGroupId: "GRP-BIO");
+            testGroupId: "GRP-BIO",
+            specimenId: "SPM-TISSUE",
+            snomedSpecimenCode: "119376003");
 
         var dto = LabTestDefinitionDto.FromModel(model);
         dto.ServiceType.Should().Be(2);
         dto.DisciplineId.Should().Be("DISC-PAH");
         dto.TestGroupId.Should().Be("GRP-BIO");
+        dto.SpecimenId.Should().Be("SPM-TISSUE");
+        dto.SnomedSpecimenCode.Should().Be("119376003");
 
         var restored = dto.ToModel(model.Components);
         restored.ServiceType.Should().Be(LaboratoryServiceType.AnatomicalPathology);
         restored.DisciplineId.Should().Be("DISC-PAH");
         restored.TestGroupId.Should().Be("GRP-BIO");
         restored.VacutainerType.Should().Be(VacutainerTypeEnum.None);
+        restored.SpecimenId.Should().Be("SPM-TISSUE");
+        restored.SnomedSpecimenCode.Should().Be("119376003");
     }
 
     [Fact]

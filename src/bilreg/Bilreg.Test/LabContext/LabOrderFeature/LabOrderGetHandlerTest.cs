@@ -13,6 +13,7 @@ using Bilreg.Domain.BedUsageContext.WardFeature;
 using Bilreg.Domain.BrgContext.BrgFeature;
 using Bilreg.Domain.ChargeContext.TarifFeature;
 using Bilreg.Domain.ChargeContext.TindakanFeature;
+using Bilreg.Domain.LabContext.LabComponentMasterFeature;
 using Bilreg.Domain.LabContext.LabOrderFeature;
 using Bilreg.Domain.LabContext.LabResultFeature;
 using Bilreg.Domain.PasienContext.PasienFeature;
@@ -605,5 +606,43 @@ public class LabOrderGetHandlerTest
 
         await act.Should().ThrowAsync<InvalidOperationException>()
             .WithMessage("*LayananLabId tidak ditemukan*");
+    }
+
+    [Fact]
+    public async Task Handle_WhenOrderHasTerminologySnapshot_MapsSpecimenAndLoincFieldsToResponse()
+    {
+        var item = LabOrderItemModel.Create(
+            "LTD0001", "HB", "Hemoglobin", "TR1", "T-HB", "Tarif HB",
+            VacutainerTypeEnum.Edta, "Blood", 1,
+            specimenId: "SPC001",
+            snomedSpecimenCode: "119297000");
+
+        var component = new LabOrderItemComponentModel(
+            0, 0, "MLC0001", "HB", "Hemoglobin",
+            (int)LabResultTypeEnum.Numeric, "g/dL", "12-16", 1, true,
+            LoincCode: "718-7",
+            LoincScale: LoincScaleEnum.Quantitative);
+
+        var order = LabOrderModel.CreateFromEmr(
+            EmrOrderId,
+            new PatientSnapshotType("REG001", "MR001", "Budi", new DateTime(1990, 1, 1), "L", 36),
+            [new LabOrderModel.ResolvedOrderLine(item, [component])],
+            OrderNo,
+            new AuditInfoType("U1", FixedNow));
+
+        _repo.Setup(r => r.LoadEntity(It.Is<ILabOrderKey>(k => k.OrderId == order.OrderId)))
+            .Returns(MayBe.From(order));
+
+        var result = await _sut.Handle(new LabOrderGetQuery(order.OrderId), CancellationToken.None);
+
+        result.Items.Should().ContainSingle();
+        var itemRes = result.Items.Single();
+        itemRes.SpecimenId.Should().Be("SPC001");
+        itemRes.SnomedSpecimenCode.Should().Be("119297000");
+
+        result.ItemComponents.Should().ContainSingle();
+        var compRes = result.ItemComponents.Single();
+        compRes.LoincCode.Should().Be("718-7");
+        compRes.LoincScale.Should().Be("Quantitative");
     }
 }

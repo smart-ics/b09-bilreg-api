@@ -1,5 +1,7 @@
 using System.Globalization;
+using Bilreg.Application.LabContext.LabComponentMasterFeature;
 using Bilreg.Application.LabContext.LabResultFeature;
+using Bilreg.Domain.LabContext.LabComponentMasterFeature;
 using Bilreg.Domain.LabContext.LabOrderFeature;
 using Bilreg.Domain.LabContext.LabResultFeature;
 
@@ -7,9 +9,19 @@ namespace Bilreg.Infrastructure.LabContext.LabResultFeature;
 
 public class LabResultScaffoldService : ILabResultScaffoldService
 {
+    private readonly ILabComponentMasterRepo? _componentMasterRepo;
+
+    public LabResultScaffoldService(ILabComponentMasterRepo? componentMasterRepo = null)
+    {
+        _componentMasterRepo = componentMasterRepo;
+    }
+
     public IReadOnlyList<LabResultScaffoldLine> BuildFromOrder(LabOrderModel order)
     {
         ArgumentNullException.ThrowIfNull(order);
+
+        var masterCache = new Dictionary<string, LabComponentMasterModel?>(StringComparer.OrdinalIgnoreCase);
+        var itemByNo = order.Items.ToDictionary(x => x.ItemNo);
 
         var isPa = order.ServiceType == LaboratoryServiceType.AnatomicalPathology
             || order.Items.Any(i => i.DisciplineId.StartsWith("DISC-PA", StringComparison.OrdinalIgnoreCase));
@@ -22,23 +34,39 @@ public class LabResultScaffoldService : ILabResultScaffoldService
             var primaryItem = order.Items.FirstOrDefault();
             var testDefId = primaryItem?.TestDefinitionId ?? "PA-01";
             var testName = primaryItem?.LabTestName ?? "Patologi Anatomi";
+            var snomedSpecimen = primaryItem?.SnomedSpecimenCode;
+
+            LabResultScaffoldLine MakePaLine(string code, string name, LabResultTypeEnum type, int seq)
+            {
+                var (loincCode, loincScale, options) = ResolveComponentTerminology(masterCache, code, code, null, null);
+                return new LabResultScaffoldLine(
+                    code, code, name, type, "", "", seq, false, testDefId, testName,
+                    loincCode, loincScale, snomedSpecimen, options);
+            }
+
             var lines = new List<LabResultScaffoldLine>
             {
-                new("PA_REG_NO", "PA_REG_NO", "Nomor Registrasi PA", LabResultTypeEnum.Text, "", "", 1, false, testDefId, testName),
-                new("PA_SLIDE_NO", "PA_SLIDE_NO", "Nomor Sediaan / Slide", LabResultTypeEnum.Text, "", "", 2, false, testDefId, testName),
-                new("PA_SPECIMEN_SITE", "PA_SPECIMEN_SITE", "Asal / Lokasi Jaringan", LabResultTypeEnum.Text, "", "", 3, false, testDefId, testName),
-                new("PA_MACROSCOPIC", "PA_MACROSCOPIC", "Pemeriksaan Makroskopis", LabResultTypeEnum.Narrative, "", "", 4, false, testDefId, testName),
-                new("PA_SPECIMEN_ADEQUACY", "PA_SPECIMEN_ADEQUACY", "Kecukupan Sediaan (Adekuasi)", LabResultTypeEnum.Narrative, "", "", 5, false, testDefId, testName),
-                new("PA_MICROSCOPIC", "PA_MICROSCOPIC", "Pemeriksaan Mikroskopis", LabResultTypeEnum.Narrative, "", "", 6, false, testDefId, testName),
-                new("PA_CONCLUSION", "PA_CONCLUSION", "Kesimpulan / Diagnosis Patologi", LabResultTypeEnum.Narrative, "", "", 7, false, testDefId, testName),
-                new("PA_RECOMMENDATION", "PA_RECOMMENDATION", "Rekomendasi Klinis", LabResultTypeEnum.Narrative, "", "", 8, false, testDefId, testName),
-                new("PA_SNOMED", "PA_SNOMED", "Kode Morfologi (ICD-O / SNOMED)", LabResultTypeEnum.Text, "", "", 9, false, testDefId, testName),
+                MakePaLine("PA_REG_NO", "Nomor Registrasi PA", LabResultTypeEnum.Text, 1),
+                MakePaLine("PA_SLIDE_NO", "Nomor Sediaan / Slide", LabResultTypeEnum.Text, 2),
+                MakePaLine("PA_SPECIMEN_SITE", "Asal / Lokasi Jaringan", LabResultTypeEnum.Text, 3),
+                MakePaLine("PA_MACROSCOPIC", "Pemeriksaan Makroskopis", LabResultTypeEnum.Narrative, 4),
+                MakePaLine("PA_SPECIMEN_ADEQUACY", "Kecukupan Sediaan (Adekuasi)", LabResultTypeEnum.Narrative, 5),
+                MakePaLine("PA_MICROSCOPIC", "Pemeriksaan Mikroskopis", LabResultTypeEnum.Narrative, 6),
+                MakePaLine("PA_CONCLUSION", "Kesimpulan / Diagnosis Patologi", LabResultTypeEnum.Narrative, 7),
+                MakePaLine("PA_RECOMMENDATION", "Rekomendasi Klinis", LabResultTypeEnum.Narrative, 8),
+                MakePaLine("PA_SNOMED", "Kode Morfologi (ICD-O / SNOMED)", LabResultTypeEnum.Text, 9),
             };
 
             foreach (var comp in order.ItemComponents)
             {
                 if (!lines.Any(l => l.ComponentCode.Equals(comp.ComponentCode, StringComparison.OrdinalIgnoreCase)))
                 {
+                    var itemSpecimen = itemByNo.TryGetValue(comp.ItemNo, out var ordItem)
+                        ? ordItem.SnomedSpecimenCode
+                        : snomedSpecimen;
+                    var (loincCode, loincScale, options) = ResolveComponentTerminology(
+                        masterCache, comp.ComponentId, comp.ComponentCode, comp.LoincCode, comp.LoincScale);
+
                     lines.Add(new LabResultScaffoldLine(
                         comp.ComponentId,
                         comp.ComponentCode,
@@ -49,7 +77,11 @@ public class LabResultScaffoldService : ILabResultScaffoldService
                         lines.Count + 1,
                         false,
                         testDefId,
-                        testName));
+                        testName,
+                        loincCode,
+                        loincScale,
+                        itemSpecimen,
+                        options));
                 }
             }
 
@@ -61,18 +93,34 @@ public class LabResultScaffoldService : ILabResultScaffoldService
             var primaryItem = order.Items.FirstOrDefault();
             var testDefId = primaryItem?.TestDefinitionId ?? "MIC-01";
             var testName = primaryItem?.LabTestName ?? "Mikrobiologi";
+            var snomedSpecimen = primaryItem?.SnomedSpecimenCode;
+
+            LabResultScaffoldLine MakeMicroLine(string code, string name, LabResultTypeEnum type, string unit, string refRange, int seq)
+            {
+                var (loincCode, loincScale, options) = ResolveComponentTerminology(masterCache, code, code, null, null);
+                return new LabResultScaffoldLine(
+                    code, code, name, type, unit, refRange, seq, false, testDefId, testName,
+                    loincCode, loincScale, snomedSpecimen, options);
+            }
+
             var lines = new List<LabResultScaffoldLine>
             {
-                new("MIC_DIRECT_SMEAR", "MIC_DIRECT_SMEAR", "Pemeriksaan Mikroskopis Langsung", LabResultTypeEnum.Text, "", "", 1, false, testDefId, testName),
-                new("MIC_GROWTH_STATUS", "MIC_GROWTH_STATUS", "Pertumbuhan Kuman", LabResultTypeEnum.Option, "", "Tidak Ada Pertumbuhan", 2, false, testDefId, testName),
-                new("MIC_COLONY_COUNT", "MIC_COLONY_COUNT", "Hitung Koloni", LabResultTypeEnum.Text, "CFU/mL", "", 3, false, testDefId, testName),
-                new("MIC_ISOLATED_ORGANISM", "MIC_ISOLATED_ORGANISM", "Organisme yang Ditemukan", LabResultTypeEnum.Text, "", "", 4, false, testDefId, testName),
+                MakeMicroLine("MIC_DIRECT_SMEAR", "Pemeriksaan Mikroskopis Langsung", LabResultTypeEnum.Text, "", "", 1),
+                MakeMicroLine("MIC_GROWTH_STATUS", "Pertumbuhan Kuman", LabResultTypeEnum.Option, "", "Tidak Ada Pertumbuhan", 2),
+                MakeMicroLine("MIC_COLONY_COUNT", "Hitung Koloni", LabResultTypeEnum.Text, "CFU/mL", "", 3),
+                MakeMicroLine("MIC_ISOLATED_ORGANISM", "Organisme yang Ditemukan", LabResultTypeEnum.Text, "", "", 4),
             };
 
             foreach (var comp in order.ItemComponents)
             {
                 if (!lines.Any(l => l.ComponentCode.Equals(comp.ComponentCode, StringComparison.OrdinalIgnoreCase)))
                 {
+                    var itemSpecimen = itemByNo.TryGetValue(comp.ItemNo, out var ordItem)
+                        ? ordItem.SnomedSpecimenCode
+                        : snomedSpecimen;
+                    var (loincCode, loincScale, options) = ResolveComponentTerminology(
+                        masterCache, comp.ComponentId, comp.ComponentCode, comp.LoincCode, comp.LoincScale);
+
                     lines.Add(new LabResultScaffoldLine(
                         comp.ComponentId,
                         comp.ComponentCode,
@@ -83,7 +131,11 @@ public class LabResultScaffoldService : ILabResultScaffoldService
                         lines.Count + 1,
                         false,
                         testDefId,
-                        testName));
+                        testName,
+                        loincCode,
+                        loincScale,
+                        itemSpecimen,
+                        options));
                 }
             }
 
@@ -94,7 +146,6 @@ public class LabResultScaffoldService : ILabResultScaffoldService
             throw new InvalidOperationException(
                 "LAB_RESULT_SCAFFOLD_EMPTY: LabOrder has no component snapshots; result structure cannot be generated.");
 
-        var itemByNo = order.Items.ToDictionary(x => x.ItemNo);
         var stdLines = new List<LabResultScaffoldLine>();
 
         foreach (var component in order.ItemComponents.OrderBy(x => x.ItemNo).ThenBy(x => x.SequenceNo))
@@ -107,6 +158,9 @@ public class LabResultScaffoldService : ILabResultScaffoldService
                 throw new InvalidOperationException(
                     $"LAB_RESULT_SCAFFOLD_INVALID: Unsupported ResultType {component.ResultType} on component '{component.ComponentId}'.");
 
+            var (loincCode, loincScale, options) = ResolveComponentTerminology(
+                masterCache, component.ComponentId, component.ComponentCode, component.LoincCode, component.LoincScale);
+
             stdLines.Add(new LabResultScaffoldLine(
                 component.ComponentId,
                 component.ComponentCode,
@@ -117,7 +171,11 @@ public class LabResultScaffoldService : ILabResultScaffoldService
                 component.SequenceNo,
                 component.IsMandatory,
                 item.TestDefinitionId,
-                item.LabTestName));
+                item.LabTestName,
+                loincCode,
+                loincScale,
+                item.SnomedSpecimenCode,
+                options));
         }
 
         return stdLines;
@@ -157,8 +215,8 @@ public class LabResultScaffoldService : ILabResultScaffoldService
         var scaffoldByCode = scaffold
             .Where(x => !string.IsNullOrWhiteSpace(x.ComponentCode))
             .ToLookup(x => x.ComponentCode, StringComparer.OrdinalIgnoreCase);
-        var valueById = new Dictionary<string, (string Value, LabResultFlagEnum? FlagOverride)>(StringComparer.Ordinal);
-        var dynamicAstValues = new List<(string Code, string Value, LabResultFlagEnum? FlagOverride)>();
+        var valueById = new Dictionary<string, (string Value, LabResultFlagEnum? FlagOverride, string? LoincCode, string? LoincScale, string? ResultTerminologyCode)>(StringComparer.Ordinal);
+        var dynamicAstValues = new List<(string Code, string Value, LabResultFlagEnum? FlagOverride, string? LoincCode, string? LoincScale, string? ResultTerminologyCode)>();
 
         foreach (var entry in valueList)
         {
@@ -167,9 +225,10 @@ public class LabResultScaffoldService : ILabResultScaffoldService
 
             var key = entry.ComponentId.Trim();
             var flagOverride = ParseFlagStatusOverride(entry.FlagStatus);
+            var entryTuple = (entry.Value ?? string.Empty, flagOverride, entry.LoincCode, entry.LoincScale, entry.ResultTerminologyCode);
             if (scaffoldById.ContainsKey(key))
             {
-                if (!valueById.TryAdd(key, (entry.Value ?? string.Empty, flagOverride)))
+                if (!valueById.TryAdd(key, entryTuple))
                     throw new InvalidOperationException(
                         $"LAB_RESULT_EXTRA_LINE: Duplicate value for ComponentId '{key}'.");
             }
@@ -178,13 +237,13 @@ public class LabResultScaffoldService : ILabResultScaffoldService
                 var match = scaffoldByCode[key].FirstOrDefault();
                 if (match is not null)
                 {
-                    if (!valueById.TryAdd(match.ComponentId, (entry.Value ?? string.Empty, flagOverride)))
+                    if (!valueById.TryAdd(match.ComponentId, entryTuple))
                         throw new InvalidOperationException(
                             $"LAB_RESULT_EXTRA_LINE: Duplicate value for ComponentId '{match.ComponentId}'.");
                 }
                 else if (key.StartsWith("AST_", StringComparison.OrdinalIgnoreCase) || key.StartsWith("AST", StringComparison.OrdinalIgnoreCase))
                 {
-                    dynamicAstValues.Add((key, entry.Value ?? string.Empty, flagOverride));
+                    dynamicAstValues.Add((key, entry.Value ?? string.Empty, flagOverride, entry.LoincCode, entry.LoincScale, entry.ResultTerminologyCode));
                 }
                 else
                 {
@@ -221,6 +280,12 @@ public class LabResultScaffoldService : ILabResultScaffoldService
                 ? ParseValue(line.ResultType, rawValue)
                 : (Numeric: 0m, Text: "", Option: "", Narrative: "");
 
+            var loincCode = NormalizeCode(entryData.LoincCode) ?? line.LoincCode;
+            var loincScale = ParseLoincScale(entryData.LoincScale) ?? line.LoincScale;
+            var resultTerminologyCode = isValueFilled
+                ? ResolveItemTerminologyCode(loincScale, entryData.ResultTerminologyCode, line.Options, parsed.Option, parsed.Text, rawValue)
+                : null;
+
             captures.Add(new LabResultItemCapture(
                 line.ComponentId,
                 line.TestDefinitionId,
@@ -237,7 +302,10 @@ public class LabResultScaffoldService : ILabResultScaffoldService
                 line.ReferenceRangeText,
                 line.IsMandatory,
                 isValueFilled,
-                entryData.FlagOverride));
+                entryData.FlagOverride,
+                loincCode,
+                loincScale,
+                resultTerminologyCode));
         }
 
         foreach (var ast in dynamicAstValues)
@@ -260,7 +328,10 @@ public class LabResultScaffoldService : ILabResultScaffoldService
                 "",
                 false,
                 !string.IsNullOrWhiteSpace(ast.Value),
-                ast.FlagOverride));
+                ast.FlagOverride,
+                NormalizeCode(ast.LoincCode),
+                ParseLoincScale(ast.LoincScale),
+                NormalizeCode(ast.ResultTerminologyCode)));
         }
 
         if (isClinicalPathology && captures.Count(c => c.IsValueFilled) == 0)
@@ -362,6 +433,12 @@ public class LabResultScaffoldService : ILabResultScaffoldService
                 if (!isClinicalPathology && line.IsMandatory && !isValueFilled)
                     throw new InvalidOperationException($"LAB_MANDATORY_COMPONENT_MISSING: Mandatory component '{line.ComponentId}' has no value.");
 
+                var loincCode = NormalizeCode(explicitItem.LoincCode) ?? line.LoincCode;
+                var loincScale = ParseLoincScale(explicitItem.LoincScale) ?? line.LoincScale;
+                var resultTerminologyCode = isValueFilled
+                    ? ResolveItemTerminologyCode(loincScale, explicitItem.ResultTerminologyCode, line.Options, option, text, rawFallback)
+                    : null;
+
                 captures.Add(new LabResultItemCapture(
                     line.ComponentId,
                     !string.IsNullOrWhiteSpace(explicitItem.TestId) ? explicitItem.TestId : line.TestDefinitionId,
@@ -378,7 +455,10 @@ public class LabResultScaffoldService : ILabResultScaffoldService
                     !string.IsNullOrWhiteSpace(explicitItem.ReferenceRangeText) ? explicitItem.ReferenceRangeText : line.ReferenceRangeText,
                     line.IsMandatory,
                     isValueFilled,
-                    ParseFlagStatusOverride(explicitItem.FlagStatus)));
+                    ParseFlagStatusOverride(explicitItem.FlagStatus),
+                    loincCode,
+                    loincScale,
+                    resultTerminologyCode));
             }
             else
             {
@@ -411,7 +491,9 @@ public class LabResultScaffoldService : ILabResultScaffoldService
                     line.Unit,
                     line.ReferenceRangeText,
                     line.IsMandatory,
-                    IsValueFilled: false));
+                    IsValueFilled: false,
+                    LoincCode: line.LoincCode,
+                    LoincScale: line.LoincScale));
             }
         }
 
@@ -455,7 +537,10 @@ public class LabResultScaffoldService : ILabResultScaffoldService
                     || !string.IsNullOrWhiteSpace(item.OptionValue)
                     || !string.IsNullOrWhiteSpace(item.NarrativeValue)
                     || !string.IsNullOrWhiteSpace(item.Value),
-                FlagStatusOverride: ParseFlagStatusOverride(item.FlagStatus)));
+                FlagStatusOverride: ParseFlagStatusOverride(item.FlagStatus),
+                LoincCode: NormalizeCode(item.LoincCode),
+                LoincScale: ParseLoincScale(item.LoincScale),
+                ResultTerminologyCode: NormalizeCode(item.ResultTerminologyCode)));
         }
 
         if (isClinicalPathology && captures.Count(c => c.IsValueFilled) == 0)
@@ -488,8 +573,92 @@ public class LabResultScaffoldService : ILabResultScaffoldService
             line.ReferenceRangeText,
             line.IsMandatory,
             LabResultFlagEnum.Normal,
-            IsValueFilled: false)).ToList();
+            IsValueFilled: false,
+            LoincCode: line.LoincCode,
+            LoincScale: line.LoincScale)).ToList();
     }
+
+    private (string? LoincCode, LoincScaleEnum? LoincScale, IReadOnlyList<LabComponentOptionModel>? Options) ResolveComponentTerminology(
+        Dictionary<string, LabComponentMasterModel?> cache,
+        string componentId,
+        string componentCode,
+        string? orderLoincCode,
+        LoincScaleEnum? orderLoincScale)
+    {
+        LabComponentMasterModel? master = null;
+        if (_componentMasterRepo != null)
+        {
+            var cacheKey = !string.IsNullOrWhiteSpace(componentId) ? componentId : componentCode;
+            if (!cache.TryGetValue(cacheKey, out master))
+            {
+                if (!string.IsNullOrWhiteSpace(componentId))
+                {
+                    var byId = _componentMasterRepo.LoadEntity(LabComponentMasterModel.Key(componentId));
+                    if (byId.HasValue)
+                        master = byId.Value;
+                }
+
+                if (master == null && !string.IsNullOrWhiteSpace(componentCode))
+                {
+                    var byCode = _componentMasterRepo.LoadByComponentCode(componentCode);
+                    if (byCode.HasValue)
+                        master = byCode.Value;
+                }
+
+                cache[cacheKey] = master;
+            }
+        }
+
+        var loincCode = NormalizeCode(orderLoincCode) ?? NormalizeCode(master?.LoincCode);
+        var loincScale = orderLoincScale ?? master?.LoincScale;
+        var options = master?.Options.Where(o => o.IsActive).ToList();
+        return (loincCode, loincScale, options is { Count: > 0 } ? options : null);
+    }
+
+    private static string? ResolveItemTerminologyCode(
+        LoincScaleEnum? loincScale,
+        string? explicitCode,
+        IReadOnlyList<LabComponentOptionModel>? options,
+        string? optionValue,
+        string? textValue,
+        string? rawValue)
+    {
+        var manual = NormalizeCode(explicitCode);
+        if (manual != null)
+            return manual;
+
+        if (loincScale == LoincScaleEnum.Narrative)
+            return null;
+
+        if ((loincScale == LoincScaleEnum.Nominal || loincScale == LoincScaleEnum.Ordinal) && options is { Count: > 0 })
+        {
+            var candidate = !string.IsNullOrWhiteSpace(optionValue)
+                ? optionValue.Trim()
+                : !string.IsNullOrWhiteSpace(textValue)
+                    ? textValue.Trim()
+                    : rawValue?.Trim() ?? string.Empty;
+
+            if (candidate.Length > 0)
+            {
+                var matched = options.FirstOrDefault(o =>
+                    o.IsActive &&
+                    (string.Equals(o.OptionValue, candidate, StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(o.OptionLabel, candidate, StringComparison.OrdinalIgnoreCase)));
+                if (matched != null && !string.IsNullOrWhiteSpace(matched.TerminologyCode))
+                    return matched.TerminologyCode.Trim();
+            }
+        }
+
+        return null;
+    }
+
+    private static string? NormalizeCode(string? value)
+        => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    private static LoincScaleEnum? ParseLoincScale(string? loincScale)
+        => Enum.TryParse<LoincScaleEnum>(loincScale, ignoreCase: true, out var parsed) && Enum.IsDefined(typeof(LoincScaleEnum), parsed)
+            ? parsed
+            : null;
 
     private static (decimal Numeric, string Text, string Option, string Narrative) ParseValue(
         LabResultTypeEnum resultType,

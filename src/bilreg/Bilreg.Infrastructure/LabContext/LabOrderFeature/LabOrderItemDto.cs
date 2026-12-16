@@ -19,7 +19,9 @@ public record LabOrderItemDto(
     string DisciplineId = "",
     string DisciplineName = "",
     string TestGroupId = "",
-    string TestGroupName = "")
+    string TestGroupName = "",
+    string? SpecimenId = null,
+    string? SnomedSpecimenCode = null)
 {
     public static LabOrderItemDto FromModel(string orderId, LabOrderItemModel model)
         => new(
@@ -39,7 +41,9 @@ public record LabOrderItemDto(
             model.DisciplineId,
             model.DisciplineName,
             model.TestGroupId,
-            model.TestGroupName);
+            model.TestGroupName,
+            model.SpecimenId,
+            model.SnomedSpecimenCode);
 
     public LabOrderItemModel ToModel()
         => new(
@@ -58,5 +62,7 @@ public record LabOrderItemDto(
             DisciplineId,
             DisciplineName,
             TestGroupId,
-            TestGroupName);
+            TestGroupName,
+            string.IsNullOrWhiteSpace(SpecimenId) ? null : SpecimenId.Trim(),
+            string.IsNullOrWhiteSpace(SnomedSpecimenCode) ? null : SnomedSpecimenCode.Trim());
 }

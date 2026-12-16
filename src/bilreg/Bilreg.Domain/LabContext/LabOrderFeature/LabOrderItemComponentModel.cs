@@ -1,3 +1,5 @@
+using Bilreg.Domain.LabContext.LabComponentMasterFeature;
+
 namespace Bilreg.Domain.LabContext.LabOrderFeature;
 
 /// <summary>
@@ -13,4 +15,6 @@ public record LabOrderItemComponentModel(
     string Unit,
     string ReferenceRangeText,
     int SequenceNo,
-    bool IsMandatory);
+    bool IsMandatory,
+    string? LoincCode = null,
+    LoincScaleEnum? LoincScale = null);

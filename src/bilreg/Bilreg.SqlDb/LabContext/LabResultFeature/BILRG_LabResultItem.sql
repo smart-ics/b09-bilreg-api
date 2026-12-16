@@ -23,6 +23,9 @@ CREATE TABLE BILRG_LabResultItem (
     IsValueFilled BIT NOT NULL CONSTRAINT DF_BILRG_LabResultItem_IsValueFilled DEFAULT(1),
 
     FlagStatus INT NOT NULL CONSTRAINT DF_BILRG_LabResultItem_FlagStatus DEFAULT(1),
+    LoincCode VARCHAR(20) NULL,
+    LoincScale VARCHAR(20) NULL,
+    ResultTerminologyCode VARCHAR(50) NULL,
 
     CONSTRAINT PK_BILRG_LabResultItem PRIMARY KEY CLUSTERED (ResultDocumentId, ItemNo)
 );
