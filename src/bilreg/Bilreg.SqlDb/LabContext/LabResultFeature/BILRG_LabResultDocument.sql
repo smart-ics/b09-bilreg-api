@@ -22,6 +22,8 @@ CREATE TABLE BILRG_LabResultDocument (
     ExpertiseNote VARCHAR(2000) NOT NULL CONSTRAINT DF_BILRG_LabResultDocument_ExpertiseNote DEFAULT(''),
     CriticalNote VARCHAR(1000) NOT NULL CONSTRAINT DF_BILRG_LabResultDocument_CriticalNote DEFAULT(''),
     EmrLabelId VARCHAR(30) NOT NULL CONSTRAINT DF_BILRG_LabResultDocument_EmrLabelId DEFAULT(''),
+    SnomedSpecimenCode VARCHAR(30) NULL,
+    SatuSehatStagingStatus VARCHAR(20) NULL,
 
     CrtUser VARCHAR(50) NOT NULL CONSTRAINT DF_BILRG_LabResultDocument_CrtUser DEFAULT(''),
     CrtDate DATETIME NOT NULL CONSTRAINT DF_BILRG_LabResultDocument_CrtDate DEFAULT('3000-01-01'),

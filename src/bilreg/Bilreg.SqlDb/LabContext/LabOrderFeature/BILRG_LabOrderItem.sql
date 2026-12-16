@@ -13,6 +13,8 @@ CREATE TABLE BILRG_LabOrderItem
 
     TubeType INT NOT NULL CONSTRAINT DF_BILRG_LabOrderItem_TubeType DEFAULT(0),
     SpecimenType VARCHAR(30) NOT NULL CONSTRAINT DF_BILRG_LabOrderItem_SpecimenType DEFAULT(''),
+    SpecimenId VARCHAR(10) NULL,
+    SnomedSpecimenCode VARCHAR(30) NULL,
     RequiredTubeCount INT NOT NULL CONSTRAINT DF_BILRG_LabOrderItem_RequiredTubeCount DEFAULT(0),
     Urgency INT NOT NULL CONSTRAINT DF_BILRG_LabOrderItem_Urgency DEFAULT(0),
 

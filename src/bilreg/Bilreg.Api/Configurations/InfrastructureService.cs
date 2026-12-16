@@ -100,6 +100,7 @@ using Bilreg.Application.BedUsageContext.Integration;
 using Bilreg.Infrastructure.BedUsageContext.Integration;
 using Bilreg.Application.BedUsageContext.BedOperationalFeature;
 using Bilreg.Infrastructure.BedUsageContext.BedOperationalFeature;
+using Bilreg.Infrastructure.LabContext.LabComponentMasterFeature;
 
 using Bilreg.Infrastructure.BrgContext.BrgFeature;
 using Bilreg.Infrastructure.BrgContext.PricingPolicyFeature;
@@ -247,6 +248,7 @@ public static class InfrastructureService
             .AddSingleton<ILabPdfImageFetcher, HttpLabPdfImageFetcher>()
             .AddScoped<ILabResultPdfRenderer, LabResultPdfRenderer>()
             .AddScoped<ILabResultScaffoldService, LabResultScaffoldService>()
+            .AddScoped<ISasetResultLabOutboundService, SasetResultLabOutboundService>()
             .AddScoped<ITarifPublishLogRepo, TarifPublishLogRepo>()
             .AddScoped<ITarifDal, TarifDal>()
             .AddScoped<ITarifRepo, TarifRepo>()
@@ -346,6 +348,7 @@ public static class InfrastructureService
             .Configure<SmassOptions>(configuration.GetSection(SmassOptions.SECTION_NAME))
             .Configure<IgdVisitOptions>(configuration.GetSection(IgdVisitOptions.SECTION_NAME))
             .Configure<OwareOptions>(configuration.GetSection(OwareOptions.SECTION_NAME))
+            .Configure<SasetOptions>(configuration.GetSection(SasetOptions.SECTION_NAME))
             .Configure<GenericEmrLabelOutboundOptions>(configuration.GetSection(GenericEmrLabelOutboundOptions.SECTION_NAME))
             .Configure<LabOptions>(configuration.GetSection(LabOptions.SECTION_NAME))
             .Configure<StockLedgerCoexistenceOptions>(
@@ -400,6 +403,9 @@ public static class InfrastructureService
         services.AddScoped<ILabAntibioticRepo, LabAntibioticRepo>();
         services.AddScoped<ILabTestGroupDal, LabTestGroupDal>();
         services.AddScoped<ILabTestGroupRepo, LabTestGroupRepo>();
+        services.AddScoped<ILabSpecimenMasterDal, LabSpecimenMasterDal>();
+        services.AddScoped<ILabSpecimenMasterRepo, LabSpecimenMasterRepo>();
+        services.AddScoped<ILabComponentOptionDal, LabComponentOptionDal>();
 
         // PakaiBrgFeature (tb_trs_pakai, tb_trs_pakai2)
         services.AddScoped<IPakaiBrgDal, PakaiBrgDal>();

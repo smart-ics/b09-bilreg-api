@@ -30,7 +30,9 @@ public record LabResultView(
     string AmendedUserId = "",
     int FilledItemCount = 0,
     int TotalItemCount = 0,
-    bool HasPendingMandatory = false);
+    bool HasPendingMandatory = false,
+    string? SnomedSpecimenCode = null,
+    string? SatuSehatStagingStatus = null);
 
 public record LabResultItemView(
     int ItemNo,
@@ -49,7 +51,10 @@ public record LabResultItemView(
     string ReferenceRangeText,
     bool IsMandatory,
     int FlagStatus,
-    bool IsValueFilled = true);
+    bool IsValueFilled = true,
+    string? LoincCode = null,
+    string? LoincScale = null,
+    string? ResultTerminologyCode = null);
 
 public class LabResultGetHandler : IRequestHandler<LabResultGetQuery, LabResultView>
 {
@@ -123,7 +128,10 @@ public class LabResultGetHandler : IRequestHandler<LabResultGetQuery, LabResultV
                         x.ReferenceRangeText,
                         x.IsMandatory,
                         (int)x.FlagStatus,
-                        x.IsValueFilled)).ToList(),
+                        x.IsValueFilled,
+                        x.LoincCode,
+                        x.LoincScale?.ToString(),
+                        x.ResultTerminologyCode)).ToList(),
                     m.ExpertiseNote ?? string.Empty,
                     m.CriticalNote ?? string.Empty,
                     m.AmendmentReason ?? string.Empty,
@@ -132,7 +140,9 @@ public class LabResultGetHandler : IRequestHandler<LabResultGetQuery, LabResultV
                     m.AmendedUserId ?? string.Empty,
                     m.FilledItemCount,
                     m.TotalItemCount,
-                    m.HasPendingMandatory),
+                    m.HasPendingMandatory,
+                    m.SnomedSpecimenCode,
+                    m.SatuSehatStagingStatus),
                 onNone: () => empty));
     }
 

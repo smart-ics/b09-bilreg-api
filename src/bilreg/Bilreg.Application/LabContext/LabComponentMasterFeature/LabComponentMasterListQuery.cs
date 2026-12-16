@@ -14,7 +14,8 @@ public record LabComponentMasterListResponse(
     int ResultType,
     string DefaultUnit,
     bool IsSystem,
-    bool IsActive);
+    bool IsActive,
+    string? LoincScale = null);
 
 public class LabComponentMasterListHandler
     : IRequestHandler<LabComponentMasterListQuery, IEnumerable<LabComponentMasterListResponse>>
@@ -41,7 +42,8 @@ public class LabComponentMasterListHandler
             (int)x.ResultType,
             x.DefaultUnit,
             x.IsSystem,
-            x.IsActive));
+            x.IsActive,
+            x.LoincScale?.ToString()));
 
         return Task.FromResult(response);
     }

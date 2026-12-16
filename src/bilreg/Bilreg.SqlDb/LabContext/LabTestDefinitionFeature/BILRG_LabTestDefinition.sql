@@ -6,6 +6,8 @@ CREATE TABLE BILRG_LabTestDefinition (
     LabTestCode VARCHAR(20) NOT NULL CONSTRAINT DF_BILRG_LabTestDefinition_LabTestCode DEFAULT(''),
     LabTestName VARCHAR(100) NOT NULL CONSTRAINT DF_BILRG_LabTestDefinition_LabTestName DEFAULT(''),
     SpecimenType VARCHAR(30) NOT NULL CONSTRAINT DF_BILRG_LabTestDefinition_SpecimenType DEFAULT(''),
+    SpecimenId VARCHAR(10) NULL,
+    SnomedSpecimenCode VARCHAR(30) NULL,
     VacutainerType INT NOT NULL CONSTRAINT DF_BILRG_LabTestDefinition_VacutainerType DEFAULT(0),
     IsActive BIT NOT NULL CONSTRAINT DF_BILRG_LabTestDefinition_IsActive DEFAULT(0),
     ServiceType INT NOT NULL CONSTRAINT DF_BILRG_LabTestDefinition_ServiceType DEFAULT(1),

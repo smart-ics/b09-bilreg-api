@@ -153,4 +153,23 @@ public class LabTestDefinitionModelTest
         loaded.DisciplineId.Should().Be("DISC-MIK");
         loaded.TestGroupId.Should().Be("GRP-MIC");
     }
+
+    [Fact]
+    public void CreateNew_WithSpecimenIdAndSnomedCode_SetsAndPreservesSpecimenMapping()
+    {
+        var components = new[] { new LabTestComponentModel(1, "MLC0001", "", false, true) };
+
+        var model = LabTestDefinitionModel.CreateNew(
+            "LTD0001", "TR1", "T01", "Tarif Darah", "CBC", "Complete Blood Count", "Whole Blood",
+            VacutainerTypeEnum.Edta, true, "admin", new DateTime(2026, 12, 16), components, Catalog,
+            specimenId: "SPM-WB",
+            snomedSpecimenCode: "119297000");
+
+        model.SpecimenId.Should().Be("SPM-WB");
+        model.SnomedSpecimenCode.Should().Be("119297000");
+
+        var deactivated = model.Deactivate("admin2", new DateTime(2026, 12, 16, 1, 0, 0));
+        deactivated.SpecimenId.Should().Be("SPM-WB");
+        deactivated.SnomedSpecimenCode.Should().Be("119297000");
+    }
 }

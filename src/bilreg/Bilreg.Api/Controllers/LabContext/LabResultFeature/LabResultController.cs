@@ -71,7 +71,16 @@ public class LabResultController : ControllerBase
         var file = await _mediator.Send(new LabResultPdfQuery(orderId));
         return File(file.Content, file.ContentType, file.FileName);
     }
+
+    [HttpPost("stage-satusehat")]
+    public async Task<IActionResult> StageSatuSehat([FromBody] LabResultStageSatuSehatRequest request)
+    {
+        var response = await _mediator.Send(new LabResultStageSatuSehatCmd(request.OrderId));
+        return Ok(new JSendOk(response));
+    }
 }
+
+public record LabResultStageSatuSehatRequest(string OrderId);
 
 public record LabResultRecordRequest(
     string OrderId,
@@ -79,13 +88,15 @@ public record LabResultRecordRequest(
     int ResultSource,
     IEnumerable<LabResultRecordValueDto>? Values = null,
     string CriticalNote = "",
-    IEnumerable<LabResultRecordItemRequestDto>? Items = null)
+    IEnumerable<LabResultRecordItemRequestDto>? Items = null,
+    string? SnomedSpecimenCode = null)
 {
     public LabResultRecordRequest() : this("", "", 1) { }
 
     public LabResultRecordRequest(LabResultRecordCmd cmd)
         : this(cmd.OrderId, cmd.UserId, cmd.ResultSource, cmd.Values, cmd.CriticalNote, cmd.Items?.Select(i => new LabResultRecordItemRequestDto(
-            i.TestId, i.TestName, i.ComponentCode, i.ComponentName, i.ResultType, i.NumericValue, i.TextValue, i.OptionValue, i.NarrativeValue, i.Unit, i.ReferenceRangeText, i.Value, i.FlagStatus)))
+            i.TestId, i.TestName, i.ComponentCode, i.ComponentName, i.ResultType, i.NumericValue, i.TextValue, i.OptionValue, i.NarrativeValue, i.Unit, i.ReferenceRangeText, i.Value, i.FlagStatus, i.LoincCode, i.LoincScale, i.ResultTerminologyCode)),
+            cmd.SnomedSpecimenCode)
     {
     }
 
@@ -93,14 +104,17 @@ public record LabResultRecordRequest(
     {
         var valuesList = Values?.ToList() ?? new List<LabResultRecordValueDto>();
         var itemsList = Items?.Select(i => new LabResultRecordItemInputDto(
-            i.TestId, i.TestName, i.ComponentCode, i.ComponentName, i.ResultType, i.NumericValue, i.TextValue, i.OptionValue, i.NarrativeValue, i.Unit, i.ReferenceRangeText, i.Value, i.FlagStatus)).ToList();
+            i.TestId, i.TestName, i.ComponentCode, i.ComponentName, i.ResultType, i.NumericValue, i.TextValue, i.OptionValue, i.NarrativeValue, i.Unit, i.ReferenceRangeText, i.Value, i.FlagStatus, i.LoincCode, i.LoincScale, i.ResultTerminologyCode)).ToList();
 
         if (!valuesList.Any() && itemsList != null)
         {
             valuesList = itemsList.Select(i => new LabResultRecordValueDto(
                 !string.IsNullOrWhiteSpace(i.ComponentCode) ? i.ComponentCode : (i.TestId ?? string.Empty),
                 i.Value ?? i.OptionValue ?? i.NarrativeValue ?? i.TextValue ?? i.NumericValue?.ToString() ?? string.Empty,
-                i.FlagStatus
+                i.FlagStatus,
+                i.LoincCode,
+                i.LoincScale,
+                i.ResultTerminologyCode
             )).ToList();
         }
 
@@ -110,7 +124,8 @@ public record LabResultRecordRequest(
             ResultSource,
             valuesList,
             CriticalNote ?? string.Empty,
-            itemsList);
+            itemsList,
+            SnomedSpecimenCode);
     }
 
     public static implicit operator LabResultRecordRequest(LabResultRecordCmd cmd) => new(cmd);
@@ -130,7 +145,10 @@ public record LabResultRecordItemRequestDto(
     string? Unit = null,
     string? ReferenceRangeText = null,
     string? Value = null,
-    int? FlagStatus = null);
+    int? FlagStatus = null,
+    string? LoincCode = null,
+    string? LoincScale = null,
+    string? ResultTerminologyCode = null);
 
 public record LabResultVerifyRequest(
     string OrderId,
@@ -159,12 +177,13 @@ public record LabResultIngestLisRequest(
     DateTime ValidatedDate,
     IEnumerable<LabResultIngestItemDto>? Items = null,
     string CriticalNote = "",
-    string? OrderNo = null)
+    string? OrderNo = null,
+    string? SnomedSpecimenCode = null)
 {
     public LabResultIngestLisRequest() : this("", "", "", DateTime.MinValue) { }
 
     public LabResultIngestLisRequest(LabResultIngestFromLisCmd cmd)
-        : this(cmd.OrderId, cmd.LisRefNo, cmd.ValidatorName, cmd.ValidatedDate, cmd.Items, cmd.CriticalNote, cmd.OrderNo)
+        : this(cmd.OrderId, cmd.LisRefNo, cmd.ValidatorName, cmd.ValidatedDate, cmd.Items, cmd.CriticalNote, cmd.OrderNo, cmd.SnomedSpecimenCode)
     {
     }
 
@@ -177,7 +196,8 @@ public record LabResultIngestLisRequest(
             ValidatorName ?? string.Empty,
             ValidatedDate,
             Items ?? Enumerable.Empty<LabResultIngestItemDto>(),
-            CriticalNote ?? string.Empty);
+            CriticalNote ?? string.Empty,
+            SnomedSpecimenCode);
     }
 
     public static implicit operator LabResultIngestLisRequest(LabResultIngestFromLisCmd cmd) => new(cmd);

@@ -22,7 +22,9 @@ public record LabTestDefinitionDto(
     DateTime VodDate,
     int ServiceType = 1,
     string DisciplineId = "",
-    string TestGroupId = "")
+    string TestGroupId = "",
+    string? SpecimenId = null,
+    string? SnomedSpecimenCode = null)
 {
     private static readonly DateTime EmptyDate = new(3000, 1, 1);
 
@@ -49,7 +51,9 @@ public record LabTestDefinitionDto(
             model.AuditTrail.Voided.Timestamp,
             (int)model.ServiceType,
             model.DisciplineId,
-            model.TestGroupId);
+            model.TestGroupId,
+            model.SpecimenId,
+            model.SnomedSpecimenCode);
 
     public LabTestDefinitionModel ToModel(IEnumerable<LabTestComponentModel> components) =>
         new(
@@ -69,5 +73,7 @@ public record LabTestDefinitionDto(
             components,
             (LaboratoryServiceType)ServiceType,
             DisciplineId,
-            TestGroupId);
+            TestGroupId,
+            SpecimenId,
+            SnomedSpecimenCode);
 }

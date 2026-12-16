@@ -52,4 +52,35 @@ public class LabMasterController : ControllerBase
         var response = await _mediator.Send(new LabAntibioticListQuery(search));
         return Ok(new JSendOk(response));
     }
+
+    [HttpGet("specimens")]
+    public async Task<IActionResult> ListSpecimens(
+        [FromQuery] string? search = null,
+        [FromQuery] bool? isActive = null)
+    {
+        var response = await _mediator.Send(new LabSpecimenMasterListQuery(search, isActive));
+        return Ok(new JSendOk(response));
+    }
+
+    [HttpGet("specimens/{specimenId}")]
+    public async Task<IActionResult> GetSpecimen(string specimenId)
+    {
+        var response = await _mediator.Send(new LabSpecimenMasterGetQuery(specimenId));
+        return Ok(new JSendOk(response));
+    }
+
+    [HttpPost("specimens")]
+    public async Task<IActionResult> CreateSpecimen([FromBody] LabSpecimenMasterCreateCmd cmd)
+    {
+        var response = await _mediator.Send(cmd);
+        return Ok(new JSendOk(response));
+    }
+
+    [HttpPut("specimens/{specimenId}")]
+    public async Task<IActionResult> UpdateSpecimen(string specimenId, [FromBody] LabSpecimenMasterUpdateCmd cmd)
+    {
+        var effectiveCmd = cmd with { SpecimenId = specimenId };
+        var response = await _mediator.Send(effectiveCmd);
+        return Ok(new JSendOk(response));
+    }
 }

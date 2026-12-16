@@ -2,6 +2,7 @@ using System.Globalization;
 using Ardalis.GuardClauses;
 using Bilreg.Application.LabContext.LabOrderFeature;
 using Bilreg.Application.LabContext.LabResultFeature;
+using Bilreg.Domain.LabContext.LabComponentMasterFeature;
 using Bilreg.Domain.LabContext.LabOrderFeature;
 using Bilreg.Domain.LabContext.LabResultFeature;
 using Bilreg.Domain.Shared.Helpers.CommonValueObjects;
@@ -17,7 +18,9 @@ public record LabResultIngestItemDto(
     string Value,
     string Unit = "",
     string ReferenceRangeText = "",
-    string Flag = "");
+    string Flag = "",
+    string? LoincCode = null,
+    string? ResultTerminologyCode = null);
 
 public record LabResultIngestFromLisCmd(
     string OrderId,
@@ -25,7 +28,8 @@ public record LabResultIngestFromLisCmd(
     string ValidatorName,
     DateTime ValidatedDate,
     IEnumerable<LabResultIngestItemDto> Items,
-    string CriticalNote = "") : IRequest
+    string CriticalNote = "",
+    string? SnomedSpecimenCode = null) : IRequest
 {
     public string OrderNo => OrderId;
 
@@ -35,8 +39,9 @@ public record LabResultIngestFromLisCmd(
         string validatorName,
         DateTime validatedDate,
         string criticalNote,
-        IEnumerable<LabResultIngestItemDto> items)
-        : this(orderId, lisRefNo, validatorName, validatedDate, items, criticalNote)
+        IEnumerable<LabResultIngestItemDto> items,
+        string? snomedSpecimenCode = null)
+        : this(orderId, lisRefNo, validatorName, validatedDate, items, criticalNote, snomedSpecimenCode)
     {
     }
 }
@@ -116,8 +121,16 @@ public class LabResultIngestFromLisHandler : IRequestHandler<LabResultIngestFrom
                 var (numVal, textVal, optVal, narrVal) = ParseIncomingValue(line.ResultType, lisItem.Value);
 
                 var flag = isValueFilled
-                    ? MapLisFlag(lisItem.Flag) ?? LabResultFlagging.Compute(line.ResultType, numVal, refRange)
+                    ? MapLisFlag(lisItem.Flag) ?? LabResultFlagging.Compute(line.ResultType, numVal, textVal, optVal, refRange)
                     : LabResultFlagEnum.Normal;
+
+                var loincCode = !string.IsNullOrWhiteSpace(lisItem.LoincCode)
+                    ? lisItem.LoincCode.Trim()
+                    : line.LoincCode;
+
+                var resultTerminologyCode = isValueFilled
+                    ? ResolveLisResultTerminologyCode(lisItem.ResultTerminologyCode, line, flag, numVal, refRange, optVal, textVal)
+                    : null;
 
                 resultItems.Add(new LabResultItemModel(
                     itemNo++,
@@ -136,7 +149,10 @@ public class LabResultIngestFromLisHandler : IRequestHandler<LabResultIngestFrom
                     refRange,
                     line.IsMandatory,
                     flag,
-                    isValueFilled));
+                    isValueFilled,
+                    loincCode,
+                    line.LoincScale,
+                    resultTerminologyCode));
             }
             else if (existingItemByTestAndComponentId.TryGetValue($"{line.TestDefinitionId}|{line.ComponentId}", out var existingItem) && HasValue(existingItem))
             {
@@ -157,7 +173,10 @@ public class LabResultIngestFromLisHandler : IRequestHandler<LabResultIngestFrom
                     existingItem.ReferenceRangeText,
                     line.IsMandatory,
                     existingItem.FlagStatus,
-                    existingItem.IsValueFilled));
+                    existingItem.IsValueFilled,
+                    existingItem.LoincCode ?? line.LoincCode,
+                    existingItem.LoincScale ?? line.LoincScale,
+                    existingItem.ResultTerminologyCode));
             }
             else
             {
@@ -179,9 +198,16 @@ public class LabResultIngestFromLisHandler : IRequestHandler<LabResultIngestFrom
                     line.ReferenceRangeText,
                     line.IsMandatory,
                     LabResultFlagEnum.Normal,
-                    IsValueFilled: false));
+                    IsValueFilled: false,
+                    LoincCode: line.LoincCode,
+                    LoincScale: line.LoincScale));
             }
         }
+
+        var snomedSpecimenCode = !string.IsNullOrWhiteSpace(request.SnomedSpecimenCode)
+            ? request.SnomedSpecimenCode.Trim()
+            : order.Items.Select(i => i.SnomedSpecimenCode).FirstOrDefault(s => !string.IsNullOrWhiteSpace(s))
+              ?? (existingDoc.HasValue ? existingDoc.Value.SnomedSpecimenCode : null);
 
         var expertiseNote = existingDoc.HasValue ? existingDoc.Value.ExpertiseNote : "";
         var audit = new AuditInfoType(request.ValidatorName, validatedDate);
@@ -192,7 +218,8 @@ public class LabResultIngestFromLisHandler : IRequestHandler<LabResultIngestFrom
             validatedDate,
             audit,
             request.CriticalNote,
-            expertiseNote);
+            expertiseNote,
+            snomedSpecimenCode);
 
         // Update order status to Verified
         if (order.LabOrderStatus == LabOrderStatusEnum.Charged || order.LabOrderStatus == LabOrderStatusEnum.Collected)
@@ -219,6 +246,41 @@ public class LabResultIngestFromLisHandler : IRequestHandler<LabResultIngestFrom
         trans.Complete();
 
         return Task.CompletedTask;
+    }
+
+    private static string? ResolveLisResultTerminologyCode(
+        string? lisResultTerminologyCode,
+        LabResultScaffoldLine line,
+        LabResultFlagEnum flag,
+        decimal numericValue,
+        string refRange,
+        string optionValue,
+        string textValue)
+    {
+        if (!string.IsNullOrWhiteSpace(lisResultTerminologyCode))
+            return lisResultTerminologyCode.Trim();
+
+        if (line.LoincScale == LoincScaleEnum.Narrative)
+            return null;
+
+        if (line.LoincScale == LoincScaleEnum.Quantitative)
+            return LabResultTerminologyMapper.ToHl7ObservationInterpretation(flag, numericValue, refRange);
+
+        if ((line.LoincScale == LoincScaleEnum.Nominal || line.LoincScale == LoincScaleEnum.Ordinal) && line.Options is { Count: > 0 })
+        {
+            var candidate = !string.IsNullOrWhiteSpace(optionValue) ? optionValue.Trim() : textValue.Trim();
+            if (candidate.Length > 0)
+            {
+                var matched = line.Options.FirstOrDefault(o =>
+                    o.IsActive &&
+                    (string.Equals(o.OptionValue, candidate, StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(o.OptionLabel, candidate, StringComparison.OrdinalIgnoreCase)));
+                if (matched != null && !string.IsNullOrWhiteSpace(matched.TerminologyCode))
+                    return matched.TerminologyCode.Trim();
+            }
+        }
+
+        return null;
     }
 
     private static LabResultFlagEnum? MapLisFlag(string? flag)

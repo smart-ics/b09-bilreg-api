@@ -37,6 +37,7 @@ public class LabResultDocumentDal : ILabResultDocumentDal
                 RecordedDate, RecordedUserId, VerifiedDate, VerifiedUserId,
                 AmendmentReason, AmendedDate, AmendedUserId, PreviousVersionId,
                 ExpertiseNote, CriticalNote,
+                SnomedSpecimenCode, SatuSehatStagingStatus,
                 CrtUser, CrtDate, UpdUser, UpdDate, VodUser, VodDate)
             VALUES (
                 @ResultDocumentId, @OrderId, @VersionNo, @IsCurrentVersion,
@@ -44,6 +45,7 @@ public class LabResultDocumentDal : ILabResultDocumentDal
                 @RecordedDate, @RecordedUserId, @VerifiedDate, @VerifiedUserId,
                 @AmendmentReason, @AmendedDate, @AmendedUserId, @PreviousVersionId,
                 @ExpertiseNote, @CriticalNote,
+                @SnomedSpecimenCode, @SatuSehatStagingStatus,
                 @CrtUser, @CrtDate, @UpdUser, @UpdDate, @VodUser, @VodDate)
             """;
 
@@ -70,6 +72,8 @@ public class LabResultDocumentDal : ILabResultDocumentDal
                 PreviousVersionId = @PreviousVersionId,
                 ExpertiseNote = @ExpertiseNote,
                 CriticalNote = @CriticalNote,
+                SnomedSpecimenCode = @SnomedSpecimenCode,
+                SatuSehatStagingStatus = @SatuSehatStagingStatus,
                 CrtUser = @CrtUser, CrtDate = @CrtDate,
                 UpdUser = @UpdUser, UpdDate = @UpdDate,
                 VodUser = @VodUser, VodDate = @VodDate
@@ -100,6 +104,7 @@ public class LabResultDocumentDal : ILabResultDocumentDal
                 aa.RecordedDate, aa.RecordedUserId, aa.VerifiedDate, aa.VerifiedUserId,
                 aa.AmendmentReason, aa.AmendedDate, aa.AmendedUserId, aa.PreviousVersionId,
                 aa.ExpertiseNote, aa.CriticalNote,
+                aa.SnomedSpecimenCode, aa.SatuSehatStagingStatus,
                 aa.CrtUser, aa.CrtDate, aa.UpdUser, aa.UpdDate, aa.VodUser, aa.VodDate
             FROM BILRG_LabResultDocument aa
             WHERE aa.ResultDocumentId = @ResultDocumentId
@@ -121,6 +126,7 @@ public class LabResultDocumentDal : ILabResultDocumentDal
                 aa.RecordedDate, aa.RecordedUserId, aa.VerifiedDate, aa.VerifiedUserId,
                 aa.AmendmentReason, aa.AmendedDate, aa.AmendedUserId, aa.PreviousVersionId,
                 aa.ExpertiseNote, aa.CriticalNote,
+                aa.SnomedSpecimenCode, aa.SatuSehatStagingStatus,
                 aa.CrtUser, aa.CrtDate, aa.UpdUser, aa.UpdDate, aa.VodUser, aa.VodDate
             FROM BILRG_LabResultDocument aa
             WHERE aa.OrderId = @OrderId
@@ -155,6 +161,8 @@ public class LabResultDocumentDal : ILabResultDocumentDal
         dp.AddParam("@PreviousVersionId", dto.PreviousVersionId, SqlDbType.VarChar);
         dp.AddParam("@ExpertiseNote", dto.ExpertiseNote, SqlDbType.VarChar);
         dp.AddParam("@CriticalNote", dto.CriticalNote, SqlDbType.VarChar);
+        dp.AddParam("@SnomedSpecimenCode", (object?)dto.SnomedSpecimenCode ?? DBNull.Value, SqlDbType.VarChar);
+        dp.AddParam("@SatuSehatStagingStatus", (object?)dto.SatuSehatStagingStatus ?? DBNull.Value, SqlDbType.VarChar);
         dp.AddParam("@CrtUser", dto.CrtUser, SqlDbType.VarChar);
         dp.AddParam("@CrtDate", dto.CrtDate, SqlDbType.DateTime);
         dp.AddParam("@UpdUser", dto.UpdUser, SqlDbType.VarChar);

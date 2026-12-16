@@ -29,37 +29,40 @@ public class LabResultVerifyHandler : IRequestHandler<LabResultVerifyCmd>
     private readonly ICurrentUserContext _currentUser;
     private readonly IEmrLabelOutboundEnqueueService? _emrLabelEnqueueService;
     private readonly ILabEmrLabelPayloadBuilder? _emrLabelPayloadBuilder;
+    private readonly ISasetResultLabOutboundService? _sasetOutboundService;
 
     public LabResultVerifyHandler(
         ILabOrderRepo labOrderRepo,
         ILabResultDocumentRepo labResultDocumentRepo,
         ICurrentUserContext currentUser,
         IEmrLabelOutboundEnqueueService? emrLabelEnqueueService,
-        ILabEmrLabelPayloadBuilder? emrLabelPayloadBuilder)
+        ILabEmrLabelPayloadBuilder? emrLabelPayloadBuilder,
+        ISasetResultLabOutboundService? sasetOutboundService = null)
     {
         _labOrderRepo = labOrderRepo;
         _labResultDocumentRepo = labResultDocumentRepo;
         _currentUser = currentUser;
         _emrLabelEnqueueService = emrLabelEnqueueService;
         _emrLabelPayloadBuilder = emrLabelPayloadBuilder;
+        _sasetOutboundService = sasetOutboundService;
     }
 
     public LabResultVerifyHandler(
         ILabOrderRepo labOrderRepo,
         ILabResultDocumentRepo labResultDocumentRepo,
         ICurrentUserContext currentUser)
-        : this(labOrderRepo, labResultDocumentRepo, currentUser, null, null)
+        : this(labOrderRepo, labResultDocumentRepo, currentUser, null, null, null)
     {
     }
 
     public LabResultVerifyHandler(
         ILabOrderRepo labOrderRepo,
         ILabResultDocumentRepo labResultDocumentRepo)
-        : this(labOrderRepo, labResultDocumentRepo, null!, null, null)
+        : this(labOrderRepo, labResultDocumentRepo, null!, null, null, null)
     {
     }
 
-    public Task Handle(LabResultVerifyCmd request, CancellationToken cancellationToken)
+    public async Task Handle(LabResultVerifyCmd request, CancellationToken cancellationToken)
     {
         Guard.Against.NullOrWhiteSpace(request.OrderId, nameof(request.OrderId));
         Guard.Against.NullOrWhiteSpace(request.VerifiedUserId, nameof(request.VerifiedUserId));
@@ -95,13 +98,43 @@ public class LabResultVerifyHandler : IRequestHandler<LabResultVerifyCmd>
         result.Verify(request.VerifiedUserId, verifiedAt, request.ExpertiseNote, auditUserId);
         order.MarkVerified(auditUserId, verifiedAt);
 
+        if (result.IsTerminologyComplete())
+        {
+            if (_sasetOutboundService is not null)
+            {
+                var icsId = !string.IsNullOrWhiteSpace(order.BillingTindakanId)
+                    ? order.BillingTindakanId
+                    : order.OrderId;
+
+                var stageResult = await TryStageSatuSehatAsync(icsId, cancellationToken);
+                if (stageResult.IsSuccess)
+                    result.MarkSatuSehatStaged();
+                else
+                    result.MarkSatuSehatStagingFailed();
+            }
+        }
+        else
+        {
+            result.MarkSatuSehatPendingMapping();
+        }
+
         using var trans = TransHelper.NewScope();
         _labOrderRepo.SaveChanges(order);
         _labResultDocumentRepo.SaveChanges(result);
         EnqueueEmrLabelIfEligible(order, result);
         trans.Complete();
+    }
 
-        return Task.CompletedTask;
+    private async Task<SasetStageResult> TryStageSatuSehatAsync(string icsId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await _sasetOutboundService!.StageLabResultAsync(icsId, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            return new SasetStageResult(false, ex.Message);
+        }
     }
 
     private void EnqueueEmrLabelIfEligible(LabOrderModel order, LabResultDocumentModel result)
