@@ -183,6 +183,7 @@ public static class InfrastructureService
             .AddScoped<IDoctorServiceGateway, DoctorServiceGateway>()
             .AddScoped<IPatientAdministrationGateway, PatientAdministrationGateway>()
             .AddScoped<IWardAccommodationGateway, WardAccommodationGateway>()
+            .AddScoped<IEmrOpnameRequestGateway, EmrOpnameRequestGateway>()
             .AddScoped<IBangsalByKelasDkDal, BangsalByKelasDkDal>()
             .AddScoped<IAdmisiRanapRolloutDal, AdmisiRanapRolloutDal>()
             .AddScoped<IAdmissionQueueRolloutDal, AdmissionQueueRolloutDal>()

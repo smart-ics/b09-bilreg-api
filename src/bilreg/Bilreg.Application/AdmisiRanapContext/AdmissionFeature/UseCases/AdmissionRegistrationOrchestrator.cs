@@ -91,6 +91,7 @@ public class AdmissionRegistrationOrchestrator : IAdmissionRegistrationOrchestra
     private readonly IWaitingListRepo _waitingListRepo;
     private readonly IPasienTrackerInpatientCoordinator _trackerCoordinator;
     private readonly IWardCockpitEventPublisher _wardCockpitEventPublisher;
+    private readonly IEmrOpnameRequestGateway? _emrOpnameGateway;
     private readonly ILogger<AdmissionRegistrationOrchestrator> _logger;
 
     public AdmissionRegistrationOrchestrator(
@@ -119,7 +120,8 @@ public class AdmissionRegistrationOrchestrator : IAdmissionRegistrationOrchestra
         IRegDal? regDal = null,
         ILogger<AdmissionRegistrationOrchestrator>? logger = null,
         IInpatientOrderRepo? inpatientOrderRepo = null,
-        IWardCockpitEventPublisher? wardCockpitEventPublisher = null)
+        IWardCockpitEventPublisher? wardCockpitEventPublisher = null,
+        IEmrOpnameRequestGateway? emrOpnameGateway = null)
     {
         _admissionRepo = admissionRepo;
         _opnameRequestRepo = opnameRequestRepo;
@@ -147,6 +149,7 @@ public class AdmissionRegistrationOrchestrator : IAdmissionRegistrationOrchestra
         _logger = logger ?? NullLogger<AdmissionRegistrationOrchestrator>.Instance;
         _inpatientOrderRepo = inpatientOrderRepo;
         _wardCockpitEventPublisher = wardCockpitEventPublisher ?? new NullWardCockpitEventPublisher();
+        _emrOpnameGateway = emrOpnameGateway;
     }
 
     public async Task<AdmProcessAdmissionResponse> ProcessOpnameRequest(
@@ -185,6 +188,8 @@ public class AdmissionRegistrationOrchestrator : IAdmissionRegistrationOrchestra
             }
 
             RecordTrackerRegistrationGracefully(order, admission.RegId, occurredAt);
+
+            await RealizeEmrOpnameRequestGracefully(order, admission.RegId, cancellationToken);
 
             await _publisher.PublishRanapCreatedAsync(admission.RegId, cancellationToken);
 
@@ -273,6 +278,8 @@ public class AdmissionRegistrationOrchestrator : IAdmissionRegistrationOrchestra
             }
 
             RecordTrackerRegistrationGracefully(order, admission.RegId, occurredAt);
+
+            await RealizeEmrOpnameRequestGracefully(order, admission.RegId, cancellationToken);
 
             await _publisher.PublishRanapCreatedAsync(admission.RegId, cancellationToken);
 
@@ -400,6 +407,8 @@ public class AdmissionRegistrationOrchestrator : IAdmissionRegistrationOrchestra
 
         RecordTrackerRegistrationGracefully(order, admission.RegId, occurredAt);
 
+        await RealizeEmrOpnameRequestGracefully(order, admission.RegId, cancellationToken);
+
         await _publisher.PublishRanapCreatedAsync(admission.RegId, cancellationToken);
 
         var waitingListId = await PlaceWaitingListGracefully(
@@ -458,6 +467,32 @@ public class AdmissionRegistrationOrchestrator : IAdmissionRegistrationOrchestra
                 "Registrasi ranap {RegId} berhasil dibuat, namun otomasi waiting list mengalami kendala: {ErrorMessage}",
                 admission.RegId, ex.Message);
             return null;
+        }
+    }
+
+    private async Task RealizeEmrOpnameRequestGracefully(
+        InpatientOrderModel order,
+        string regId,
+        CancellationToken cancellationToken)
+    {
+        if (_emrOpnameGateway is null)
+            return;
+
+        if (!order.ExternalSystemSource.StartsWith("EMR_", StringComparison.OrdinalIgnoreCase))
+            return;
+
+        if (string.IsNullOrWhiteSpace(order.ExternalReferenceId) || order.ExternalReferenceId == "-")
+            return;
+
+        try
+        {
+            await _emrOpnameGateway.RealizeAsync(order.ExternalReferenceId, regId, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex,
+                "Registrasi ranap {RegId} berhasil dibuat, namun realisasi Opname Request EMR ({ExternalSystemSource}, {ExternalReferenceId}) mengalami kendala: {ErrorMessage}",
+                regId, order.ExternalSystemSource, order.ExternalReferenceId, ex.Message);
         }
     }
 
