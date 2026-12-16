@@ -199,6 +199,9 @@ public static class PresentationService
             options.AddPolicy(LabConfigPolicies.PolicyName, policy =>
                 policy.RequireAuthenticatedUser()
                     .AddRequirements(new CaseInsensitiveRoleRequirement(LabConfigPolicies.AllowedRoles)));
+            options.AddPolicy(ReturBeliSupervisorPolicies.PolicyName, policy =>
+                policy.RequireAuthenticatedUser()
+                    .AddRequirements(new CaseInsensitiveRoleRequirement(ReturBeliSupervisorPolicies.AllowedRoles)));
         });
         services.AddScoped<IAuthorizationHandler, PermissionAuthorizationHandler>();
         services.AddScoped<IAuthorizationHandler, CaseInsensitiveRoleAuthorizationHandler>();
