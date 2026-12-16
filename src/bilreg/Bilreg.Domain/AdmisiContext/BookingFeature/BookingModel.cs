@@ -157,31 +157,41 @@ public class BookingModel : IBookingKey
         NoAntrian = noAntrian;
     }
 
-    public void ResolvePasienId(PasienModel pasien)
+    public void ResolvePasienId(PasienModel pasien, bool isOverrideMismatch = false)
     {
-        var hasTglLahir = Person.TglLahir != new DateOnly(3000, 1, 1);
+        if (HasBeenRegistered())
+            throw new InvalidOperationException($"Booking {BookingId} sudah diregistrasi ({Reg.RegId}).");
 
-        var isValid = hasTglLahir
-            ? Person.IsSimilar(pasien.Person)
-            : Person.IsSimilarName(pasien.Person);
+        if (IsVoided())
+            throw new InvalidOperationException($"Booking {BookingId} sudah dibatalkan (void).");
 
-        if (!isValid)
+        if (!isOverrideMismatch)
         {
-            var rsInfo = hasTglLahir
-                ? $"Tgl Lahir = {pasien.Person.TglLahir:yyyy-MM-dd} - Nama = {pasien.Person.PersonName}"
-                : $"Nama = {pasien.Person.PersonName}";
+            var hasTglLahir = Person.TglLahir != new DateOnly(3000, 1, 1);
 
-            var bookingInfo = hasTglLahir
-                ? $"Tgl Lahir = {Person.TglLahir:yyyy-MM-dd} - Nama = {Person.PersonName}"
-                : $"Nama = {Person.PersonName}";
+            var isValid = hasTglLahir
+                ? Person.IsSimilar(pasien.Person)
+                : Person.IsSimilarName(pasien.Person);
 
-            throw new ArgumentException(
-                $"Pasien terpilih tidak sesuai dengan booking. " +
-                $"Data RS : {rsInfo}. " +
-                $"Data Booking : {bookingInfo}");
+            if (!isValid)
+            {
+                var rsInfo = hasTglLahir
+                    ? $"Tgl Lahir = {pasien.Person.TglLahir:yyyy-MM-dd} - Nama = {pasien.Person.PersonName}"
+                    : $"Nama = {pasien.Person.PersonName}";
+
+                var bookingInfo = hasTglLahir
+                    ? $"Tgl Lahir = {Person.TglLahir:yyyy-MM-dd} - Nama = {Person.PersonName}"
+                    : $"Nama = {Person.PersonName}";
+
+                throw new ArgumentException(
+                    $"Pasien terpilih tidak sesuai dengan booking. " +
+                    $"Data RS : {rsInfo}. " +
+                    $"Data Booking : {bookingInfo}");
+            }
         }
 
         PasienId = pasien.PasienId;
+        Reg = new RegReff(Reg.RegId, pasien.PasienId, pasien.Person.PersonName);
     }
     public void AssignReg(RegModel reg)
     {
@@ -206,6 +216,8 @@ public class BookingModel : IBookingKey
     }
     public bool HasBeenRegistered() 
         => Reg.RegId is not ("" or "-");
+    public bool IsVoided()
+        => AuditTrail.IsVoided;
     #endregion
 }
 

@@ -327,7 +327,7 @@ public sealed class AdmisiRajalPatientContextHandler :
     {
         var period = new Periode(businessDate.ToDateTime(TimeOnly.MinValue));
         return _bookingRepo.ListDataTglBerobat(period)
-            .Where(x => IsInternalPatientId(x.Reg.PasienId))
+            .Where(x => IsAllowedBookingPatientId(x.Reg.PasienId))
             .Where(x => BookingMatches(x, keyword)
                 || (Real(x.Reg.PasienId) is { } pid && directPatientIdSet.Contains(pid)))
             .DistinctBy(x => x.BookingId, StringComparer.OrdinalIgnoreCase)
@@ -399,7 +399,8 @@ public sealed class AdmisiRajalPatientContextHandler :
         var maybe = _bookingRepo.LoadEntity(BookingModel.Key(id));
         if (!maybe.HasValue
             || maybe.Value.TglBerobat != businessDate
-            || !IsInternalPatientId(maybe.Value.Reg.PasienId))
+            || !IsAllowedBookingPatientId(maybe.Value.PasienId)
+            || !IsAllowedBookingPatientId(maybe.Value.Reg.PasienId))
             return null;
         var booking = maybe.Value.ToSearchView();
         var registrationId = Real(booking.Reg.RegId);
@@ -477,11 +478,14 @@ public sealed class AdmisiRajalPatientContextHandler :
             || EqualsNormalized(booking.Reg.PasienId, keyword)
             || matchedByResolvedPatientId;
         var hasRegistration = Real(booking.Reg.RegId) is not null;
+        var needsResolvePasien = !hasRegistration && Real(booking.Reg.PasienId) is null;
         var today = booking.TglBerobat == businessDate;
         var rank = Rank(exact, suggested, hasRegistration, today, booking.Person.PersonName, keyword, false);
-        var warnings = hasRegistration
-            ? new[] { $"Booking already registered as {booking.Reg.RegId}" }
-            : [];
+        string[] warnings = hasRegistration
+            ? [$"Booking already registered as {booking.Reg.RegId}"]
+            : needsResolvePasien
+                ? ["Booking belum memiliki PasienId (RM). Perlu ResolvePasien sebelum registrasi."]
+                : [];
         return new AdmisiRajalPatientContextResult(
             PatientContextKind.Booking,
             booking.BookingId,
@@ -496,7 +500,7 @@ public sealed class AdmisiRajalPatientContextHandler :
             booking.JamPraktek.ToString("HH:mm"),
             booking.Layanan.LayananName,
             booking.Dokter.PpaName,
-            hasRegistration ? "Registered" : today ? "Ready" : "Historical",
+            hasRegistration ? "Registered" : needsResolvePasien ? "NeedsResolvePasien" : today ? "Ready" : "Historical",
             booking.BookingId,
             Real(booking.Reg.RegId),
             exact ? "ExactIdentifier" : "PatientName",
@@ -644,6 +648,9 @@ public sealed class AdmisiRajalPatientContextHandler :
     private static bool IsInternalPatientId(string? patientId) =>
         Real(patientId) is { } id
         && !id.Contains('x', StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsAllowedBookingPatientId(string? patientId) =>
+        Real(patientId) is null || IsInternalPatientId(patientId);
 
     private static string? Mask(string? value, int visibleSuffix)
     {
