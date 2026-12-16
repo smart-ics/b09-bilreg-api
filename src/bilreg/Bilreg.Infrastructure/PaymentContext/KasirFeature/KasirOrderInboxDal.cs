@@ -33,10 +33,13 @@ public class KasirOrderInboxDal : IKasirOrderInboxDal
             SELECT ra.RegId, ra.RegDate
             FROM BILRG_RegAktif ra WITH (NOLOCK)
             LEFT JOIN ta_registrasi reg WITH (NOLOCK) ON ra.RegId = reg.fs_kd_reg
+            LEFT JOIN ta_tipe_jaminan tj WITH (NOLOCK) ON COALESCE(NULLIF(reg.fs_kd_tipe_jaminan, ''), ra.TipeJaminanId) = tj.fs_kd_tipe_jaminan
+            LEFT JOIN ta_jaminan j WITH (NOLOCK) ON tj.fs_kd_jaminan = j.fs_kd_jaminan
             WHERE ra.JenisReg <> '1'
               AND (CONVERT(VARCHAR(10), ra.RegDate, 120) = @TargetDate OR reg.fd_tgl_masuk = @TargetDate)
               AND (reg.fd_tgl_keluar IS NULL OR reg.fd_tgl_keluar = '' OR reg.fd_tgl_keluar = '3000-01-01')
-              AND (reg.fd_tgl_void = '3000-01-01' OR reg.fd_tgl_void IS NULL OR reg.fd_tgl_void = '');
+              AND (reg.fd_tgl_void = '3000-01-01' OR reg.fd_tgl_void IS NULL OR reg.fd_tgl_void = '')
+              AND (COALESCE(NULLIF(reg.fs_kd_tipe_jaminan, ''), ra.TipeJaminanId, '') = '' OR j.fs_kd_cara_bayar_dk = '1');
 
             -- 1. Order Tagihan Pasien Selesai Layanan (ta_registrasi3 alokasi BYKAS)
             SELECT
@@ -72,7 +75,7 @@ public class KasirOrderInboxDal : IKasirOrderInboxDal
 
             UNION ALL
 
-            -- 2. Order Setoran Deposit (Pasien Belum Keluar - Rawat Inap)
+            -- 2. Order Setoran Deposit (Pasien Belum Keluar - Lintas Layanan)
             SELECT
                 dep.fs_kd_trs AS OrderId,
                 'PENERIMAAN' AS [Type],
@@ -86,7 +89,7 @@ public class KasirOrderInboxDal : IKasirOrderInboxDal
                 ISNULL(lay.fs_nm_layanan, '-') AS UnitName,
                 ISNULL(tj.fs_nm_tipe_jaminan, 'UMUM/MANDIRI') AS PenjaminName
             FROM ta_trs_deposit dep WITH (NOLOCK)
-            INNER JOIN BILRG_RegAktif ra WITH (NOLOCK) ON dep.fs_kd_reg = ra.RegId AND ra.JenisReg = '1'
+            INNER JOIN BILRG_RegAktif ra WITH (NOLOCK) ON dep.fs_kd_reg = ra.RegId
             LEFT JOIN ta_registrasi reg WITH (NOLOCK) ON dep.fs_kd_reg = reg.fs_kd_reg
             LEFT JOIN tc_mr mr WITH (NOLOCK) ON reg.fs_mr = mr.fs_mr
             LEFT JOIN ta_layanan lay WITH (NOLOCK) ON reg.fs_kd_layanan = lay.fs_kd_layanan

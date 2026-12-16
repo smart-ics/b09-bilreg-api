@@ -489,7 +489,7 @@ public sealed class AdmisiRajalPatientContextHandler :
             Real(booking.Reg.PasienId),
             booking.Person.TglLahir.ToString("yyyy-MM-dd"),
             booking.Person.Gender,
-            booking.Person.Alamat.Kota,
+            BuildLocality(booking.Person.Alamat),
             null,
             Mask(booking.Person.Contact.ContactDetail, 4),
             booking.TglBerobat.ToString("yyyy-MM-dd"),
@@ -558,7 +558,7 @@ public sealed class AdmisiRajalPatientContextHandler :
             patient.PasienId,
             patient.Person.TglLahir.ToString("yyyy-MM-dd"),
             patient.Person.Gender,
-            patient.Person.Alamat.Kota,
+            BuildLocality(patient.Person.Alamat),
             Mask(nik ?? patient.Person.Identity.NomorId, 4),
             Mask(patient.Person.Contact.ContactDetail, 4),
             null,
@@ -631,6 +631,15 @@ public sealed class AdmisiRajalPatientContextHandler :
 
     private static string? Real(string? value) =>
         string.IsNullOrWhiteSpace(value) || value.Trim() == "-" ? null : value.Trim();
+
+    private static string? BuildLocality(AlamatType alamat)
+    {
+        var parts = alamat.Alamat
+            .Select(Real)
+            .Where(x => x is not null)
+            .ToArray();
+        return parts.Length == 0 ? null : string.Join(" ", parts);
+    }
 
     private static bool IsInternalPatientId(string? patientId) =>
         Real(patientId) is { } id

@@ -969,6 +969,74 @@ public class PenjualanCommandTest
         child2.BrgId.Should().Be("BRG02");
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CreateWalkIn_throws_when_racik_has_no_components(bool useEmptyList)
+    {
+        // Arrange
+        var sut = new PenjualanCreateWalkInHandler(_penjualanRepo, _pricingPort, _auth);
+
+        var items = new List<PenjualanWalkInItemInput>
+        {
+            new(
+                BrgId: "",
+                BrgName: "Puyer Kosong",
+                SatuanId: "BKS",
+                SatuanName: "Bungkus",
+                Qty: 10m,
+                IsRacik: true,
+                RacikComponents: useEmptyList ? Array.Empty<PenjualanDirectRacikComponentInput>() : null)
+        };
+
+        var cmd = new PenjualanCreateWalkInCmd(
+            UserId: "KASIR01",
+            PembeliName: "Tn. Andi",
+            LayananId: "APT_OTC",
+            Items: items);
+
+        // Act & Assert
+        var act = () => sut.Handle(cmd, default);
+        await act.Should().ThrowAsync<ApotekDomainException>()
+            .WithMessage("*wajib memiliki minimal satu komponen bahan*");
+    }
+
+    [Fact]
+    public async Task CreateFromTelaah_throws_when_racik_has_no_components()
+    {
+        // Arrange
+        var reg = SeedReg("REG_RCK_EMPTY", "00000", isRanap: false);
+        var brg = BrgObatType.Default with { BrgId = "RACIK", BrgName = "Puyer Kosong" };
+        var etiket = EtiketType.Default with { Signa = "3x1", Instruction = "Sesudah makan", Note = "" };
+        var emptyRacikObat = ResepObatType.CreateRacik(1, brg, SatuanType.Default, 10m, 0, etiket);
+        var resep = new ResepModel(
+            "RSP_RCK_EMPTY",
+            reg.ToReff(),
+            BodyMetricType.Default(),
+            new DokterReff(reg.Dokter.PpaId, reg.Dokter.PpaName),
+            new LayananReff(reg.Layanan.LayananId, reg.Layanan.LayananName),
+            UrgenitasType.Default,
+            TipeBrgType.Default.ToReff(),
+            0,
+            "Resep Racik Kosong",
+            AuditTrailType.Default,
+            [emptyRacikObat]);
+        _resepRepo.SaveChanges(resep);
+
+        SeedTelaah("RSP_RCK_EMPTY", "REG_RCK_EMPTY", TelaahStatusEnum.Approved,
+            ("RACIK", "Puyer Kosong", 10m, TelaahDispositionEnum.AcceptedAsPrescribed));
+
+        var sut = new PenjualanCreateFromTelaahHandler(
+            _penjualanRepo, _telaahRepo, _resepRepo, _regRepo, _pricingPort, _billingChargePort, _auth, _fornasCheckPort);
+
+        var cmd = new PenjualanCreateFromTelaahCmd("USER01", "RSP_RCK_EMPTY");
+
+        // Act & Assert
+        var act = () => sut.Handle(cmd, default);
+        await act.Should().ThrowAsync<ApotekDomainException>()
+            .WithMessage("*wajib memiliki minimal satu komponen bahan*");
+    }
+
     #endregion
 
     #region 4. PenjualanVoidCmd Tests
@@ -1212,6 +1280,36 @@ public class PenjualanCommandTest
 
         await sut.Handle(new PenjualanVoidCmd("USER01", penjualanId, "Batal OTC"), default);
         _penjualanRepo.LoadEntity(new PenjualanKey(penjualanId)).Value.IsVoid.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Void_rejected_when_obat_sudah_diserahkan_leaves_repo_and_billing_untouched()
+    {
+        var reg = SeedReg("REG032", "00000", isRanap: true);
+        var createHandler = new PenjualanCreateDirectHandler(
+            _penjualanRepo, _regRepo, _pricingPort, _billingChargePort, _auth);
+        var penjualanId = await createHandler.Handle(new PenjualanCreateDirectCmd(
+            UserId: "USER01",
+            RegId: reg.RegId,
+            DokterId: "DOK01",
+            LayananId: "APT01",
+            Items: new[]
+            {
+                new PenjualanDirectItemInput("BRG01", "Obat", "TAB", "Tablet", 1, CustomHargaSatuan: 5000m)
+            }), default);
+
+        var handoverHandler = new PenjualanUpdateHandoverInfoHandler(_penjualanRepo, _auth);
+        await handoverHandler.Handle(new PenjualanUpdateHandoverInfoCmd(
+            "USER01", penjualanId, new DateTime(2026, 12, 15), "10:30:00", "FARMASI1", "DI2730001A"), default);
+
+        var sut = new PenjualanVoidHandler(_penjualanRepo, _permissionPort, _billingChargePort, _auth);
+
+        var act = () => sut.Handle(new PenjualanVoidCmd("USER01", penjualanId, "Batal"), default);
+        await act.Should().ThrowAsync<ApotekDomainException>()
+            .WithMessage("*sudah diserahkan ke pasien*");
+
+        _penjualanRepo.LoadEntity(new PenjualanKey(penjualanId)).Value.IsVoid.Should().BeFalse();
+        _billingChargePort.CancelledCharges.Should().BeEmpty();
     }
 
     [Fact]

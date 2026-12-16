@@ -50,6 +50,7 @@ public class TdkListTindakanJualHandlerTest
         response.TransaksiId.Should().Be("TRX-001");
         response.Qty.Should().Be(3);
         response.Qty.Should().NotBe(0);
+        response.OrderTdkId.Should().Be("ORD-001");
     }
 
     [Fact]

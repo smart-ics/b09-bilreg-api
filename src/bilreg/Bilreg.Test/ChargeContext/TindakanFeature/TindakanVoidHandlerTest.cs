@@ -7,12 +7,15 @@ using Bilreg.Application.PaymentContext.TrsBillingFeature;
 using Bilreg.Application.Shared.AuditLogFeature;
 using Bilreg.Application.Shared.BillingLockFeature;
 using Bilreg.Application.Shared.EmrLabelFeature;
+using Bilreg.Application.Shared.EmrOrderImpleFeature;
 using Bilreg.Domain.AccountingContext.JurnalFeature;
 using Bilreg.Domain.AdmisiContext.LayananFeature;
+using Bilreg.Domain.AdmisiContext.PpaFeature;
 using Bilreg.Domain.AdmisiContext.RegFeature;
 using Bilreg.Domain.BedUsageContext.WardFeature;
 using Bilreg.Domain.ChargeContext.TarifFeature;
 using Bilreg.Domain.ChargeContext.TindakanFeature;
+using Bilreg.Domain.PasienContext.PasienFeature;
 using Bilreg.Domain.PaymentContext.TataRekeningFeature;
 using Bilreg.Domain.PaymentContext.TrsBillFeature;
 using Bilreg.Domain.Shared.AuditLogFeature;
@@ -486,6 +489,139 @@ public class TindakanVoidHandlerTest
                 "Charge.Tindakan",
                 null,
                 new DateTime(2026, 10, 16, 10, 0, 0)),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task GivenTindakanWithOrderTdk_WhenVoid_AndEmr25DeleteSucceeds_ThenEnqueuesAndRemovesQueueRowImmediately()
+    {
+        // Arrange
+        const string tindakanId = "TDK-01";
+        const string regId = "REG-01";
+        const string chartOrderItemId = "COI-01";
+        var cmd = new TindakanVoidCmd(tindakanId, "USER-01", "Salah input", "127.0.0.1", "TestAgent");
+        var tindakan = new TindakanModel(
+            tindakanId,
+            new DateTime(2026, 10, 16, 9, 0, 0),
+            orderTindakanId: chartOrderItemId,
+            new RegReff(regId, "PAS-01", "Pasien Test"),
+            LayananType.Default.ToReff(),
+            KelasType.Default.ToReff(),
+            TipeTarifType.Default.ToReff(),
+            TarifType.Default.ToReff(),
+            [],
+            AuditTrailType.Default);
+
+        var enqueueMock = new Mock<IEmrOrderImpleOutboundEnqueueService>();
+        var gatewayMock = new Mock<IEmrOrderTdkGateway>();
+        gatewayMock
+            .Setup(x => x.DeleteImplementationAsync(tindakanId, chartOrderItemId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new EmrOrderTdkDeleteResult(true));
+
+        _tdkRepoMock.Setup(x => x.LoadEntity(cmd)).Returns(MayBe.From(tindakan));
+        _tataRekeningRepoMock.Setup(x => x.LoadEntity(It.IsAny<IRegKey>())).Returns(MayBe<TataRekeningModel>.None);
+
+        var sutWithOrder = new TindakanVoidHandler(
+            _tdkRepoMock.Object,
+            _tataRekeningRepoMock.Object,
+            _auditRepoMock.Object,
+            _tglJamProviderMock.Object,
+            _trsBillingRepoMock.Object,
+            _jurnalRepoMock.Object,
+            new NullBillingLockValidationService(),
+            emrOrderImpleEnqueueService: enqueueMock.Object,
+            emrOrderTdkGateway: gatewayMock.Object);
+
+        // Act
+        await sutWithOrder.Handle(cmd, CancellationToken.None);
+
+        // Assert
+        tindakan.AuditTrail.IsVoided.Should().BeTrue();
+        _tdkRepoMock.Verify(x => x.SaveChanges(tindakan), Times.Once);
+        enqueueMock.Verify(x => x.EnqueueDelete(regId, chartOrderItemId, tindakanId, It.IsAny<int>(), It.IsAny<DateTime>()), Times.Once);
+        gatewayMock.Verify(x => x.DeleteImplementationAsync(tindakanId, chartOrderItemId, It.IsAny<CancellationToken>()), Times.Once);
+        enqueueMock.Verify(x => x.RemovePendingByImple(tindakanId, chartOrderItemId), Times.Once);
+    }
+
+    [Fact]
+    public async Task GivenTindakanWithOrderTdk_WhenVoid_AndEmr25Down_ThenVoidStillSucceedsAndLeavesOutboundQueueRowForRetry()
+    {
+        // Arrange
+        const string tindakanId = "TDK-01";
+        const string regId = "REG-01";
+        const string chartOrderItemId = "COI-01";
+        var cmd = new TindakanVoidCmd(tindakanId, "USER-01", "Salah input", "127.0.0.1", "TestAgent");
+        var tindakan = new TindakanModel(
+            tindakanId,
+            new DateTime(2026, 10, 16, 9, 0, 0),
+            orderTindakanId: chartOrderItemId,
+            new RegReff(regId, "PAS-01", "Pasien Test"),
+            LayananType.Default.ToReff(),
+            KelasType.Default.ToReff(),
+            TipeTarifType.Default.ToReff(),
+            TarifType.Default.ToReff(),
+            [],
+            AuditTrailType.Default);
+
+        var enqueueMock = new Mock<IEmrOrderImpleOutboundEnqueueService>();
+        var gatewayMock = new Mock<IEmrOrderTdkGateway>();
+        gatewayMock
+            .Setup(x => x.DeleteImplementationAsync(tindakanId, chartOrderItemId, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new HttpRequestException("EMR25 timeout"));
+
+        _tdkRepoMock.Setup(x => x.LoadEntity(cmd)).Returns(MayBe.From(tindakan));
+        _tataRekeningRepoMock.Setup(x => x.LoadEntity(It.IsAny<IRegKey>())).Returns(MayBe<TataRekeningModel>.None);
+
+        var sutWithOrder = new TindakanVoidHandler(
+            _tdkRepoMock.Object,
+            _tataRekeningRepoMock.Object,
+            _auditRepoMock.Object,
+            _tglJamProviderMock.Object,
+            _trsBillingRepoMock.Object,
+            _jurnalRepoMock.Object,
+            new NullBillingLockValidationService(),
+            emrOrderImpleEnqueueService: enqueueMock.Object,
+            emrOrderTdkGateway: gatewayMock.Object);
+
+        // Act
+        await sutWithOrder.Handle(cmd, CancellationToken.None);
+
+        // Assert
+        tindakan.AuditTrail.IsVoided.Should().BeTrue();
+        _tdkRepoMock.Verify(x => x.SaveChanges(tindakan), Times.Once);
+        enqueueMock.Verify(x => x.EnqueueDelete(regId, chartOrderItemId, tindakanId, It.IsAny<int>(), It.IsAny<DateTime>()), Times.Once);
+        enqueueMock.Verify(x => x.RemovePendingByImple(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task GivenVoidCommitted_WhenVoid_ThenPublishesTimelineRefreshHint()
+    {
+        // Arrange
+        const string tindakanId = "TDK-VOID-HINT";
+        const string regId = "REG-01";
+        var cmd = new TindakanVoidCmd(tindakanId, "USER-01", "Salah input", "127.0.0.1", "TestAgent");
+        var tindakan = CreateTindakan(tindakanId, regId);
+        var publisherMock = new Mock<ITindakanTimelineRefreshPublisher>();
+
+        _tdkRepoMock.Setup(x => x.LoadEntity(cmd)).Returns(MayBe.From(tindakan));
+        _tataRekeningRepoMock.Setup(x => x.LoadEntity(It.IsAny<IRegKey>())).Returns(MayBe<TataRekeningModel>.None);
+
+        var sutWithPublisher = new TindakanVoidHandler(
+            _tdkRepoMock.Object,
+            _tataRekeningRepoMock.Object,
+            _auditRepoMock.Object,
+            _tglJamProviderMock.Object,
+            _trsBillingRepoMock.Object,
+            _jurnalRepoMock.Object,
+            new NullBillingLockValidationService(),
+            timelineRefreshPublisher: publisherMock.Object);
+
+        // Act
+        await sutWithPublisher.Handle(cmd, CancellationToken.None);
+
+        // Assert
+        publisherMock.Verify(
+            x => x.PublishRefreshHint(regId, tindakan.Layanan.LayananId, "TindakanVoided", It.IsAny<CancellationToken>()),
             Times.Once);
     }
 }

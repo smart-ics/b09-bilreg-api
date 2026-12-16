@@ -589,6 +589,9 @@ public class PenjualanModel : IPenjualanKey
         if (IsVoid || Status == PenjualanStatusEnum.Cancelled)
             throw new ApotekDomainException($"Transaksi penjualan '{PenjualanId}' sudah dibatalkan sebelumnya.");
 
+        if (TglSerah.Date != ApotekDate.Empty.Date)
+            throw new ApotekDomainException($"Transaksi penjualan '{PenjualanId}' sudah diserahkan ke pasien dan tidak dapat dibatalkan.");
+
         if (!tataRekeningAllows)
             throw new ApotekDomainException($"Pembatalan penjualan '{PenjualanId}' ditolak oleh Tata Rekening sesuai aturan ADR-APT-003.");
 

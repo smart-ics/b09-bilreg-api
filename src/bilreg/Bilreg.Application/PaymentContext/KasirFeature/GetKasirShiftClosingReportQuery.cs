@@ -75,10 +75,31 @@ public class GetKasirShiftClosingReportHandler
         var saldoAkhirSistem = shift.SaldoAwal + totalTerimaSistem - totalKeluarSistem;
         var selisihKas = shift.SaldoAkhirFisik - saldoAkhirSistem;
 
+        var regIds = trsList
+            .Where(x => !string.IsNullOrWhiteSpace(x.RegId))
+            .Select(x => x.RegId.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        var regContexts = regIds.Count > 0 && _receiptContextDal is not null
+            ? _receiptContextDal.GetRegContexts(regIds)
+            : null;
+
         var daftarTransaksi = trsList
-            .OrderByDescending(x => x.TglJamTrs)
-            .ThenByDescending(x => x.TrsKasirId)
-            .Select(TransaksiKasirSummaryDto.FromModel)
+            .OrderBy(x => x.TglJamTrs)
+            .ThenBy(x => x.TrsKasirId)
+            .Select(x =>
+            {
+                var regId = x.RegId?.Trim() ?? string.Empty;
+                if (!string.IsNullOrEmpty(regId)
+                    && regContexts is not null
+                    && regContexts.TryGetValue(regId, out var ctx))
+                {
+                    return TransaksiKasirSummaryDto.FromModel(x, ctx.LayananName, ctx.TipeJaminanName);
+                }
+
+                return TransaksiKasirSummaryDto.FromModel(x);
+            })
             .ToList()
             .AsReadOnly();
 

@@ -606,4 +606,21 @@ public class PenjualanModelTest
         model.Void("SUPERVISOR1", DateTime.Now, "Batal", tataRekeningAllows: true, isRegKeluar: false);
         model.IsVoid.Should().BeTrue();
     }
+
+    [Fact]
+    public void Void_rejects_transaction_when_TglSerah_is_set()
+    {
+        var model = PenjualanModel.CreateFromTelaah(
+            "ARX1", "REG1", "Pasien", "DOK1", "APT1", "POLI1", "00000", "3", "USR1",
+            DateTime.Now, CreateSampleItems());
+
+        model.UpdateHandoverInfo(new DateTime(2026, 12, 15), "10:30:00", "FARMASI1", "DI2730001A");
+
+        var act = () => model.Void("SUPERVISOR1", DateTime.Now, "Batal setelah serah", tataRekeningAllows: true);
+        act.Should().Throw<ApotekDomainException>()
+            .WithMessage("*sudah diserahkan ke pasien*");
+
+        model.IsVoid.Should().BeFalse();
+        model.Status.Should().Be(PenjualanStatusEnum.Issued);
+    }
 }

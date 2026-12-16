@@ -1,3 +1,4 @@
+using System.Transactions;
 using Ardalis.GuardClauses;
 using Bilreg.Application.AdmisiContext.RegFeature;
 using Bilreg.Application.ApotekContext.QueueFeature;
@@ -867,6 +868,9 @@ public class PenjualanCreateFromTelaahHandler : IRequestHandler<PenjualanCreateF
             var satuanId = origObat?.Satuan?.SatuanId ?? "TAB";
             var satuanName = origObat?.Satuan?.SatuanName ?? "Tablet";
             var isRacik = origObat?.IsRacik ?? false;
+            var listItemRacik = origObat?.ListItemRacik?.ToList();
+            if (isRacik && (listItemRacik == null || listItemRacik.Count == 0))
+                throw new ApotekDomainException("Item racikan wajib memiliki minimal satu komponen bahan.");
             var etiket = origObat?.Etiket?.Signa ?? "";
             var etiketCatatan = origObat?.Etiket?.Note ?? "";
 
@@ -914,9 +918,9 @@ public class PenjualanCreateFromTelaahHandler : IRequestHandler<PenjualanCreateF
             domainItems.Add(lineItem);
 
             // Komponen racikan jika ada
-            if (isRacik && origObat?.ListItemRacik != null)
+            if (isRacik && listItemRacik != null)
             {
-                foreach (var komp in origObat.ListItemRacik)
+                foreach (var komp in listItemRacik)
                 {
                     var kompPricing = _pricingPort.CalculateItemPrice(new TrkTarifItemPricingRequest(
                         BrgId: komp.Brg.BrgId,
@@ -1494,8 +1498,10 @@ public class PenjualanCreateWalkInHandler : IRequestHandler<PenjualanCreateWalkI
 
         foreach (var item in request.Items)
         {
-            if (item.IsRacik && item.RacikComponents is { Count: > 0 })
+            if (item.IsRacik)
             {
+                if (item.RacikComponents == null || item.RacikComponents.Count == 0)
+                    throw new ApotekDomainException("Item racikan wajib memiliki minimal satu komponen bahan.");
                 var parentBrgId = string.IsNullOrWhiteSpace(item.BrgId) ? "RACIK" : item.BrgId;
                 var parentItemId = $"{penjualanId}{noUrut:D3}";
                 var racikFee = item.CustomFee ?? _pricingPort.GetBiayaPerResepR("00000", false);
@@ -1743,8 +1749,12 @@ public class PenjualanVoidHandler : IRequestHandler<PenjualanVoidCmd, Unit>
             && (_registrasiStatusPort?.IsRegKeluar(model.RegId) ?? false);
         var voidAt = request.VoidAt ?? DateTime.Now;
 
-        // Domain method memeriksa allowsVoid & isRegKeluar dan menerapkan soft-void pada header & detail
+        // Domain method memeriksa TglSerah, allowsVoid & isRegKeluar dan menerapkan soft-void pada header & detail
         model.Void(request.UserId, voidAt, request.Reason, allowsVoid, isRegKeluar);
+
+        using var scope = new TransactionScope(
+            TransactionScopeOption.Required,
+            TransactionScopeAsyncFlowOption.Enabled);
 
         // Jika terdapat link pembebanan billing rawat inap, picu pembatalan di Tata Rekening
         if (!string.IsNullOrWhiteSpace(model.TrsChargeId))
@@ -1753,6 +1763,8 @@ public class PenjualanVoidHandler : IRequestHandler<PenjualanVoidCmd, Unit>
         }
 
         _penjualanRepo.SaveChanges(model);
+        scope.Complete();
+
         return Task.FromResult(Unit.Value);
     }
 }

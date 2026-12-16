@@ -8,6 +8,7 @@ using Bilreg.Api.SignalR;
 using Bilreg.Application.AdmisiContext.AntrianFeature;
 using Bilreg.Application.BedUsageContext.WardCockpitFeature;
 using Bilreg.Application.Shared;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -177,7 +178,10 @@ public static class PresentationService
                         StatusCodes.Status403Forbidden,code,"Access is forbidden.")));
                 }
             };
-        });
+        })
+        .AddScheme<AuthenticationSchemeOptions, UsmanConsumerAuthenticationHandler>(
+            UsmanConsumerAuthDefaults.AuthenticationScheme,
+            _ => { });
 
         services.AddAuthorization(options =>
         {
@@ -199,6 +203,9 @@ public static class PresentationService
             options.AddPolicy(LabConfigPolicies.PolicyName, policy =>
                 policy.RequireAuthenticatedUser()
                     .AddRequirements(new CaseInsensitiveRoleRequirement(LabConfigPolicies.AllowedRoles)));
+            options.AddPolicy(ReturBeliSupervisorPolicies.PolicyName, policy =>
+                policy.RequireAuthenticatedUser()
+                    .AddRequirements(new CaseInsensitiveRoleRequirement(ReturBeliSupervisorPolicies.AllowedRoles)));
         });
         services.AddScoped<IAuthorizationHandler, PermissionAuthorizationHandler>();
         services.AddScoped<IAuthorizationHandler, CaseInsensitiveRoleAuthorizationHandler>();
