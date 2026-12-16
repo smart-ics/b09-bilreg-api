@@ -13,6 +13,4 @@ public interface IOrderTdkRepo :
     IListData<OrderTdkModel, IRegKey>
 {
     IEnumerable<OrderTdkModel> ListDataByChartOrder(string chartOrderId, string reffId);
-    void UpsertChartOrderImple(string chartId, string reffId, string impleId);
-    void DeleteChartOrderImple(string chartId, string reffId);
 }

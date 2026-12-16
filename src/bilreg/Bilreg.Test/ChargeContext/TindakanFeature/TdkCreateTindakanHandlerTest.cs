@@ -738,7 +738,6 @@ public class TdkCreateTindakanHandlerTest
         result.TindakanId.Should().NotBeNullOrWhiteSpace();
         order.StatusOrder.Should().Be(StatusOrderEnum.Executed);
         orderTdkRepoMock.Verify(x => x.SaveChanges(It.Is<OrderTdkModel>(o => o.OrderTdkId == "ORD-01")), Times.Once);
-        orderTdkRepoMock.Verify(x => x.UpsertChartOrderImple("CHART-01", "KP-01", result.TindakanId), Times.Once);
         _tindakanRepoMock.Verify(x => x.SaveChanges(It.Is<TindakanModel>(t => t.OrderTindakanId == "ORD-01")), Times.Once);
     }
 
@@ -800,5 +799,44 @@ public class TdkCreateTindakanHandlerTest
         await act.Should().ThrowAsync<InvalidOperationException>()
             .WithMessage("*Ordered*");
         _tindakanRepoMock.Verify(x => x.SaveChanges(It.IsAny<TindakanModel>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task GivenManualTindakanCommitted_WhenCreate_ThenPublishesTimelineRefreshHint()
+    {
+        // Arrange
+        SetupBasicMasterData();
+        var publisherMock = new Mock<ITindakanTimelineRefreshPublisher>();
+        var sutWithPublisher = new TindakanCreateHandler(
+            _tindakanRepoMock.Object,
+            _regRepoMock.Object,
+            _layananRepoMock.Object,
+            _nilaiTarifRepoMock.Object,
+            _komponenRepoMock.Object,
+            _ppaRepoMock.Object,
+            _tarifRepoMock.Object,
+            _jaminanRepoMock.Object,
+            null,
+            _addBillAppServiceMock.Object,
+            _mapJaminanJkRepoMock.Object,
+            _jurnalRepoMock.Object,
+            _tglJamProviderMock.Object,
+            new NullBillingLockValidationService(),
+            timelineRefreshPublisher: publisherMock.Object);
+
+        var cmd = new TdkCreateTindakanCmd(
+            "REG-01",
+            "LYN-01",
+            "NT-01",
+            "USER-01",
+            [new TdkCreateTindakanPpaCmd("KOMP-01", "PPA-01")]);
+
+        // Act
+        await sutWithPublisher.Handle(cmd, CancellationToken.None);
+
+        // Assert
+        publisherMock.Verify(
+            x => x.PublishRefreshHint("REG-01", "LYN-01", "TindakanCreated", It.IsAny<CancellationToken>()),
+            Times.Once);
     }
 }

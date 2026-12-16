@@ -81,6 +81,7 @@ public class TindakanCreateHandler : IRequestHandler<TdkCreateTindakanCmd, Tinda
     private readonly ITindakanEmrLabelPayloadBuilder? _emrLabelPayloadBuilder;
     private readonly ICurrentUserContext? _currentUserContext;
     private readonly IOrderTdkRepo? _orderTdkRepo;
+    private readonly ITindakanTimelineRefreshPublisher? _timelineRefreshPublisher;
 
     public TindakanCreateHandler(ITindakanRepo tindakanRepo,
         IRegRepo regRepo, ILayananRepo layananRepo, INilaiTarifRepo nilaiTarifRepo,
@@ -98,7 +99,8 @@ public class TindakanCreateHandler : IRequestHandler<TdkCreateTindakanCmd, Tinda
         IEmrLabelOutboundEnqueueService? emrLabelEnqueueService = null,
         ITindakanEmrLabelPayloadBuilder? emrLabelPayloadBuilder = null,
         ICurrentUserContext? currentUserContext = null,
-        IOrderTdkRepo? orderTdkRepo = null)
+        IOrderTdkRepo? orderTdkRepo = null,
+        ITindakanTimelineRefreshPublisher? timelineRefreshPublisher = null)
     {
         _tindakanRepo = tindakanRepo;
         _regRepo = regRepo;
@@ -121,6 +123,7 @@ public class TindakanCreateHandler : IRequestHandler<TdkCreateTindakanCmd, Tinda
         _emrLabelPayloadBuilder = emrLabelPayloadBuilder;
         _currentUserContext = currentUserContext;
         _orderTdkRepo = orderTdkRepo;
+        _timelineRefreshPublisher = timelineRefreshPublisher;
     }
 
     public TindakanCreateHandler(ITindakanRepo tindakanRepo,
@@ -219,8 +222,9 @@ public class TindakanCreateHandler : IRequestHandler<TdkCreateTindakanCmd, Tinda
         }
 
         //  WRITE
-        using var trans = TransHelper.NewScope();
-        var trsBilling = _addBillAppService.FromTindakan(tindakan, reg, tarif, jaminan, listKomp, occurredAt);
+        using (var trans = TransHelper.NewScope())
+        {
+            var trsBilling = _addBillAppService.FromTindakan(tindakan, reg, tarif, jaminan, listKomp, occurredAt);
         var mapJaminanJk = LoadMapJmnJk(jaminan);
         var jurnal = tindakan == TindakanModel.Default
             ? JurnalType.Default
@@ -237,10 +241,6 @@ public class TindakanCreateHandler : IRequestHandler<TdkCreateTindakanCmd, Tinda
         if (orderTdk != null && _orderTdkRepo != null)
         {
             _orderTdkRepo.SaveChanges(orderTdk);
-            if (!string.IsNullOrWhiteSpace(orderTdk.ReffId))
-            {
-                _orderTdkRepo.UpsertChartOrderImple(orderTdk.ChartId, orderTdk.ReffId, tindakan.TindakanId);
-            }
         }
 
         // BOM Expansion & Stock Allocation / Pending / Separate Billing
@@ -315,6 +315,16 @@ public class TindakanCreateHandler : IRequestHandler<TdkCreateTindakanCmd, Tinda
                 createdAt: occurredAt);
         }
         trans.Complete();
+        }
+
+        if (_timelineRefreshPublisher != null)
+        {
+            await _timelineRefreshPublisher.PublishRefreshHint(
+                tindakan.Reg.RegId,
+                tindakan.Layanan.LayananId,
+                "TindakanCreated",
+                cancellationToken);
+        }
 
         //  RESPONSE
         return new TindakanCreateRespose(tindakan.TindakanId);

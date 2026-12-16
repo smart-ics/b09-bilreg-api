@@ -50,6 +50,7 @@ public static class ApplicationService
             .AddScoped<IBrgPricingService, BrgPricingService>()
             .AddScoped<IPakaiBrgInternalService, PakaiBrgInternalService>()
             .AddScoped<ITindakanBomProcessor, TindakanBomProcessor>()
+            .AddScoped<IEmrOrderTdkAutoGenerateService, EmrOrderTdkAutoGenerateService>()
             .AddScoped<ITindakanEmrLabelPayloadBuilder, TindakanEmrLabelPayloadBuilder>()
             .AddScoped<ITindakanIgdEmrLabelPayloadBuilder, TindakanIgdEmrLabelPayloadBuilder>()
             .AddScoped<ILabOrderEmrLabelPayloadBuilder, LabOrderEmrLabelPayloadBuilder>()
@@ -74,6 +75,13 @@ public static class ApplicationService
             if (!options.SignalRRefreshEnabled)
                 return new NullClinicQueueRefreshPublisher();
             return ActivatorUtilities.CreateInstance<SignalRClinicQueueRefreshPublisher>(sp);
+        });
+        services.AddScoped<ITindakanTimelineRefreshPublisher>(sp =>
+        {
+            var options = sp.GetRequiredService<IOptions<AdmissionQueueApiOptions>>().Value;
+            if (!options.SignalRRefreshEnabled)
+                return new NullTindakanTimelineRefreshPublisher();
+            return ActivatorUtilities.CreateInstance<SignalRTindakanTimelineRefreshPublisher>(sp);
         });
 
         services.TryAddScoped<IWardCockpitEventPublisher, NullWardCockpitEventPublisher>();

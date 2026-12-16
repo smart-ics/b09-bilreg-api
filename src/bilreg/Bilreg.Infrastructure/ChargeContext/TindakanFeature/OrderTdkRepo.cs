@@ -55,14 +55,4 @@ public class OrderTdkRepo : IOrderTdkRepo
         var result = listDto.Select(x => x.ToModel());
         return result;
     }
-
-    public void UpsertChartOrderImple(string chartId, string reffId, string impleId)
-    {
-        _orderTdkDal.UpsertChartOrderImple(chartId, reffId, impleId);
-    }
-
-    public void DeleteChartOrderImple(string chartId, string reffId)
-    {
-        _orderTdkDal.DeleteChartOrderImple(chartId, reffId);
-    }
 }

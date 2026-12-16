@@ -1,3 +1,4 @@
+using Bilreg.Api.Consumers;
 using Bilreg.Application.AdmisiContext.RegFeature;
 using Bilreg.Infrastructure.AdmisiContext.RegFeature;
 using MassTransit;
@@ -22,6 +23,7 @@ public static class MassTransitConfiguration
         services.AddMassTransit(x =>
         {
             x.SetKebabCaseEndpointNameFormatter();
+            x.AddConsumers(typeof(ChartOrderTindakanConsumer).Assembly);
 
             x.UsingRabbitMq((context, config) =>
             {
@@ -30,6 +32,14 @@ public static class MassTransitConfiguration
                     h.Username(userName);
                     h.Password(password);
                 });
+
+                config.UseMessageRetry(r => r.Intervals(
+                    TimeSpan.FromSeconds(2),
+                    TimeSpan.FromSeconds(5),
+                    TimeSpan.FromSeconds(15),
+                    TimeSpan.FromSeconds(30)));
+
+                config.ConfigureEndpoints(context);
             });
         });
 

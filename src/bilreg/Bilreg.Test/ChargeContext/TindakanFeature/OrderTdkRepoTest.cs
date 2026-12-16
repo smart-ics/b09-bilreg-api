@@ -179,26 +179,6 @@ public class OrderTdkRepoTests
         orderTdkModels.Count.Should().Be(1);
     }
 
-    [Fact]
-    public void UT10_WhenUpsertChartOrderImple_ThenDalIsCalled()
-    {
-        // Act
-        _repository.UpsertChartOrderImple("CH01", "RF01", "TDK01");
-
-        // Assert
-        _orderTdkDalMock.Verify(x => x.UpsertChartOrderImple("CH01", "RF01", "TDK01"), Times.Once);
-    }
-
-    [Fact]
-    public void UT11_WhenDeleteChartOrderImple_ThenDalIsCalled()
-    {
-        // Act
-        _repository.DeleteChartOrderImple("CH01", "RF01");
-
-        // Assert
-        _orderTdkDalMock.Verify(x => x.DeleteChartOrderImple("CH01", "RF01"), Times.Once);
-    }
-
     private static OrderTdkModel CreateTestModel()
         => OrderTdkModel.Default;
     private static OrderTdkDto CreateTestDto()

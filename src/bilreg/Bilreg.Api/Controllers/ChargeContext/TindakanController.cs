@@ -102,50 +102,12 @@ public class TindakanController : Controller
         return Ok(new JSendOk(result));
     }
 
-    [HttpPost("order/sync-emr")]
-    [Authorize(AuthenticationSchemes = "Bearer,UsmanConsumer")]
-    public async Task<IActionResult> SyncOrderFromEmr([FromBody] OrderTdkSyncFromEmrCmd cmd)
-    {
-        var uid = !string.IsNullOrWhiteSpace(cmd.UserId)
-            ? cmd.UserId
-            : (User.Identity?.Name ?? "emr-sync");
-
-        var finalCmd = cmd with { UserId = uid };
-        var result = await _mediator.Send(finalCmd);
-        return Ok(new JSendOk(result));
-    }
-
-    [HttpPost("order/cancel-emr")]
-    [Authorize(AuthenticationSchemes = "Bearer,UsmanConsumer")]
-    public async Task<IActionResult> CancelOrderByEmr([FromBody] OrderTdkCancelByEmrCmd cmd)
-    {
-        var uid = !string.IsNullOrWhiteSpace(cmd.UserId)
-            ? cmd.UserId
-            : (User.Identity?.Name ?? "emr-sync");
-
-        var finalCmd = cmd with { UserId = uid };
-        var result = await _mediator.Send(finalCmd);
-        return Ok(new JSendOk(result));
-    }
-
     [HttpGet("order/list/{regId}")]
     public async Task<IActionResult> ListOrder(string regId, [FromQuery] string? layananId = null)
     {
         var query = new OrderTdkListQuery(regId, layananId ?? "");
         var result = await _mediator.Send(query);
         return Ok(new JSendOk(result));
-    }
-
-    [HttpPost("order/cancel")]
-    public async Task<IActionResult> CancelOrder([FromBody] OrderTdkCancelRequest req)
-    {
-        var uid = !string.IsNullOrWhiteSpace(req.UserId)
-            ? req.UserId
-            : (User.Identity?.Name ?? "admin");
-
-        var cmd = new OrderTdkCancelCmd(req.OrderTdkId, uid);
-        await _mediator.Send(cmd);
-        return Ok(new JSendOk("Done"));
     }
 
     private string ResolveUserId(string? requestedUserId)
@@ -236,7 +198,3 @@ public record TindakanUpdatePetugasRequest(
     string PpaId,
     string? UserId = null,
     string? TransaksiId = null);
-
-public record OrderTdkCancelRequest(
-    string OrderTdkId,
-    string? UserId = null);

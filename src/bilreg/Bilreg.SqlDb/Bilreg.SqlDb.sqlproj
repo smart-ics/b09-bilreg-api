@@ -92,6 +92,7 @@
     <Folder Include="IgdContext\" />
     <Folder Include="Shared\AuditLogFeature\" />
     <Folder Include="Shared\EmrLabelFeature\" />
+    <Folder Include="Shared\EmrOrderImpleFeature\" />
     <Folder Include="Shared\ShiftFeature\" />
     <Folder Include="LabContext\LabOwareFeature\" />
     <Folder Include="LabContext\LabResultFeature\" />
@@ -356,7 +357,6 @@
     <Build Include="ChargeContext\TarifFeature\BILRG_NilaiTarif.sql" />
     <Build Include="ChargeContext\BILRG_OrderTdk.sql" />
     <Build Include="ChargeContext\TindakanFeature\BILRG_OrderTdk.sql" />
-    <Build Include="ChargeContext\TindakanFeature\BILRG_OrderTdk_EmrIntegration_Alter.sql" />
     <Build Include="ChargeContext\TarifFeature\BILRG_NilaiTarifKomponen.sql" />
     <None Include="LabContext\LabOrderFeature\BILRG_LabOrder.sql" />
     <None Include="LabContext\LabOrderFeature\BILRG_LabOrderItem.sql" />
@@ -422,6 +422,7 @@
     <Build Include="SalesContext\tb_trs_rjual_umum2.sql" />
     <Build Include="Shared\AuditLogFeature\BILRG_AuditLog.sql" />
     <Build Include="Shared\EmrLabelFeature\BILRG_EmrLabelOutboundQueue.sql" />
+    <None Include="Shared\EmrOrderImpleFeature\BILRG_EmrOrderImpleOutboundQueue.sql" />
     <Build Include="ChargeContext\TarifFeature\BILRG_TarifPolicy.sql" />
     <Build Include="ChargeContext\TarifFeature\BILRG_TarifVariant.sql" />
     <Build Include="ChargeContext\TarifFeature\BILRG_TarifVariantKomponen.sql" />

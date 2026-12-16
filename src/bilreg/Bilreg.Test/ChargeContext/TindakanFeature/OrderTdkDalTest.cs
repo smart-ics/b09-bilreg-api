@@ -97,13 +97,4 @@ public class OrderTdkDalTest
                 .Excluding(x => x.TglLahir)
                 .Excluding(x => x.Gender));
     }
-
-    [Fact]
-    public void UpsertAndDeleteChartOrderImpleTest()
-    {
-        using var trans = TransHelper.NewScope();
-        _sut.UpsertChartOrderImple("CH01", "RF01", "TDK01");
-        _sut.UpsertChartOrderImple("CH01", "RF01", "TDK02");
-        _sut.DeleteChartOrderImple("CH01", "RF01");
-    }
 }

@@ -8,6 +8,8 @@ using Bilreg.Application.ChargeContext.TarifFeature;
 using Bilreg.Application.ChargeContext.TindakanFeature;
 using Bilreg.Application.ChargeContext.TindakanFeature.UseCases;
 using Bilreg.Application.PaymentContext.TrsBillingFeature;
+using Bilreg.Application.Shared.BillingLockFeature;
+using Bilreg.Application.Shared.EmrOrderImpleFeature;
 using Bilreg.Domain.AccountingContext.JurnalFeature;
 using Bilreg.Domain.AccountingContext.UnitFeature;
 using Bilreg.Domain.AdmisiContext.JaminanFeature;
@@ -21,6 +23,7 @@ using Bilreg.Domain.ChargeContext.TindakanFeature;
 using Bilreg.Domain.PasienContext.PasienFeature;
 using Bilreg.Domain.PaymentContext.TrsBillFeature;
 using Bilreg.Domain.PaymentContext.TrsBillingFeature;
+using Bilreg.Domain.Shared.EmrOrderImpleFeature;
 using Bilreg.Domain.Shared.Helpers.CommonValueObjects;
 using FluentAssertions;
 using Moq;
@@ -33,7 +36,8 @@ namespace Bilreg.Test.ChargeContext.TindakanFeature;
 public class TdkCreateTindakanByOrderHandlerTest
 {
     private readonly Mock<ITindakanRepo> _tindakanRepoMock = new();
-    private readonly Mock<IOrderTdkRepo> _orderTdkRepoMock = new();
+    private readonly Mock<IEmrOrderTdkGateway> _emrOrderTdkGatewayMock = new();
+    private readonly Mock<IEmrOrderImpleOutboundEnqueueService> _emrOrderImpleEnqueueMock = new();
     private readonly Mock<IRegRepo> _regRepoMock = new();
     private readonly Mock<ILayananRepo> _layananRepoMock = new();
     private readonly Mock<INilaiTarifRepo> _nilaiTarifRepoMock = new();
@@ -41,6 +45,7 @@ public class TdkCreateTindakanByOrderHandlerTest
     private readonly Mock<IPpaRepo> _ppaRepoMock = new();
     private readonly Mock<ITarifRepo> _tarifRepoMock = new();
     private readonly Mock<IJaminanRepo> _jaminanRepoMock = new();
+    private readonly Mock<ITrsBillingRepo> _trsBillingRepoMock = new();
     private readonly Mock<IAddBillAppService> _addBillAppServiceMock = new();
     private readonly Mock<IMapJaminanJkRepo> _mapJaminanJkRepoMock = new();
     private readonly Mock<IJurnalRepo> _jurnalRepoMock = new();
@@ -52,7 +57,8 @@ public class TdkCreateTindakanByOrderHandlerTest
     {
         _sut = new TdkCreateTindakanByOrderHandler(
             _tindakanRepoMock.Object,
-            _orderTdkRepoMock.Object,
+            _emrOrderTdkGatewayMock.Object,
+            _emrOrderImpleEnqueueMock.Object,
             _regRepoMock.Object,
             _layananRepoMock.Object,
             _nilaiTarifRepoMock.Object,
@@ -60,10 +66,12 @@ public class TdkCreateTindakanByOrderHandlerTest
             _ppaRepoMock.Object,
             _tarifRepoMock.Object,
             _jaminanRepoMock.Object,
+            _trsBillingRepoMock.Object,
             _addBillAppServiceMock.Object,
             _mapJaminanJkRepoMock.Object,
             _jurnalRepoMock.Object,
-            _tglJamProviderMock.Object);
+            _tglJamProviderMock.Object,
+            new NullBillingLockValidationService());
 
         _tglJamProviderMock.Setup(x => x.Now).Returns(new DateTime(2026, 10, 16, 10, 0, 0));
         _mapJaminanJkRepoMock.Setup(x => x.LoadEntity(It.IsAny<IJaminanKey>()))
@@ -117,148 +125,267 @@ public class TdkCreateTindakanByOrderHandlerTest
 
         _regRepoMock.Setup(x => x.LoadEntity(It.Is<IRegKey>(k => k.RegId == regId))).Returns(MayBe.From(reg));
         _layananRepoMock.Setup(x => x.LoadEntity(It.Is<ILayananKey>(k => k.LayananId == lynId))).Returns(MayBe.From(layanan));
-        _nilaiTarifRepoMock.Setup(x => x.LoadEntity(It.Is<INilaiTarifKey>(k => k.NilaiTarifId == nilaiTarifId))).Returns(MayBe.From(nilaiTarif));
-        _nilaiTarifRepoMock.Setup(x => x.LoadEntity(It.IsAny<INilaiTarifCompositKey>())).Returns(MayBe.From(nilaiTarif));
+        _nilaiTarifRepoMock.Setup(x => x.LoadEntity(It.Is<INilaiTarifKey>(k => k.NilaiTarifId == nilaiTarifId)))
+            .Returns(MayBe.From(nilaiTarif));
+        _nilaiTarifRepoMock.Setup(x => x.LoadFirstActiveRate(It.Is<ITarifKey>(k => k.TarifId == tarifId)))
+            .Returns(MayBe.From(nilaiTarif));
         _tarifRepoMock.Setup(x => x.LoadEntity(It.Is<ITarifKey>(k => k.TarifId == tarifId))).Returns(MayBe.From(tarif));
         _jaminanRepoMock.Setup(x => x.LoadEntity(It.Is<IJaminanKey>(k => k.JaminanId == jaminanId))).Returns(MayBe.From(jaminan));
         _komponenRepoMock.Setup(x => x.ListData(It.IsAny<IEnumerable<IKomponenKey>>())).Returns([komp]);
         _ppaRepoMock.Setup(x => x.LoadEntity(It.Is<IPpaKey>(k => k.PpaId == ppaId))).Returns(MayBe.From(ppa));
 
-        _addBillAppServiceMock.Setup(x => x.FromTindakan(
+        _addBillAppServiceMock
+            .Setup(x => x.FromTindakan(
                 It.IsAny<TindakanModel>(),
                 It.IsAny<RegModel>(),
                 It.IsAny<TarifType>(),
                 It.IsAny<JaminanType>(),
                 It.IsAny<IEnumerable<KomponenType>>(),
                 It.IsAny<DateTime>()))
-            .Returns((TindakanModel t, RegModel r, TarifType trf, JaminanType jmn, IEnumerable<KomponenType> k, DateTime d) =>
-                TrsBillFactory.CreateFromTindakan(t, r, trf, jmn, k, d));
+            .Returns((TindakanModel tdk, RegModel _, TarifType _, JaminanType _, IEnumerable<KomponenType> _, DateTime _) =>
+                TrsBillType.Default with { TrsBillingId = tdk.TindakanId });
     }
 
+    private static EmrOrderTdkDto CreateEmrOrder(
+        string chartId = "CH-01",
+        string chartOrderId = "CO-01",
+        string regId = "REG-01",
+        string lynId = "LYN-01",
+        string ppaId = "PPA-01",
+        params EmrOrderTdkItemDto[] items) => new()
+        {
+            ChartId = chartId,
+            ChartOrderId = chartOrderId,
+            RegId = regId,
+            LayananId = lynId,
+            DokterId = ppaId,
+            DokterName = "dr. Budi",
+            TglJam = new DateTime(2026, 10, 16, 9, 30, 0),
+            Items = items.ToList()
+        };
+
     [Fact]
-    public async Task GivenValidOrders_WhenCreateByOrder_ThenExecutesAllOrdersAndReturnsTindakanIds()
+    public async Task GivenValidOrderWithPendingItems_WhenExecute_ThenClaimsSynchronouslyAndSavesTindakanWithOrderTdkId()
     {
         // Arrange
         SetupBasicMasterData();
-        const string orderId1 = "ORD-01";
-        const string orderId2 = "ORD-02";
+        var order = CreateEmrOrder(items:
+        [
+            new EmrOrderTdkItemDto { ChartOrderItemId = "COI-01", TarifId = "TRF-01", TarifName = "Pemeriksaan Dokter", Qty = 1, ImpleId = "" },
+            new EmrOrderTdkItemDto { ChartOrderItemId = "COI-02", TarifId = "TRF-01", TarifName = "Pemeriksaan Dokter", Qty = 2, ImpleId = "TDK-EXISTING" }
+        ]);
 
-        var order1 = new OrderTdkModel(
-            orderId1,
-            new DateTime(2026, 10, 16, 9, 0, 0),
-            PasienModel.Default.ToReff(),
-            new RegReff("REG-01", "P01", "Pasien Test"),
-            new PpaReff("PPA-01", "dr. Budi"),
-            new LayananReff("LYN-01", "Poli Umum"),
-            new TarifReff("TRF-01", "Pemeriksaan Dokter"),
-            qty: 2,
-            freeTextOrder: "Catatan 1",
-            chartId: "CHART-01",
-            chartOrderId: "CO-01",
-            reffId: "KP-01",
-            noUrut: 1,
-            statusOrder: StatusOrderEnum.Ordered,
-            auditTrail: AuditTrailType.Default);
+        _emrOrderTdkGatewayMock
+            .Setup(x => x.GetByChartAsync("CH-01", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new EmrOrderTdkQueryResult(true, [order]));
 
-        var order2 = new OrderTdkModel(
-            orderId2,
-            new DateTime(2026, 10, 16, 9, 0, 0),
-            PasienModel.Default.ToReff(),
-            new RegReff("REG-01", "P01", "Pasien Test"),
-            new PpaReff("PPA-01", "dr. Budi"),
-            new LayananReff("LYN-01", "Poli Umum"),
-            new TarifReff("TRF-01", "Pemeriksaan Dokter"),
-            qty: 1,
-            freeTextOrder: "Catatan 2",
-            chartId: "CHART-01",
-            chartOrderId: "CO-01",
-            reffId: "KP-01",
-            noUrut: 2,
-            statusOrder: StatusOrderEnum.Ordered,
-            auditTrail: AuditTrailType.Default);
+        IReadOnlyCollection<EmrOrderTdkClaimItemReq>? capturedClaimItems = null;
+        _emrOrderTdkGatewayMock
+            .Setup(x => x.ClaimAsync("CH-01", "CO-01", It.IsAny<IReadOnlyCollection<EmrOrderTdkClaimItemReq>>(), It.IsAny<CancellationToken>()))
+            .Callback<string, string, IReadOnlyCollection<EmrOrderTdkClaimItemReq>, CancellationToken>((_, _, items, _) => capturedClaimItems = items)
+            .ReturnsAsync(new EmrOrderTdkClaimResult(EmrOrderTdkClaimStatus.Success));
 
-        _orderTdkRepoMock.Setup(x => x.LoadEntity(It.Is<IOrderTdkKey>(k => k.OrderTdkId == orderId1)))
-            .Returns(MayBe.From(order1));
-        _orderTdkRepoMock.Setup(x => x.LoadEntity(It.Is<IOrderTdkKey>(k => k.OrderTdkId == orderId2)))
-            .Returns(MayBe.From(order2));
-
-        var req = new TdkCreateTindakanByOrderReq("REG-01", "LYN-01", [orderId1, orderId2], "USER-01");
+        var req = new TdkCreateTindakanByOrderReq("REG-01", "LYN-01", "CH-01", "CO-01", "USER-01");
 
         // Act
         var result = await _sut.Handle(req, CancellationToken.None);
 
         // Assert
-        result.ListTindakanId.Should().HaveCount(2);
-        order1.StatusOrder.Should().Be(StatusOrderEnum.Executed);
-        order2.StatusOrder.Should().Be(StatusOrderEnum.Executed);
+        var createdIds = result.ListTindakanId.ToList();
+        createdIds.Should().HaveCount(1);
+        createdIds[0].Length.Should().BeLessThanOrEqualTo(10);
 
-        _orderTdkRepoMock.Verify(x => x.SaveChanges(It.Is<OrderTdkModel>(o => o.OrderTdkId == orderId1)), Times.Once);
-        _orderTdkRepoMock.Verify(x => x.SaveChanges(It.Is<OrderTdkModel>(o => o.OrderTdkId == orderId2)), Times.Once);
-        _orderTdkRepoMock.Verify(x => x.UpsertChartOrderImple("CHART-01", "KP-01", It.IsAny<string>()), Times.Exactly(2));
-        _tindakanRepoMock.Verify(x => x.SaveChanges(It.IsAny<TindakanModel>()), Times.Exactly(2));
+        capturedClaimItems.Should().NotBeNull();
+        capturedClaimItems!.Should().HaveCount(1);
+        capturedClaimItems.Single().ChartOrderItemId.Should().Be("COI-01");
+        capturedClaimItems.Single().ImpleId.Should().Be(createdIds[0]);
+
+        _tindakanRepoMock.Verify(x => x.SaveChanges(It.Is<TindakanModel>(t =>
+            t.TindakanId == createdIds[0] &&
+            t.OrderTindakanId == "COI-01" &&
+            t.Qty == 1)), Times.Once);
+        _trsBillingRepoMock.Verify(x => x.SaveChanges(It.IsAny<TrsBillType>()), Times.Once);
+        _jurnalRepoMock.Verify(x => x.SaveChanges(It.IsAny<JurnalType>()), Times.Once);
     }
 
     [Fact]
-    public async Task GivenOrderAlreadyExecuted_WhenCreateByOrder_ThenThrowsInvalidOperationException()
+    public async Task GivenAllItemsAlreadyImplemented_WhenExecute_ThenReturnsEmptyWithoutClaimOrBilling()
     {
         // Arrange
         SetupBasicMasterData();
-        const string orderId1 = "ORD-01";
+        var order = CreateEmrOrder(items:
+        [
+            new EmrOrderTdkItemDto { ChartOrderItemId = "COI-01", TarifId = "TRF-01", TarifName = "Pemeriksaan Dokter", Qty = 1, ImpleId = "TDK-001" }
+        ]);
 
-        var order1 = new OrderTdkModel(
-            orderId1,
-            new DateTime(2026, 10, 16, 9, 0, 0),
-            PasienModel.Default.ToReff(),
-            new RegReff("REG-01", "P01", "Pasien Test"),
-            new PpaReff("PPA-01", "dr. Budi"),
-            new LayananReff("LYN-01", "Poli Umum"),
-            new TarifReff("TRF-01", "Pemeriksaan Dokter"),
-            qty: 1,
-            freeTextOrder: "Catatan",
-            chartId: "CHART-01",
-            chartOrderId: "CO-01",
-            reffId: "KP-01",
-            noUrut: 1,
-            statusOrder: StatusOrderEnum.Executed,
-            auditTrail: AuditTrailType.Default);
+        _emrOrderTdkGatewayMock
+            .Setup(x => x.GetByChartAsync("CH-01", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new EmrOrderTdkQueryResult(true, [order]));
 
-        _orderTdkRepoMock.Setup(x => x.LoadEntity(It.Is<IOrderTdkKey>(k => k.OrderTdkId == orderId1)))
-            .Returns(MayBe.From(order1));
-
-        var req = new TdkCreateTindakanByOrderReq("REG-01", "LYN-01", [orderId1], "USER-01");
-
-        // Act
-        var act = () => _sut.Handle(req, CancellationToken.None);
-
-        // Assert
-        await act.Should().ThrowAsync<InvalidOperationException>()
-            .WithMessage("*Ordered*");
-    }
-
-    [Fact]
-    public async Task GivenUserIdExceeds10Characters_WhenCreateByOrder_ThenThrowsArgumentException()
-    {
-        // Arrange
-        var req = new TdkCreateTindakanByOrderReq("REG-01", "LYN-01", ["ORD-01"], "USER_123456");
-
-        // Act
-        var act = () => _sut.Handle(req, CancellationToken.None);
-
-        // Assert
-        await act.Should().ThrowAsync<ArgumentException>()
-            .WithMessage("*10*");
-    }
-
-    [Fact]
-    public async Task GivenUserIdExactly10Characters_WhenCreateByOrderWithEmptyOrders_ThenSucceeds()
-    {
-        // Arrange
-        var req = new TdkCreateTindakanByOrderReq("REG-01", "LYN-01", [], "1234567890");
+        var req = new TdkCreateTindakanByOrderReq("REG-01", "LYN-01", "CH-01", "CO-01", "USER-01");
 
         // Act
         var result = await _sut.Handle(req, CancellationToken.None);
 
         // Assert
         result.ListTindakanId.Should().BeEmpty();
+        _emrOrderTdkGatewayMock.Verify(x => x.ClaimAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IReadOnlyCollection<EmrOrderTdkClaimItemReq>>(), It.IsAny<CancellationToken>()), Times.Never);
+        _tindakanRepoMock.Verify(x => x.SaveChanges(It.IsAny<TindakanModel>()), Times.Never);
+        _trsBillingRepoMock.Verify(x => x.SaveChanges(It.IsAny<TrsBillType>()), Times.Never);
+    }
+
+    [Theory]
+    [InlineData(EmrOrderTdkClaimStatus.Conflict)]
+    [InlineData(EmrOrderTdkClaimStatus.NetworkOrTimeoutError)]
+    public async Task GivenEmr25ClaimFails_WhenExecute_ThenAbortsWithoutWritingTindakanOrBilling(EmrOrderTdkClaimStatus status)
+    {
+        // Arrange
+        SetupBasicMasterData();
+        var order = CreateEmrOrder(items:
+        [
+            new EmrOrderTdkItemDto { ChartOrderItemId = "COI-01", TarifId = "TRF-01", TarifName = "Pemeriksaan Dokter", Qty = 1, ImpleId = "" }
+        ]);
+
+        _emrOrderTdkGatewayMock
+            .Setup(x => x.GetByChartAsync("CH-01", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new EmrOrderTdkQueryResult(true, [order]));
+
+        _emrOrderTdkGatewayMock
+            .Setup(x => x.ClaimAsync("CH-01", "CO-01", It.IsAny<IReadOnlyCollection<EmrOrderTdkClaimItemReq>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new EmrOrderTdkClaimResult(status, "EMR25 error"));
+
+        var req = new TdkCreateTindakanByOrderReq("REG-01", "LYN-01", "CH-01", "CO-01", "USER-01");
+
+        // Act
+        var act = () => _sut.Handle(req, CancellationToken.None);
+
+        // Assert
+        await act.Should().ThrowAsync<InvalidOperationException>();
+        _tindakanRepoMock.Verify(x => x.SaveChanges(It.IsAny<TindakanModel>()), Times.Never);
+        _trsBillingRepoMock.Verify(x => x.SaveChanges(It.IsAny<TrsBillType>()), Times.Never);
+        _jurnalRepoMock.Verify(x => x.SaveChanges(It.IsAny<JurnalType>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task GivenBilregDbFailurePostClaim_WhenSyncCompensationSucceeds_ThenCallsDeleteImplementationAndDoesNotEnqueue()
+    {
+        // Arrange
+        SetupBasicMasterData();
+        var order = CreateEmrOrder(items:
+        [
+            new EmrOrderTdkItemDto { ChartOrderItemId = "COI-01", TarifId = "TRF-01", TarifName = "Pemeriksaan Dokter", Qty = 1, ImpleId = "" }
+        ]);
+
+        _emrOrderTdkGatewayMock
+            .Setup(x => x.GetByChartAsync("CH-01", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new EmrOrderTdkQueryResult(true, [order]));
+
+        _emrOrderTdkGatewayMock
+            .Setup(x => x.ClaimAsync("CH-01", "CO-01", It.IsAny<IReadOnlyCollection<EmrOrderTdkClaimItemReq>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new EmrOrderTdkClaimResult(EmrOrderTdkClaimStatus.Success));
+
+        _tindakanRepoMock
+            .Setup(x => x.SaveChanges(It.IsAny<TindakanModel>()))
+            .Throws(new InvalidOperationException("SQL deadlock"));
+
+        _emrOrderTdkGatewayMock
+            .Setup(x => x.DeleteImplementationAsync(It.IsAny<string>(), "COI-01", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new EmrOrderTdkDeleteResult(true));
+
+        var req = new TdkCreateTindakanByOrderReq("REG-01", "LYN-01", "CH-01", "CO-01", "USER-01");
+
+        // Act
+        var act = () => _sut.Handle(req, CancellationToken.None);
+
+        // Assert
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("SQL deadlock");
+        _emrOrderTdkGatewayMock.Verify(x => x.DeleteImplementationAsync(It.Is<string>(id => id.Length <= 10), "COI-01", It.IsAny<CancellationToken>()), Times.Once);
+        _emrOrderImpleEnqueueMock.Verify(x => x.EnqueueDelete(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<DateTime>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task GivenBilregDbFailurePostClaim_WhenSyncCompensationFails_ThenEnqueuesDeleteToOutboundQueue()
+    {
+        // Arrange
+        SetupBasicMasterData();
+        var order = CreateEmrOrder(items:
+        [
+            new EmrOrderTdkItemDto { ChartOrderItemId = "COI-01", TarifId = "TRF-01", TarifName = "Pemeriksaan Dokter", Qty = 1, ImpleId = "" }
+        ]);
+
+        _emrOrderTdkGatewayMock
+            .Setup(x => x.GetByChartAsync("CH-01", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new EmrOrderTdkQueryResult(true, [order]));
+
+        _emrOrderTdkGatewayMock
+            .Setup(x => x.ClaimAsync("CH-01", "CO-01", It.IsAny<IReadOnlyCollection<EmrOrderTdkClaimItemReq>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new EmrOrderTdkClaimResult(EmrOrderTdkClaimStatus.Success));
+
+        _tindakanRepoMock
+            .Setup(x => x.SaveChanges(It.IsAny<TindakanModel>()))
+            .Throws(new InvalidOperationException("SQL timeout"));
+
+        _emrOrderTdkGatewayMock
+            .Setup(x => x.DeleteImplementationAsync(It.IsAny<string>(), "COI-01", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new EmrOrderTdkDeleteResult(false, "EMR25 unreachable"));
+
+        var req = new TdkCreateTindakanByOrderReq("REG-01", "LYN-01", "CH-01", "CO-01", "USER-01");
+
+        // Act
+        var act = () => _sut.Handle(req, CancellationToken.None);
+
+        // Assert
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("SQL timeout");
+        _emrOrderTdkGatewayMock.Verify(x => x.DeleteImplementationAsync(It.IsAny<string>(), "COI-01", It.IsAny<CancellationToken>()), Times.Once);
+        _emrOrderImpleEnqueueMock.Verify(x => x.EnqueueDelete("REG-01", "COI-01", It.Is<string>(id => id.Length <= 10), EmrOrderImpleOutboundQueueModel.DefaultMaxRetryCount, It.IsAny<DateTime>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task GivenOrderCommitted_WhenExecute_ThenPublishesTimelineRefreshHint()
+    {
+        // Arrange
+        SetupBasicMasterData();
+        var order = CreateEmrOrder(items:
+        [
+            new EmrOrderTdkItemDto { ChartOrderItemId = "COI-01", TarifId = "TRF-01", TarifName = "Pemeriksaan Dokter", Qty = 1, ImpleId = "" }
+        ]);
+
+        _emrOrderTdkGatewayMock
+            .Setup(x => x.GetByChartAsync("CH-01", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new EmrOrderTdkQueryResult(true, [order]));
+
+        _emrOrderTdkGatewayMock
+            .Setup(x => x.ClaimAsync("CH-01", "CO-01", It.IsAny<IReadOnlyCollection<EmrOrderTdkClaimItemReq>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new EmrOrderTdkClaimResult(EmrOrderTdkClaimStatus.Success));
+
+        var publisherMock = new Mock<ITindakanTimelineRefreshPublisher>();
+        var sutWithPublisher = new TdkCreateTindakanByOrderHandler(
+            _tindakanRepoMock.Object,
+            _emrOrderTdkGatewayMock.Object,
+            _emrOrderImpleEnqueueMock.Object,
+            _regRepoMock.Object,
+            _layananRepoMock.Object,
+            _nilaiTarifRepoMock.Object,
+            _komponenRepoMock.Object,
+            _ppaRepoMock.Object,
+            _tarifRepoMock.Object,
+            _jaminanRepoMock.Object,
+            _trsBillingRepoMock.Object,
+            _addBillAppServiceMock.Object,
+            _mapJaminanJkRepoMock.Object,
+            _jurnalRepoMock.Object,
+            _tglJamProviderMock.Object,
+            new NullBillingLockValidationService(),
+            timelineRefreshPublisher: publisherMock.Object);
+
+        var req = new TdkCreateTindakanByOrderReq("REG-01", "LYN-01", "CH-01", "CO-01", "USER-01");
+
+        // Act
+        await sutWithPublisher.Handle(req, CancellationToken.None);
+
+        // Assert
+        publisherMock.Verify(
+            x => x.PublishRefreshHint("REG-01", "LYN-01", "OrderExecuted", It.IsAny<CancellationToken>()),
+            Times.Once);
     }
 }

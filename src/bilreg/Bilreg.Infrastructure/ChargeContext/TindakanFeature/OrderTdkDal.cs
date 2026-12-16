@@ -19,8 +19,6 @@ public interface IOrderTdkDal :
     IListData<OrderTdkDto, IRegKey>
 {
     IEnumerable<OrderTdkDto> ListDataByChartOrder(string chartOrderId, string reffId);
-    void UpsertChartOrderImple(string chartId, string reffId, string impleId);
-    void DeleteChartOrderImple(string chartId, string reffId);
 }
 
 public class OrderTdkDal : IOrderTdkDal
@@ -279,60 +277,5 @@ public class OrderTdkDal : IOrderTdkDal
 
         using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
         return conn.Read<OrderTdkDto>(sql, dp);
-    }
-
-    public void UpsertChartOrderImple(string chartId, string reffId, string impleId)
-    {
-        if (string.IsNullOrWhiteSpace(chartId) || string.IsNullOrWhiteSpace(reffId))
-            return;
-
-        const string sql = """
-            IF EXISTS (
-                SELECT 1 FROM dbo.EMREC_ChartOrderImple 
-                WHERE ChartID = @ChartID AND OrderTypeID = 'TD' AND ReffID = @ReffID
-            )
-            BEGIN
-                UPDATE dbo.EMREC_ChartOrderImple
-                SET ImpleID = @ImpleID
-                WHERE ChartID = @ChartID AND OrderTypeID = 'TD' AND ReffID = @ReffID;
-            END
-            ELSE
-            BEGIN
-                INSERT INTO dbo.EMREC_ChartOrderImple (
-                    ChartOrderImpleID, ChartID, OrderTypeID, ReffID, ImpleID
-                )
-                VALUES (
-                    @ChartOrderImpleID, @ChartID, 'TD', @ReffID, @ImpleID
-                );
-            END
-            """;
-
-        var newImpleIdKey = Ulid.NewUlid().ToString();
-        var dp = new DynamicParameters();
-        dp.AddParam("@ChartOrderImpleID", newImpleIdKey.Length > 14 ? newImpleIdKey.Substring(0, 14) : newImpleIdKey, SqlDbType.VarChar);
-        dp.AddParam("@ChartID", chartId, SqlDbType.VarChar);
-        dp.AddParam("@ReffID", reffId, SqlDbType.VarChar);
-        dp.AddParam("@ImpleID", impleId ?? string.Empty, SqlDbType.VarChar);
-
-        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
-        conn.Execute(sql, dp);
-    }
-
-    public void DeleteChartOrderImple(string chartId, string reffId)
-    {
-        if (string.IsNullOrWhiteSpace(chartId) || string.IsNullOrWhiteSpace(reffId))
-            return;
-
-        const string sql = """
-            DELETE FROM dbo.EMREC_ChartOrderImple
-            WHERE ChartID = @ChartID AND OrderTypeID = 'TD' AND ReffID = @ReffID;
-            """;
-
-        var dp = new DynamicParameters();
-        dp.AddParam("@ChartID", chartId, SqlDbType.VarChar);
-        dp.AddParam("@ReffID", reffId, SqlDbType.VarChar);
-
-        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
-        conn.Execute(sql, dp);
     }
 }

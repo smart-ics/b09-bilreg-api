@@ -1,4 +1,5 @@
 using Bilreg.Api.Configurations;
+using Bilreg.Api.Consumers;
 using Bilreg.Application.AdmisiContext.RegFeature;
 using Bilreg.Infrastructure.AdmisiContext.RegFeature;
 using FluentAssertions;
@@ -7,6 +8,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using MyHospital.MsgContract.Emr.MedisEvents;
 using Xunit;
 
 namespace Bilreg.Test.AdmisiContext.RegFeature;
@@ -55,5 +57,30 @@ public class MassTransitConfigurationTest
         // Assert - Verify MassTransit IBus is resolvable
         var bus = scope.ServiceProvider.GetService<IBus>();
         bus.Should().NotBeNull();
+    }
+
+    [Fact]
+    public void AddMassTransitConfiguration_RegistersChartOrderTindakanConsumerWithRetry()
+    {
+        // Arrange
+        var services = new ServiceCollection();
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["RabbitMqOption:Server"] = "dev.smart-ics.com",
+                ["RabbitMqOption:UserName"] = "hospitalx",
+                ["RabbitMqOption:Password"] = "intersoftindo"
+            })
+            .Build();
+
+        services.AddLogging();
+
+        // Act
+        services.AddMassTransitConfiguration(configuration);
+
+        // Assert - Verify ChartOrderTindakanConsumer is registered in MassTransit
+        services.Should().Contain(sd =>
+            sd.ServiceType == typeof(ChartOrderTindakanConsumer) &&
+            sd.ImplementationType == typeof(ChartOrderTindakanConsumer));
     }
 }
