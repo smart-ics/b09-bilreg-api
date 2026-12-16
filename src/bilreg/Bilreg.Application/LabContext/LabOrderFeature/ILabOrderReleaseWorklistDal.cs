@@ -12,7 +12,12 @@ public record LabReleaseView(
     DateTime VerifiedDate,
     int LastBillingReleaseStatus,
     DateTime ReleasedDate,
-    int LabOrderStatus);
+    int LabOrderStatus,
+    string PatientId = "",
+    string Gender = "",
+    bool IsCito = false,
+    string LayananPerujukName = "",
+    string DokterPerujukName = "");
 
 public interface ILabOrderReleaseWorklistDal
 {

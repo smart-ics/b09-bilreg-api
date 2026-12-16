@@ -11,7 +11,7 @@ public class PharmacyServicePointModelTest
         var model = PharmacyServicePointModel.Create("SP01", "DEP01", "Resep Non-Racikan", "a");
 
         model.ServicePointId.Should().Be("SP01");
-        model.DepoFarmasiId.Should().Be("DEP01");
+        model.LayananId.Should().Be("DEP01");
         model.DisplayName.Should().Be("Resep Non-Racikan");
         model.QueuePrefix.Should().Be("A");
         model.Active.Should().BeTrue();
@@ -24,7 +24,7 @@ public class PharmacyServicePointModelTest
         blankId.Should().Throw<ArgumentException>().WithParameterName("servicePointId");
 
         Action blankDepo = () => PharmacyServicePointModel.Create("SP01", "", "Resep", "A");
-        blankDepo.Should().Throw<ArgumentException>().WithParameterName("depoFarmasiId");
+        blankDepo.Should().Throw<ArgumentException>().WithParameterName("layananId");
 
         Action blankName = () => PharmacyServicePointModel.Create("SP01", "DEP01", "", "A");
         blankName.Should().Throw<ArgumentException>().WithParameterName("displayName");
@@ -65,7 +65,7 @@ public class PharmacyServicePointModelTest
         var model = PharmacyServicePointModel.Rehydrate("SP01", "DEP01", "Resep Non-Racikan", "A", false);
 
         model.ServicePointId.Should().Be("SP01");
-        model.DepoFarmasiId.Should().Be("DEP01");
+        model.LayananId.Should().Be("DEP01");
         model.DisplayName.Should().Be("Resep Non-Racikan");
         model.QueuePrefix.Should().Be("A");
         model.Active.Should().BeFalse();

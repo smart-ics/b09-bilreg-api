@@ -165,9 +165,16 @@ public interface ITelaahDal : IInsert<TelaahDto>, IUpdate<TelaahDto>, IGetData<T
 {
     TelaahDto? GetByResep(string resepId);
     TelaahDto? GetByResepKerja(string resepKerjaId);
+    IEnumerable<TelaahDto> ListByReseps(IEnumerable<string> resepIds);
 }
-public interface ITelaahItemDal : IInsertBulk<TelaahItemDto>, IDelete<ITelaahResepKey>, IListData<TelaahItemDto, ITelaahResepKey> { }
-public interface ITelaahKajianDal : IInsertBulk<TelaahKajianDto>, IDelete<ITelaahResepKey>, IListData<TelaahKajianDto, ITelaahResepKey> { }
+public interface ITelaahItemDal : IInsertBulk<TelaahItemDto>, IDelete<ITelaahResepKey>, IListData<TelaahItemDto, ITelaahResepKey>
+{
+    IEnumerable<TelaahItemDto> ListByTelaahIds(IEnumerable<string> telaahIds);
+}
+public interface ITelaahKajianDal : IInsertBulk<TelaahKajianDto>, IDelete<ITelaahResepKey>, IListData<TelaahKajianDto, ITelaahResepKey>
+{
+    IEnumerable<TelaahKajianDto> ListByTelaahIds(IEnumerable<string> telaahIds);
+}
 
 public class TelaahDal : ITelaahDal
 {
@@ -203,6 +210,14 @@ public class TelaahDal : ITelaahDal
         return conn.QueryFirstOrDefault<TelaahDto>("SELECT * FROM BILRG_AptTelaahResep WHERE ResepId=@resepId AND VodDate='3000-01-01'", new { resepId });
     }
     public TelaahDto? GetByResepKerja(string resepKerjaId) => GetByResep(resepKerjaId);
+    public IEnumerable<TelaahDto> ListByReseps(IEnumerable<string> resepIds)
+    {
+        var ids = resepIds?.Where(x => !string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.OrdinalIgnoreCase).ToList() ?? [];
+        if (ids.Count == 0) return [];
+        var ansiIds = ids.Select(id => new DbString { Value = id, IsAnsi = true, Length = 50 }).ToList();
+        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
+        return conn.Query<TelaahDto>("SELECT * FROM BILRG_AptTelaahResep WHERE ResepId IN @ids AND VodDate='3000-01-01'", new { ids = ansiIds });
+    }
 }
 
 public class TelaahItemDal : ITelaahItemDal
@@ -234,6 +249,14 @@ public class TelaahItemDal : ITelaahItemDal
     {
         using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
         return conn.Query<TelaahItemDto>("SELECT * FROM BILRG_AptTelaahResepItem WHERE TelaahResepId=@TelaahResepId ORDER BY ItemNo", new { filter.TelaahResepId });
+    }
+    public IEnumerable<TelaahItemDto> ListByTelaahIds(IEnumerable<string> telaahIds)
+    {
+        var ids = telaahIds?.Where(x => !string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.OrdinalIgnoreCase).ToList() ?? [];
+        if (ids.Count == 0) return [];
+        var ansiIds = ids.Select(id => new DbString { Value = id, IsAnsi = true, Length = 50 }).ToList();
+        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
+        return conn.Query<TelaahItemDto>("SELECT * FROM BILRG_AptTelaahResepItem WHERE TelaahResepId IN @ids ORDER BY TelaahResepId, ItemNo", new { ids = ansiIds });
     }
 }
 
@@ -267,6 +290,17 @@ public class TelaahKajianDal : ITelaahKajianDal
         return conn.Query<TelaahKajianDto>(
             "SELECT * FROM BILRG_AptTelaahResepKajian WHERE TelaahResepId = @TelaahResepId ORDER BY NoUrut",
             new { filter.TelaahResepId });
+    }
+
+    public IEnumerable<TelaahKajianDto> ListByTelaahIds(IEnumerable<string> telaahIds)
+    {
+        var ids = telaahIds?.Where(x => !string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.OrdinalIgnoreCase).ToList() ?? [];
+        if (ids.Count == 0) return [];
+        var ansiIds = ids.Select(id => new DbString { Value = id, IsAnsi = true, Length = 50 }).ToList();
+        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
+        return conn.Query<TelaahKajianDto>(
+            "SELECT * FROM BILRG_AptTelaahResepKajian WHERE TelaahResepId IN @ids ORDER BY TelaahResepId, NoUrut",
+            new { ids = ansiIds });
     }
 }
 
@@ -357,11 +391,45 @@ public class TelaahResepRepo : ITelaahResepRepo
 
     public MayBe<TelaahResepModel> LoadByResepKerja(string resepKerjaId) => LoadByResep(resepKerjaId);
 
+    public IReadOnlyDictionary<string, TelaahResepModel> LoadByReseps(IEnumerable<string> resepIds)
+    {
+        var headers = _dal.ListByReseps(resepIds).ToList();
+        if (headers.Count == 0)
+            return new Dictionary<string, TelaahResepModel>(StringComparer.OrdinalIgnoreCase);
+
+        var telaahIds = headers.Select(x => x.TelaahResepId).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var kajianByTelaah = _kajianDal.ListByTelaahIds(telaahIds)
+            .GroupBy(x => x.TelaahResepId, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.OrdinalIgnoreCase);
+        var itemsByTelaah = _itemDal.ListByTelaahIds(telaahIds)
+            .GroupBy(x => x.TelaahResepId, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.OrdinalIgnoreCase);
+
+        var result = new Dictionary<string, TelaahResepModel>(StringComparer.OrdinalIgnoreCase);
+        foreach (var dto in headers)
+        {
+            var kaji = kajianByTelaah.TryGetValue(dto.TelaahResepId, out var k) ? k : [];
+            var itms = itemsByTelaah.TryGetValue(dto.TelaahResepId, out var it) ? it : [];
+            var model = HydrateModel(dto, kaji, itms);
+            if (!string.IsNullOrWhiteSpace(model.ResepId))
+                result[model.ResepId] = model;
+        }
+        return result;
+    }
+
     private TelaahResepModel ToModel(TelaahDto dto)
     {
         var key = TelaahResepModel.Key(dto.TelaahResepId);
-
         var kajianDtos = _kajianDal.ListData(key).ToList();
+        var itemDtos = _itemDal.ListData(key).ToList();
+        return HydrateModel(dto, kajianDtos, itemDtos);
+    }
+
+    private static TelaahResepModel HydrateModel(
+        TelaahDto dto,
+        IReadOnlyList<TelaahKajianDto> kajianDtos,
+        IReadOnlyList<TelaahItemDto> itemDtos)
+    {
         var kajianItems = kajianDtos.Count == 0
             ? TelaahResepKajianModel.DefaultCatalog()
             : (IReadOnlyList<TelaahResepKajianModel>)kajianDtos.Select(k => TelaahResepKajianModel.Rehydrate(
@@ -373,7 +441,6 @@ public class TelaahResepRepo : ITelaahResepRepo
                 k.IsYes,
                 k.CatatanKajian)).ToList();
 
-        var itemDtos = _itemDal.ListData(key);
         var items = itemDtos.Select(x => new TelaahResepItemModel(
             x.ItemNo,
             x.ResepItemNo,

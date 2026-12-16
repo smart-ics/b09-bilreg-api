@@ -33,9 +33,15 @@ public class LabOrderReleaseWorklistDal : ILabOrderReleaseWorklistDal
                 d.VerifiedDate,
                 o.LastBillingReleaseStatus,
                 o.ReleasedDate,
-                o.LabOrderStatus
+                o.LabOrderStatus,
+                ISNULL(o.PatientId, '') AS PatientId,
+                ISNULL(o.Gender, '') AS Gender,
+                CAST(CASE WHEN o.Urgency = 1 THEN 1 ELSE 0 END AS BIT) AS IsCito,
+                COALESCE(NULLIF(LTRIM(RTRIM(o.LayananPerujukName)), ''), lyn.fs_nm_layanan, '') AS LayananPerujukName,
+                ISNULL(o.DokterPerujukName, '') AS DokterPerujukName
             FROM BILRG_LabOrder o
             INNER JOIN BILRG_LabResultDocument d ON d.OrderId = o.OrderId
+            LEFT JOIN ta_layanan lyn ON o.LayananPerujukId = lyn.fs_kd_layanan
             WHERE o.VodDate = @VodDate
               AND d.VodDate = @VodDate
               AND d.IsCurrentVersion = 1

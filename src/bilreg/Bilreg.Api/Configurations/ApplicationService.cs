@@ -2,12 +2,21 @@ using Bilreg.Api.SignalR;
 using Bilreg.Application;
 using Bilreg.Application.AdmisiContext.AntrianFeature;
 using Bilreg.Application.AdmisiRanapContext;
+using Bilreg.Application.AdmisiRanapContext.AdmissionFeature;
 using Bilreg.Application.AdmisiRanapContext.AdmissionFeature.UseCases;
 using Bilreg.Application.BrgContext.PricingPolicyFeature;
 using Bilreg.Application.BedUsageContext.WardCockpitFeature;
+using Bilreg.Application.ChargeContext.TindakanFeature;
+using Bilreg.Application.InventoryContext.PakaiBrgFeature;
+using Bilreg.Application.LabContext.LabOrderFeature;
+using Bilreg.Application.LabContext.LabResultFeature;
+using Bilreg.Application.IgdContext;
+using Bilreg.Application.IgdContext.IgdVisitFeature;
 using Bilreg.Application.IgdContext.IgdVisitFeature.TriageEngine;
+using Bilreg.Application.IgdContext.TindakanIgdFeature;
 using Bilreg.Application.PaymentContext.PasienBalanceFeature;
 using Bilreg.Application.PaymentContext.TrsBillingFeature;
+using Bilreg.Application.Shared.EmrLabelFeature;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using Nuna.Lib.AutoNumberHelper;
@@ -31,13 +40,28 @@ public static class ApplicationService
             .AddScoped<INunaCounterBL, NunaCounterBL>()
             .AddScoped<ITriageMethodEngine, AtsTriageEngine>()
             .AddScoped<ITriageMethodEngineResolver, TriageMethodEngineResolver>()
+            .AddScoped<ITriageEvaluationService, TriageEvaluationService>()
             .AddScoped<IAddBillAppService, AddBillAppService>()
+            .AddScoped<IAdmissionCurrentLocationResolver, AdmissionCurrentLocationResolver>()
             .AddScoped<IAdmissionRegistrationOrchestrator, AdmissionRegistrationOrchestrator>()
             .AddScoped<IPasienTrackerInpatientCoordinator, PasienTrackerInpatientCoordinator>()
             .AddScoped<PasienBalanceBootstrapService>()
             .AddScoped<IPasienBalanceLoader, PasienBalanceLoader>()
             .AddScoped<IJourneyCandidateFinder, JourneyCandidateFinder>()
-            .AddScoped<IBrgPricingService, BrgPricingService>();
+            .AddScoped<IBrgPricingService, BrgPricingService>()
+            .AddScoped<IPakaiBrgInternalService, PakaiBrgInternalService>()
+            .AddScoped<ITindakanBomProcessor, TindakanBomProcessor>()
+            .AddScoped<IEmrOrderTdkAutoGenerateService, EmrOrderTdkAutoGenerateService>()
+            .AddScoped<ITindakanEmrLabelPayloadBuilder, TindakanEmrLabelPayloadBuilder>()
+            .AddScoped<ITindakanIgdEmrLabelPayloadBuilder, TindakanIgdEmrLabelPayloadBuilder>()
+            .AddScoped<ILabOrderEmrLabelPayloadBuilder, LabOrderEmrLabelPayloadBuilder>()
+            .AddScoped<IEmrLabelDeliveredHandler, TindakanEmrLabelDeliveredHandler>()
+            .AddScoped<IEmrLabelDeliveredHandler, TindakanIgdEmrLabelDeliveredHandler>()
+            .AddScoped<IEmrLabelDeliveredHandler, LabEmrLabelDeliveredHandler>()
+            .AddScoped<IEmrLabelDeliveredHandler, LabOrderChargeEmrLabelDeliveredHandler>()
+            .AddScoped<ILabOrderBomProcessor, LabOrderBomProcessor>()
+            .AddScoped<IIgdBillingPostingOrchestrator, IgdBillingPostingOrchestrator>()
+            .AddScoped<IIgdStockService, IgdStockService>();
         
         services.AddScoped<IAdmissionQueueRefreshPublisher>(sp =>
         {
@@ -52,6 +76,13 @@ public static class ApplicationService
             if (!options.SignalRRefreshEnabled)
                 return new NullClinicQueueRefreshPublisher();
             return ActivatorUtilities.CreateInstance<SignalRClinicQueueRefreshPublisher>(sp);
+        });
+        services.AddScoped<ITindakanTimelineRefreshPublisher>(sp =>
+        {
+            var options = sp.GetRequiredService<IOptions<AdmissionQueueApiOptions>>().Value;
+            if (!options.SignalRRefreshEnabled)
+                return new NullTindakanTimelineRefreshPublisher();
+            return ActivatorUtilities.CreateInstance<SignalRTindakanTimelineRefreshPublisher>(sp);
         });
 
         services.TryAddScoped<IWardCockpitEventPublisher, NullWardCockpitEventPublisher>();

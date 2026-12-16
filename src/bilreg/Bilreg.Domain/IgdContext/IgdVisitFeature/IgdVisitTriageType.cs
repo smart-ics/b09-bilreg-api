@@ -120,7 +120,17 @@ public record IgdVisitTriageType(
     DateTime OverrideDateTime,
     DateTime AssessmentDateTime,
     string AssessorUserId,
-    string Notes)
+    string Notes,
+    bool IsVoided,
+    string VoidUserId,
+    DateTime VoidDateTime,
+    string VoidReason,
+    int? Sistole = null,
+    int? Diastole = null,
+    int? HeartRate = null,
+    int? RespiratoryRate = null,
+    int? Spo2 = null,
+    decimal? BodyTemp = null)
 {
     public static IgdVisitTriageType Default => new(
         NoTriage: 0,
@@ -139,7 +149,28 @@ public record IgdVisitTriageType(
         OverrideDateTime: new DateTime(3000, 1, 1),
         AssessmentDateTime: new DateTime(3000, 1, 1),
         AssessorUserId: "-",
-        Notes: "-");
+        Notes: "-",
+        IsVoided: false,
+        VoidUserId: "",
+        VoidDateTime: new DateTime(3000, 1, 1),
+        VoidReason: "",
+        Sistole: null,
+        Diastole: null,
+        HeartRate: null,
+        RespiratoryRate: null,
+        Spo2: null,
+        BodyTemp: null);
+}
+
+public record IgdVisitVitalSignType(
+    int? Sistole = null,
+    int? Diastole = null,
+    int? HeartRate = null,
+    int? RespiratoryRate = null,
+    int? Spo2 = null,
+    decimal? BodyTemp = null)
+{
+    public static IgdVisitVitalSignType Default => new();
 }
 
 public record AtsAssessmentType(

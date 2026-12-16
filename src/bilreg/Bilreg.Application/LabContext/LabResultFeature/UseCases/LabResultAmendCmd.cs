@@ -1,6 +1,7 @@
 using Ardalis.GuardClauses;
 using Bilreg.Application.LabContext.LabOrderFeature;
 using Bilreg.Application.LabContext.LabResultFeature;
+using Bilreg.Domain.LabContext.LabComponentMasterFeature;
 using Bilreg.Domain.LabContext.LabOrderFeature;
 using Bilreg.Domain.LabContext.LabResultFeature;
 using MediatR;
@@ -10,10 +11,18 @@ using Nuna.Lib.ValidationHelper;
 
 namespace Bilreg.Application.LabContext.LabResultFeature.UseCases;
 
+public record LabResultAmendTerminologyOverrideDto(
+    string ComponentId,
+    string? LoincCode = null,
+    string? LoincScale = null,
+    string? ResultTerminologyCode = null);
+
 public record LabResultAmendCmd(
     string OrderId,
     string Reason,
-    string AmendedBy)
+    string AmendedBy,
+    string? SnomedSpecimenCode = null,
+    IEnumerable<LabResultAmendTerminologyOverrideDto>? TerminologyOverrides = null)
     : IRequest;
 
 public class LabResultAmendHandler : IRequestHandler<LabResultAmendCmd>
@@ -52,12 +61,15 @@ public class LabResultAmendHandler : IRequestHandler<LabResultAmendCmd>
         var current = _labResultDocumentRepo.LoadByOrderId(request.OrderId)
             .GetValueOrThrow($"LabResultDocument untuk order '{request.OrderId}' tidak ditemukan.");
 
-        if (current.ResultStatus != LabResultStatusEnum.Verified)
+        if (current.ResultStatus != LabResultStatusEnum.Verified
+            && current.ResultStatus != LabResultStatusEnum.Released)
             throw new InvalidOperationException(
-                $"Hasil untuk order '{request.OrderId}' berstatus {current.ResultStatus}; amend hanya diperbolehkan untuk hasil Verified.");
+                $"Hasil untuk order '{request.OrderId}' berstatus {current.ResultStatus}; amend hanya diperbolehkan untuk hasil Verified atau Released.");
 
         var scaffold = _scaffoldService.BuildFromOrder(order);
-        var regeneratedItems = _scaffoldService.BuildStructureOnlyItems(scaffold);
+        var regeneratedItems = _scaffoldService.BuildStructureOnlyItems(scaffold)
+            .Select(item => ApplyInheritedAndOverrideTerminology(item, current.Items, request.TerminologyOverrides))
+            .ToList();
 
         var amendedAt = _tglJamProvider.Now;
         var (retired, newVersion) = current.AmendVerifiedToNewVersion(
@@ -65,6 +77,9 @@ public class LabResultAmendHandler : IRequestHandler<LabResultAmendCmd>
             request.Reason,
             request.AmendedBy,
             amendedAt);
+
+        if (!string.IsNullOrWhiteSpace(request.SnomedSpecimenCode))
+            newVersion.SetSnomedSpecimenCode(request.SnomedSpecimenCode);
 
         order.ReturnToRecordedAfterResultAmendment(request.AmendedBy, amendedAt);
 
@@ -75,6 +90,42 @@ public class LabResultAmendHandler : IRequestHandler<LabResultAmendCmd>
         trans.Complete();
 
         return Task.CompletedTask;
+    }
+
+    private static LabResultItemModel ApplyInheritedAndOverrideTerminology(
+        LabResultItemModel item,
+        IReadOnlyList<LabResultItemModel> previousItems,
+        IEnumerable<LabResultAmendTerminologyOverrideDto>? overrides)
+    {
+        var prev = previousItems.FirstOrDefault(p =>
+            string.Equals(p.TestId, item.TestId, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(p.ComponentId, item.ComponentId, StringComparison.OrdinalIgnoreCase))
+            ?? previousItems.FirstOrDefault(p =>
+                string.Equals(p.ComponentId, item.ComponentId, StringComparison.OrdinalIgnoreCase));
+
+        var ov = overrides?.FirstOrDefault(o =>
+            string.Equals(o.ComponentId?.Trim(), item.ComponentId, StringComparison.OrdinalIgnoreCase) ||
+            (!string.IsNullOrWhiteSpace(item.ComponentCode) &&
+             string.Equals(o.ComponentId?.Trim(), item.ComponentCode, StringComparison.OrdinalIgnoreCase)));
+
+        var loincCode = !string.IsNullOrWhiteSpace(ov?.LoincCode)
+            ? ov.LoincCode.Trim()
+            : prev?.LoincCode ?? item.LoincCode;
+
+        LoincScaleEnum? loincScale = Enum.TryParse<LoincScaleEnum>(ov?.LoincScale, ignoreCase: true, out var parsedScale) && Enum.IsDefined(typeof(LoincScaleEnum), parsedScale)
+            ? parsedScale
+            : prev?.LoincScale ?? item.LoincScale;
+
+        var resultTerminologyCode = !string.IsNullOrWhiteSpace(ov?.ResultTerminologyCode)
+            ? ov.ResultTerminologyCode.Trim()
+            : prev?.ResultTerminologyCode ?? item.ResultTerminologyCode;
+
+        return item with
+        {
+            LoincCode = loincCode,
+            LoincScale = loincScale,
+            ResultTerminologyCode = resultTerminologyCode
+        };
     }
 
     private sealed record OrderIdKey(string OrderId) : ILabOrderKey;

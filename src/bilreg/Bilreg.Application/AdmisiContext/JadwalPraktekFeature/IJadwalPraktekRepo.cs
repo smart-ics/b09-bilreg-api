@@ -16,5 +16,4 @@ public interface IJadwalPraktekRepo :
     IListData<JadwalPraktekType, IGroupSpesialisKey>
 {
     void Migrasi();
-
 }

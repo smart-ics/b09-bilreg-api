@@ -45,6 +45,8 @@ public class LabOrderItemComponentDal : ILabOrderItemComponentDal
         bcp.AddMap("ReferenceRangeText", "ReferenceRangeText");
         bcp.AddMap("SequenceNo", "SequenceNo");
         bcp.AddMap("IsMandatory", "IsMandatory");
+        bcp.AddMap("LoincCode", "LoincCode");
+        bcp.AddMap("LoincScale", "LoincScale");
 
         bcp.BatchSize = fetched.Count;
         bcp.DestinationTableName = "BILRG_LabOrderItemComponent";
@@ -72,7 +74,8 @@ public class LabOrderItemComponentDal : ILabOrderItemComponentDal
                 aa.OrderId, aa.ItemNo, aa.ComponentNo,
                 aa.ComponentId, aa.ComponentCode, aa.ComponentName,
                 aa.ResultType, aa.Unit, aa.ReferenceRangeText,
-                aa.SequenceNo, aa.IsMandatory
+                aa.SequenceNo, aa.IsMandatory,
+                aa.LoincCode, aa.LoincScale
             FROM BILRG_LabOrderItemComponent aa
             WHERE aa.OrderId = @OrderId
             ORDER BY aa.ItemNo, aa.ComponentNo

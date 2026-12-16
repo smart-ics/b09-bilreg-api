@@ -42,7 +42,9 @@ public class LabTestDefinitionDal : ILabTestDefinitionDal
         VodDate,
         ServiceType,
         DisciplineId,
-        TestGroupId
+        TestGroupId,
+        SpecimenId,
+        SnomedSpecimenCode
         """;
 
     private readonly DatabaseOptions _opt;
@@ -59,12 +61,12 @@ public class LabTestDefinitionDal : ILabTestDefinitionDal
                 TestDefinitionId, TarifId, TarifCode, TarifName,
                 LabTestCode, LabTestName, SpecimenType, VacutainerType, IsActive,
                 CrtUser, CrtDate, UpdUser, UpdDate, VodUser, VodDate,
-                ServiceType, DisciplineId, TestGroupId)
+                ServiceType, DisciplineId, TestGroupId, SpecimenId, SnomedSpecimenCode)
             VALUES (
                 @TestDefinitionId, @TarifId, @TarifCode, @TarifName,
                 @LabTestCode, @LabTestName, @SpecimenType, @VacutainerType, @IsActive,
                 @CrtUser, @CrtDate, @UpdUser, @UpdDate, @VodUser, @VodDate,
-                @ServiceType, @DisciplineId, @TestGroupId)
+                @ServiceType, @DisciplineId, @TestGroupId, @SpecimenId, @SnomedSpecimenCode)
             """;
 
         using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
@@ -88,7 +90,9 @@ public class LabTestDefinitionDal : ILabTestDefinitionDal
                 VodUser = @VodUser, VodDate = @VodDate,
                 ServiceType = @ServiceType,
                 DisciplineId = @DisciplineId,
-                TestGroupId = @TestGroupId
+                TestGroupId = @TestGroupId,
+                SpecimenId = @SpecimenId,
+                SnomedSpecimenCode = @SnomedSpecimenCode
             WHERE TestDefinitionId = @TestDefinitionId
             """;
 
@@ -192,7 +196,9 @@ public class LabTestDefinitionDal : ILabTestDefinitionDal
                 ISNULL(p.TarifPrice, 0.0) AS TarifPrice,
                 d.ServiceType,
                 d.DisciplineId,
-                d.TestGroupId
+                d.TestGroupId,
+                d.SpecimenId,
+                d.SnomedSpecimenCode
             FROM BILRG_LabTestDefinition d
             OUTER APPLY (
                 SELECT COUNT(*) AS ComponentCount
@@ -295,6 +301,8 @@ public class LabTestDefinitionDal : ILabTestDefinitionDal
         dp.AddParam("@ServiceType", dto.ServiceType, SqlDbType.Int);
         dp.AddParam("@DisciplineId", dto.DisciplineId, SqlDbType.VarChar);
         dp.AddParam("@TestGroupId", dto.TestGroupId, SqlDbType.VarChar);
+        dp.Add("@SpecimenId", dto.SpecimenId, DbType.String);
+        dp.Add("@SnomedSpecimenCode", dto.SnomedSpecimenCode, DbType.String);
         return dp;
     }
 }

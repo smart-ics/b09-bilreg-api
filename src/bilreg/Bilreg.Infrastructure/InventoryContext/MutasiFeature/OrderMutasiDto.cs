@@ -17,7 +17,8 @@ public record OrderMutasiDto(
     string OrderNote,
 
     string CrtUser, DateTime CrtDate, string UpdUser,
-    DateTime UpdDate, string VodUser, DateTime VodDate)
+    DateTime UpdDate, string VodUser, DateTime VodDate,
+    string DecisionReason = "")
 {
     public static OrderMutasiDto FromModel(OrderMutasiModel model)
     {
@@ -40,7 +41,8 @@ public record OrderMutasiDto(
             model.AuditTrail.Modified.UserId,
             model.AuditTrail.Modified.Timestamp,
             model.AuditTrail.Voided.UserId,
-            model.AuditTrail.Voided.Timestamp
+            model.AuditTrail.Voided.Timestamp,
+            model.DecisionReason
         );
         return result;
     }
@@ -64,7 +66,8 @@ public record OrderMutasiDto(
             OrderNote,
             auditTrail,
             listBrg?.ToList() ?? [],
-            Priority);
+            Priority,
+            DecisionReason);
         return result;
     }
 }

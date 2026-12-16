@@ -24,7 +24,9 @@ internal static class LabTestDefinitionResponseMapper
             tarifPrice,
             (int)model.ServiceType,
             model.DisciplineId,
-            model.TestGroupId);
+            model.TestGroupId,
+            model.SpecimenId,
+            model.SnomedSpecimenCode);
 
     public static LabTestDefinitionListResponse ToListResponse(LabTestDefinitionModel model, decimal tarifPrice = 0m) =>
         new(
@@ -41,7 +43,9 @@ internal static class LabTestDefinitionResponseMapper
             tarifPrice,
             (int)model.ServiceType,
             model.DisciplineId,
-            model.TestGroupId);
+            model.TestGroupId,
+            model.SpecimenId,
+            model.SnomedSpecimenCode);
 }
 
 public record LabTestDefinitionListResponse(
@@ -58,7 +62,9 @@ public record LabTestDefinitionListResponse(
     decimal TarifPrice = 0m,
     int ServiceType = 1,
     string DisciplineId = "",
-    string TestGroupId = "");
+    string TestGroupId = "",
+    string? SpecimenId = null,
+    string? SnomedSpecimenCode = null);
 
 public record LabTestDefinitionDetailResponse(
     string TestDefinitionId,
@@ -74,7 +80,9 @@ public record LabTestDefinitionDetailResponse(
     decimal TarifPrice = 0m,
     int ServiceType = 1,
     string DisciplineId = "",
-    string TestGroupId = "");
+    string TestGroupId = "",
+    string? SpecimenId = null,
+    string? SnomedSpecimenCode = null);
 
 public record LabTestDefinitionGetResponse(
     string TestDefinitionId,
@@ -90,7 +98,9 @@ public record LabTestDefinitionGetResponse(
     decimal TarifPrice = 0m,
     int ServiceType = 1,
     string DisciplineId = "",
-    string TestGroupId = "")
+    string TestGroupId = "",
+    string? SpecimenId = null,
+    string? SnomedSpecimenCode = null)
     : LabTestDefinitionDetailResponse(
         TestDefinitionId,
         TarifId,
@@ -105,7 +115,9 @@ public record LabTestDefinitionGetResponse(
         TarifPrice,
         ServiceType,
         DisciplineId,
-        TestGroupId);
+        TestGroupId,
+        SpecimenId,
+        SnomedSpecimenCode);
 
 public record LabTestComponentResponse(
     int SequenceNo,

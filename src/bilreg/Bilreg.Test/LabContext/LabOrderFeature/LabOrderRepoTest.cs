@@ -1,4 +1,6 @@
+using Bilreg.Domain.LabContext.LabComponentMasterFeature;
 using Bilreg.Domain.LabContext.LabOrderFeature;
+using Bilreg.Domain.LabContext.LabResultFeature;
 using Bilreg.Domain.Shared.Helpers.CommonValueObjects;
 using Bilreg.Infrastructure.LabContext.LabOrderFeature;
 using FluentAssertions;
@@ -301,5 +303,56 @@ public class LabOrderRepoTest
         result.Should().HaveCount(1);
         result.First().OrderId.Should().Be(model.OrderId);
         _orderDal.Verify(x => x.ListByEmrOrderIdPrefix("EMR-001"), Times.Once);
+    }
+
+    [Fact]
+    public void SaveChangesAndLoadEntity_RoundTripsTerminologySnapshotAndHandlesHistoricalNulls()
+    {
+        var itemWithTerminology = LabOrderItemModel.Create(
+            "LTD0001", "HB", "Hemoglobin", "TR1", "T-HB", "Tarif HB",
+            VacutainerTypeEnum.Edta, "Blood", 1,
+            specimenId: "SPC001",
+            snomedSpecimenCode: "119297000");
+
+        var componentWithTerminology = new LabOrderItemComponentModel(
+            0, 0, "MLC0001", "HB", "Hemoglobin",
+            (int)LabResultTypeEnum.Numeric, "g/dL", "12-16", 1, true,
+            LoincCode: "718-7",
+            LoincScale: LoincScaleEnum.Quantitative);
+
+        var line = new LabOrderModel.ResolvedOrderLine(itemWithTerminology, [componentWithTerminology]);
+        var model = LabOrderTestSupport.CreateEmrOrder(lines: [line], audit: new AuditInfoType("U1", DateTime.Now));
+
+        var dto = LabOrderDto.FromModel(model);
+        var itemDto = LabOrderItemDto.FromModel(model.OrderId, model.Items.First());
+        var compDto = LabOrderItemComponentDto.FromModel(model.OrderId, model.ItemComponents.First());
+
+        // Historical row without terminology columns (nulls)
+        var historicalItemDto = itemDto with { ItemNo = 2, SpecimenId = null, SnomedSpecimenCode = null };
+        var historicalCompDto = compDto with { ItemNo = 2, LoincCode = null, LoincScale = null };
+
+        _orderDal.Setup(x => x.GetData(It.IsAny<ILabOrderKey>())).Returns(dto);
+        _itemDal.Setup(x => x.ListData(It.IsAny<ILabOrderKey>())).Returns([itemDto, historicalItemDto]);
+        _itemComponentDal.Setup(x => x.ListData(It.IsAny<ILabOrderKey>())).Returns([compDto, historicalCompDto]);
+
+        var loaded = _sut.LoadEntity(model);
+
+        loaded.HasValue.Should().BeTrue();
+        loaded.Match(
+            onSome: m =>
+            {
+                m.Items.Should().HaveCount(2);
+                m.Items[0].SpecimenId.Should().Be("SPC001");
+                m.Items[0].SnomedSpecimenCode.Should().Be("119297000");
+                m.Items[1].SpecimenId.Should().BeNull();
+                m.Items[1].SnomedSpecimenCode.Should().BeNull();
+
+                m.ItemComponents.Should().HaveCount(2);
+                m.ItemComponents[0].LoincCode.Should().Be("718-7");
+                m.ItemComponents[0].LoincScale.Should().Be(LoincScaleEnum.Quantitative);
+                m.ItemComponents[1].LoincCode.Should().BeNull();
+                m.ItemComponents[1].LoincScale.Should().BeNull();
+            },
+            onNone: () => Assert.Fail("Expected Some"));
     }
 }

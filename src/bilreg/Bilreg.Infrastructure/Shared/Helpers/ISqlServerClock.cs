@@ -6,4 +6,5 @@ namespace Bilreg.Infrastructure.Shared.Helpers;
 public interface ISqlServerClock
 {
     DateTime GetDate();
+    TimeSpan GetUtcOffset();
 }

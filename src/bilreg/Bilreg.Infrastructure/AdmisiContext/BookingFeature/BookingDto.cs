@@ -74,9 +74,7 @@ public record BookingDto(
         var layanan = new LayananReff(LayananId, LayananName);
         var dokter = new PpaReff(DokterId, DokterName);
         var jamPraktek = TimeOnly.Parse(JamPraktek);
-        var reg = RegId.Trim() == string.Empty ?
-            RegModel.Default.ToReff() :
-            new RegReff(RegId, PasienId, PasienName);
+        var reg = new RegReff(string.IsNullOrWhiteSpace(RegId) ? "-" : RegId, PasienId, PasienName);
         var coverage = new CoverageInfoType(AsuransiName, NoPeserta, NoRujukan);
 
         var extApp = new ExtAppReffType(extDto.ExtAppName, extDto.ReffId, extDto.CheckInQr);
@@ -99,9 +97,7 @@ public record BookingDto(
         var person = new PersonInfoType(
             PasienName, tglLahir, Gender, alamat,
             contact, IdentitasType.Default);
-        var reg = RegId.Trim() == string.Empty ?
-            RegModel.Default.ToReff() :
-            new RegReff(RegId, PasienId, PasienName);
+        var reg = new RegReff(string.IsNullOrWhiteSpace(RegId) ? "-" : RegId, PasienId, PasienName);
         var result = new BookingView(BookingId, BookingDate, person, reg, tglBerobat, jamPraktek,
             layanan, dokter, NoAntrian);
         return result;

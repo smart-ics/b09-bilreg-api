@@ -10,7 +10,7 @@ public record PharmacyLoketSession(
     string LoketKey,
     LoketTypeEnum LoketType,
     string DisplayName,
-    string DepoFarmasiId,
+    string LayananId,
     string AntrianId,
     int NoUrut,
     LoketClaimStateEnum ClaimState,
@@ -34,7 +34,7 @@ public interface IPharmacyQueueOperationRepo
     /// <summary>
     /// Mengambil seluruh status loket fisik yang terdaftar pada suatu depo farmasi.
     /// </summary>
-    IReadOnlyList<PharmacyLoketSession> ListLoketByDepo(string depoFarmasiId);
+    IReadOnlyList<PharmacyLoketSession> ListLoketByDepo(string LayananId);
 
     /// <summary>
     /// Mencoba mengklaim pemanggilan nomor tiket antrean ke loket fisik farmasi dengan proteksi token ROWVERSION.

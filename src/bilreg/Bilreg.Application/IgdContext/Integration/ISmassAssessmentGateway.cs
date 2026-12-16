@@ -24,4 +24,22 @@ public interface ISmassAssessmentGateway
     Task<SmassGatewayResult> LinkIgdVisit(
         SmassLinkIgdVisitRequest request,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Deletes one SMASS assessment by its identifier (<c>DELETE /api/Assesment/{assesmentId}</c>).
+    /// HTTP 2xx and 404 NotFound are treated as idempotent success; every failure is
+    /// returned as a failed <see cref="SmassGatewayResult"/> without throwing.
+    /// </summary>
+    Task<SmassGatewayResult> DeleteAssesment(
+        string assessmentId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Statelessly evaluates IGD triage rules in SMASS (<c>POST /api/Assesment/evaluateIgdTriage</c>).
+    /// Never throws; failures (including missing configuration) are returned as a failed
+    /// <see cref="SmassEvaluateIgdTriageResult"/>.
+    /// </summary>
+    Task<SmassEvaluateIgdTriageResult> EvaluateIgdTriage(
+        SmassEvaluateIgdTriageRequest request,
+        CancellationToken cancellationToken = default);
 }

@@ -26,4 +26,31 @@ public interface IPenjualanRepo :
     /// Mengambil transaksi penjualan yang terkait dengan suatu nomor e-resep (idempotency check).
     /// </summary>
     IReadOnlyList<PenjualanModel> ListByResep(string resepId);
+
+    /// <summary>
+    /// Mengembalikan himpunan ResepId yang sudah memiliki transaksi penjualan aktif (non-void) di tb_trs_dobill_umum.
+    /// </summary>
+    IReadOnlySet<string> ListBilledResepIds(IEnumerable<string> resepIds)
+    {
+        var billed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var id in resepIds.Where(x => !string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            if (ListByResep(id).Any(x => !x.IsVoid))
+                billed.Add(id);
+        }
+        return billed;
+    }
+
+    /// <summary>
+    /// Mengambil riwayat transaksi penjualan apotek (termasuk void secara default) dengan paginasi dan filter.
+    /// </summary>
+    (IReadOnlyList<PenjualanHistoryItemResponse> Items, int TotalCount) ListHistory(
+        DateOnly startDate,
+        DateOnly endDate,
+        string? layananId,
+        int? statusFilter,
+        int? jenisPenjualan,
+        string? search,
+        int page,
+        int pageSize);
 }

@@ -32,15 +32,23 @@ public static class OrderMutasiSchemaFixture
                 "InventoryContext",
                 "MutasiFeature");
 
-            var script = File.ReadAllText(Path.Combine(featurePath, "FARIN_OrderMutasi_M1_ReqMutasiAlignment_Alter.sql"));
-            var batches = Regex.Split(
-                script,
-                @"^\s*GO\s*$",
-                RegexOptions.Multiline | RegexOptions.IgnoreCase);
-
-            foreach (var batch in batches.Where(x => !string.IsNullOrWhiteSpace(x)))
+            var scripts = new[]
             {
-                conn.Execute(batch);
+                File.ReadAllText(Path.Combine(featurePath, "FARIN_OrderMutasi_M1_ReqMutasiAlignment_Alter.sql")),
+                File.ReadAllText(Path.Combine(featurePath, "FARIN_OrderMutasi_M2_DecisionReason_Alter.sql"))
+            };
+
+            foreach (var script in scripts)
+            {
+                var batches = Regex.Split(
+                    script,
+                    @"^\s*GO\s*$",
+                    RegexOptions.Multiline | RegexOptions.IgnoreCase);
+
+                foreach (var batch in batches.Where(x => !string.IsNullOrWhiteSpace(x)))
+                {
+                    conn.Execute(batch);
+                }
             }
 
             _ensured = true;

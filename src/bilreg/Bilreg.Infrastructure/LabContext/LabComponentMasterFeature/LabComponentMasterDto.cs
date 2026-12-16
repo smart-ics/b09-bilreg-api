@@ -18,7 +18,8 @@ public record LabComponentMasterDto(
     string UpdUser,
     DateTime UpdDate,
     string VodUser,
-    DateTime VodDate)
+    DateTime VodDate,
+    string? LoincScale = null)
 {
     public static LabComponentMasterDto FromModel(LabComponentMasterModel model) =>
         new(
@@ -36,10 +37,20 @@ public record LabComponentMasterDto(
             UpdUser: string.Empty,
             UpdDate: new DateTime(3000, 1, 1),
             VodUser: string.Empty,
-            VodDate: new DateTime(3000, 1, 1));
+            VodDate: new DateTime(3000, 1, 1),
+            LoincScale: model.LoincScale?.ToString());
 
-    public LabComponentMasterModel ToModel() =>
-        new(
+    public LabComponentMasterModel ToModel(IEnumerable<LabComponentOptionModel>? options = null)
+    {
+        LoincScaleEnum? scale = null;
+        if (!string.IsNullOrWhiteSpace(LoincScale)
+            && Enum.TryParse<LoincScaleEnum>(LoincScale.Trim(), ignoreCase: true, out var parsed)
+            && Enum.IsDefined(typeof(LoincScaleEnum), parsed))
+        {
+            scale = parsed;
+        }
+
+        return new LabComponentMasterModel(
             componentId: ComponentId,
             loincCode: LoincCode,
             componentCode: ComponentCode,
@@ -48,5 +59,8 @@ public record LabComponentMasterDto(
             defaultUnit: DefaultUnit,
             isSystem: IsSystem,
             isActive: IsActive,
-            componentNameIndonesia: ComponentNameIndonesia);
+            componentNameIndonesia: ComponentNameIndonesia,
+            loincScale: scale,
+            options: options);
+    }
 }

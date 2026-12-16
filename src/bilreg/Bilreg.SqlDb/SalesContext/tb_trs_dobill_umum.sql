@@ -46,4 +46,7 @@ CREATE TABLE tb_trs_dobill_umum
     UPDUSR                    VARCHAR(10) NOT NULL CONSTRAINT DF_tb_trs_dobill_umum_UPDUSR DEFAULT(''),
 
     CONSTRAINT PK_tb_trs_dobill_umum PRIMARY KEY CLUSTERED(fs_kd_trs)
-)
+);
+GO
+CREATE NONCLUSTERED INDEX IX_tb_trs_dobill_umum_fs_kd_resep ON tb_trs_dobill_umum(fs_kd_resep, fd_tgl_void, fs_kd_trs);
+GO

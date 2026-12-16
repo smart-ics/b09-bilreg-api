@@ -69,7 +69,9 @@ public class LabTestDefinitionController : ControllerBase
             body.Components,
             body.ServiceType,
             body.DisciplineId,
-            body.TestGroupId);
+            body.TestGroupId,
+            body.SpecimenId,
+            body.SnomedSpecimenCode);
         await _mediator.Send(cmd);
         return Ok(new JSendOk("Done"));
     }
@@ -106,6 +108,8 @@ public record LabTestDefinitionUpdateBody(
     IReadOnlyList<LabTestComponentInput> Components,
     LaboratoryServiceType ServiceType = LaboratoryServiceType.ClinicalPathology,
     string DisciplineId = "",
-    string TestGroupId = "");
+    string TestGroupId = "",
+    string? SpecimenId = null,
+    string? SnomedSpecimenCode = null);
 
 public record LabTestDefinitionStatusCmd(string UserId);

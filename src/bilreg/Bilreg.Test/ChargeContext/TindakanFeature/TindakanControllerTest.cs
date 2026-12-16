@@ -1,4 +1,5 @@
 using System.Net;
+using System.Security.Claims;
 using Bilreg.Api.Controllers.ChargeContext;
 using Bilreg.Application.ChargeContext.TindakanFeature.UseCases;
 using Bilreg.Domain.AdmisiContext.LayananFeature;
@@ -6,6 +7,7 @@ using Bilreg.Domain.AdmisiContext.RegFeature;
 using Bilreg.Domain.BedUsageContext.WardFeature;
 using Bilreg.Domain.ChargeContext.TarifFeature;
 using Bilreg.Domain.ChargeContext.TindakanFeature;
+using Bilreg.Domain.PaymentContext.TataRekeningFeature;
 using Bilreg.Domain.Shared.Helpers.CommonValueObjects;
 using FluentAssertions;
 using MediatR;
@@ -262,5 +264,200 @@ public class TindakanControllerTest
         jsend.code.Should().Be("422");
         jsend.status.Should().Be("FAIL");
         jsend.data.ToString().Should().Contain("Billing sudah lunas");
+    }
+
+    [Fact]
+    public async Task CreateByOrder_DelegatesToTdkCreateTindakanByOrderReq_ReturnsOk()
+    {
+        // Arrange
+        var req = new TdkCreateTindakanByOrderReq("REG001", "LAY01", "CH01", "CO01", "user1");
+        var expectedResponse = new TdkCreateTindakanByOrderResponse(["TDK01", "TDK02"]);
+
+        TdkCreateTindakanByOrderReq? captured = null;
+        _mediatorMock
+            .Setup(x => x.Send(It.IsAny<TdkCreateTindakanByOrderReq>(), It.IsAny<CancellationToken>()))
+            .Callback<IRequest<TdkCreateTindakanByOrderResponse>, CancellationToken>((c, _) => captured = (TdkCreateTindakanByOrderReq)c)
+            .ReturnsAsync(expectedResponse);
+
+        // Act
+        var result = await _sut.CreateByOrder(req);
+
+        // Assert
+        var okResult = result.Should().BeOfType<OkObjectResult>().Subject;
+        var jsend = okResult.Value.Should().BeOfType<JSendOk>().Subject;
+        jsend.data.Should().Be(expectedResponse);
+
+        captured.Should().NotBeNull();
+        captured!.RegId.Should().Be("REG001");
+        captured.LayananId.Should().Be("LAY01");
+        captured.ChartId.Should().Be("CH01");
+        captured.ChartOrderId.Should().Be("CO01");
+    }
+
+    [Fact]
+    public async Task CreateByOrder_WhenUserIdEmptyAndPegIdClaimPresent_UsesPegIdOverNameIdentifierAndIdentityName()
+    {
+        // Arrange
+        _sut.ControllerContext = new ControllerContext
+        {
+            HttpContext = new DefaultHttpContext
+            {
+                User = new ClaimsPrincipal(new ClaimsIdentity(
+                [
+                    new Claim("pegId", "PEG01"),
+                    new Claim(ClaimTypes.NameIdentifier, "ID_PANJANG_SEKALI"),
+                    new Claim(ClaimTypes.Name, "User Panjang")
+                ], "TestAuth"))
+            }
+        };
+
+        var req = new TdkCreateTindakanByOrderReq("REG001", "LAY01", "CH01", "CO01", "");
+        TdkCreateTindakanByOrderReq? captured = null;
+        _mediatorMock
+            .Setup(x => x.Send(It.IsAny<TdkCreateTindakanByOrderReq>(), It.IsAny<CancellationToken>()))
+            .Callback<IRequest<TdkCreateTindakanByOrderResponse>, CancellationToken>((c, _) => captured = (TdkCreateTindakanByOrderReq)c)
+            .ReturnsAsync(new TdkCreateTindakanByOrderResponse(["TDK01"]));
+
+        // Act
+        await _sut.CreateByOrder(req);
+
+        // Assert
+        captured.Should().NotBeNull();
+        captured!.UserId.Should().Be("PEG01");
+    }
+
+    [Fact]
+    public async Task CreateByOrder_WhenUserIdEmptyAndNoPegId_UsesNameIdentifier()
+    {
+        // Arrange
+        _sut.ControllerContext = new ControllerContext
+        {
+            HttpContext = new DefaultHttpContext
+            {
+                User = new ClaimsPrincipal(new ClaimsIdentity(
+                [
+                    new Claim(ClaimTypes.NameIdentifier, "NAMEID01"),
+                    new Claim(ClaimTypes.Name, "User Name")
+                ], "TestAuth"))
+            }
+        };
+
+        var req = new TdkCreateTindakanByOrderReq("REG001", "LAY01", "CH01", "CO01", " ");
+        TdkCreateTindakanByOrderReq? captured = null;
+        _mediatorMock
+            .Setup(x => x.Send(It.IsAny<TdkCreateTindakanByOrderReq>(), It.IsAny<CancellationToken>()))
+            .Callback<IRequest<TdkCreateTindakanByOrderResponse>, CancellationToken>((c, _) => captured = (TdkCreateTindakanByOrderReq)c)
+            .ReturnsAsync(new TdkCreateTindakanByOrderResponse(["TDK01"]));
+
+        // Act
+        await _sut.CreateByOrder(req);
+
+        // Assert
+        captured.Should().NotBeNull();
+        captured!.UserId.Should().Be("NAMEID01");
+    }
+
+    [Fact]
+    public async Task CreateByOrder_WhenUserIdEmptyAndOnlyIdentityName_UsesIdentityName()
+    {
+        // Arrange
+        _sut.ControllerContext = new ControllerContext
+        {
+            HttpContext = new DefaultHttpContext
+            {
+                User = new ClaimsPrincipal(new ClaimsIdentity(
+                [
+                    new Claim(ClaimTypes.Name, "USER01")
+                ], "TestAuth"))
+            }
+        };
+
+        var req = new TdkCreateTindakanByOrderReq("REG001", "LAY01", "CH01", "CO01", "");
+        TdkCreateTindakanByOrderReq? captured = null;
+        _mediatorMock
+            .Setup(x => x.Send(It.IsAny<TdkCreateTindakanByOrderReq>(), It.IsAny<CancellationToken>()))
+            .Callback<IRequest<TdkCreateTindakanByOrderResponse>, CancellationToken>((c, _) => captured = (TdkCreateTindakanByOrderReq)c)
+            .ReturnsAsync(new TdkCreateTindakanByOrderResponse(["TDK01"]));
+
+        // Act
+        await _sut.CreateByOrder(req);
+
+        // Assert
+        captured.Should().NotBeNull();
+        captured!.UserId.Should().Be("USER01");
+    }
+
+    [Fact]
+    public async Task CreateByOrder_WhenUserIdEmptyAndNoClaims_FallsBackToAdmin()
+    {
+        // Arrange
+        var req = new TdkCreateTindakanByOrderReq("REG001", "LAY01", "CH01", "CO01", "");
+        TdkCreateTindakanByOrderReq? captured = null;
+        _mediatorMock
+            .Setup(x => x.Send(It.IsAny<TdkCreateTindakanByOrderReq>(), It.IsAny<CancellationToken>()))
+            .Callback<IRequest<TdkCreateTindakanByOrderResponse>, CancellationToken>((c, _) => captured = (TdkCreateTindakanByOrderReq)c)
+            .ReturnsAsync(new TdkCreateTindakanByOrderResponse(["TDK01"]));
+
+        // Act
+        await _sut.CreateByOrder(req);
+
+        // Assert
+        captured.Should().NotBeNull();
+        captured!.UserId.Should().Be("admin");
+    }
+
+    [Fact]
+    public async Task ListOrder_DelegatesToOrderTdkListQuery_ReturnsOk()
+    {
+        // Arrange
+        var listResponse = new OrderTdkListResponse(
+            [
+                new EmrOrderTdkGroupDto(
+                    "CH01",
+                    "CO01",
+                    "2026-10-16T10:00:00",
+                    "dr. Budi",
+                    "LAY01",
+                    false,
+                    1,
+                    [
+                        new EmrOrderTdkItemStatusDto("COI01", "TRF01", "Tindakan A", 1, "Ket", "", false, false)
+                    ])
+            ],
+            ["CO01"]);
+
+        _mediatorMock
+            .Setup(x => x.Send(It.Is<OrderTdkListQuery>(q => q.RegId == "REG001" && q.LayananId == "LAY01"), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(listResponse);
+
+        // Act
+        var result = await _sut.ListOrder("REG001", "LAY01");
+
+        // Assert
+        var okResult = result.Should().BeOfType<OkObjectResult>().Subject;
+        var jsend = okResult.Value.Should().BeOfType<JSendOk>().Subject;
+        jsend.data.Should().Be(listResponse);
+    }
+
+    [Fact]
+    public async Task Batal_WhenBillingLockViolationException_CatchesAsInvalidOperationException_Returns422UnprocessableEntity()
+    {
+        // Arrange
+        var req = new TindakanVoidRequest("TDK001", "user1", "Salah input pasien");
+        _mediatorMock
+            .Setup(x => x.Send(It.IsAny<TindakanVoidCmd>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new BillingLockViolationException("REG01", TataRekeningStatusEnum.Finalized));
+
+        // Act
+        var result = await _sut.Batal(req);
+
+        // Assert
+        var objResult = result.Should().BeOfType<ObjectResult>().Subject;
+        objResult.StatusCode.Should().Be(StatusCodes.Status422UnprocessableEntity);
+
+        var jsend = objResult.Value.Should().BeOfType<JSend>().Subject;
+        jsend.code.Should().Be("422");
+        jsend.status.Should().Be("FAIL");
+        jsend.data.ToString().Should().Contain("Finalized");
     }
 }

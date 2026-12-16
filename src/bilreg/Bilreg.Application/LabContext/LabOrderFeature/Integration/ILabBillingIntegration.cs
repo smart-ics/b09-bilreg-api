@@ -13,7 +13,7 @@ public interface ILabBillingIntegration
 {
     string CreateTindakan(LabBillingChargeRequest request);
 
-    string ChargeOrder(LabOrderModel order, string userId, DateTime occurredAt);
+    string ChargeOrder(LabOrderModel order, string userId, DateTime occurredAt, string? layananLabId = null);
 
     void CancelCharge(string orderId, string regId, string userId, string reason, DateTime cancelledAt);
 

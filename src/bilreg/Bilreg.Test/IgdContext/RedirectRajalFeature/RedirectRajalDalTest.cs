@@ -15,14 +15,15 @@ public class RedirectRajalDalTest
     private static RedirectRajalDto Faker(string id = "TRDR0000001")
         => new RedirectRajalDto(
             RedirectRajalId: id,
-            IgdVisitId: "TIGV0000000001",
+            IgdVisitId: "TIGV00000001",
             VisitorName: "Tes Visitor",
             RedirectDateTime: new DateTime(2026, 1, 1, 10, 0, 0),
             Reason: "Rajal lanjut",
-            RedirectUserId: "U1");
+            RedirectUserId: "U1",
+            BookingId: "TBOK00000001");
 
     private static IRedirectRajalKey FakerKey() => RedirectRajalModel.Key("TRDR0000001");
-    private static IIgdVisitKey VisitKey() => IgdVisitModel.Key("TIGV0000000001");
+    private static IIgdVisitKey VisitKey() => IgdVisitModel.Key("TIGV00000001");
 
     [Fact]
     public void InsertTest()

@@ -23,4 +23,8 @@ public record JadwalPraktekEffective
     public AntrianPatternType AntrianPattern { get; init; } = AntrianPatternType.Default;
     public JadwalPraktekScheduleStatus Status { get; init; }
     public JadwalPraktekSource Source { get; init; }
+    public string JadwalCode { get; init; } = "";
+
+    public TimeOnly GetJamJadwalFormal()
+        => JadwalPraktekType.ParseJamJadwalFormal(JadwalCode, JamMulai);
 }

@@ -1,5 +1,7 @@
 using Ardalis.GuardClauses;
 using Bilreg.Application.LabContext.LabComponentMasterFeature;
+using Bilreg.Application.LabContext.LabMasterFeature;
+using Bilreg.Domain.LabContext.LabMasterFeature;
 using Bilreg.Domain.LabContext.LabOrderFeature;
 using Bilreg.Domain.LabContext.LabTestDefinitionFeature;
 using MediatR;
@@ -20,7 +22,9 @@ public record LabTestDefinitionCreateCmd(
     IReadOnlyList<LabTestComponentInput> Components,
     LaboratoryServiceType ServiceType = LaboratoryServiceType.ClinicalPathology,
     string DisciplineId = "",
-    string TestGroupId = "")
+    string TestGroupId = "",
+    string? SpecimenId = null,
+    string? SnomedSpecimenCode = null)
     : IRequest<LabTestDefinitionCreateResponse>;
 
 public record LabTestDefinitionCreateResponse(string TestDefinitionId);
@@ -31,15 +35,18 @@ public class LabTestDefinitionCreateHandler
     private readonly ILabTestDefinitionRepo _definitionRepo;
     private readonly ILabComponentMasterRepo _componentMasterRepo;
     private readonly ITglJamProvider _tglJamProvider;
+    private readonly ILabSpecimenMasterRepo? _specimenMasterRepo;
 
     public LabTestDefinitionCreateHandler(
         ILabTestDefinitionRepo definitionRepo,
         ILabComponentMasterRepo componentMasterRepo,
-        ITglJamProvider tglJamProvider)
+        ITglJamProvider tglJamProvider,
+        ILabSpecimenMasterRepo? specimenMasterRepo = null)
     {
         _definitionRepo = definitionRepo;
         _componentMasterRepo = componentMasterRepo;
         _tglJamProvider = tglJamProvider;
+        _specimenMasterRepo = specimenMasterRepo;
     }
 
     public Task<LabTestDefinitionCreateResponse> Handle(
@@ -60,6 +67,16 @@ public class LabTestDefinitionCreateHandler
         var components = LabTestDefinitionSupport.ToComponentModels(request.Components);
         var testDefinitionId = _definitionRepo.AllocateNextTestDefinitionId();
 
+        var snomedSpecimenCode = request.SnomedSpecimenCode;
+        if (!string.IsNullOrWhiteSpace(request.SpecimenId)
+            && string.IsNullOrWhiteSpace(snomedSpecimenCode)
+            && _specimenMasterRepo is not null)
+        {
+            var specimen = _specimenMasterRepo.LoadEntity(LabSpecimenMasterModel.Key(request.SpecimenId.Trim()));
+            if (specimen.HasValue)
+                snomedSpecimenCode = specimen.Value.SnomedCode;
+        }
+
         var model = LabTestDefinitionModel.CreateNew(
             testDefinitionId,
             request.TarifId,
@@ -76,7 +93,9 @@ public class LabTestDefinitionCreateHandler
             catalog,
             request.ServiceType,
             request.DisciplineId,
-            request.TestGroupId);
+            request.TestGroupId,
+            request.SpecimenId,
+            snomedSpecimenCode);
 
         _definitionRepo.SaveChanges(model);
         return Task.FromResult(new LabTestDefinitionCreateResponse(testDefinitionId));

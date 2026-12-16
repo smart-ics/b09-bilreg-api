@@ -9,7 +9,8 @@ public record RedirectRajalDto(
     string VisitorName,
     DateTime RedirectDateTime,
     string Reason,
-    string RedirectUserId)
+    string RedirectUserId,
+    string BookingId = "-")
 {
     public static RedirectRajalDto FromModel(RedirectRajalModel model)
         => new(
@@ -18,7 +19,8 @@ public record RedirectRajalDto(
             VisitorName: model.VisitorName,
             RedirectDateTime: model.RedirectDateTime,
             Reason: model.Reason,
-            RedirectUserId: model.RedirectUserId);
+            RedirectUserId: model.RedirectUserId,
+            BookingId: model.BookingId);
 
     public RedirectRajalModel ToModel()
         => new(
@@ -27,7 +29,8 @@ public record RedirectRajalDto(
             visitorName: VisitorName,
             redirectDateTime: RedirectDateTime,
             reason: Reason,
-            redirectUserId: RedirectUserId);
+            redirectUserId: RedirectUserId,
+            bookingId: string.IsNullOrWhiteSpace(BookingId) ? "-" : BookingId);
 
     public RedirectRajalView ToView()
         => new(
@@ -36,5 +39,6 @@ public record RedirectRajalDto(
             VisitorName: VisitorName,
             RedirectDateTime: RedirectDateTime,
             Reason: Reason,
-            RedirectUserId: RedirectUserId);
+            RedirectUserId: RedirectUserId,
+            BookingId: string.IsNullOrWhiteSpace(BookingId) ? "-" : BookingId);
 }

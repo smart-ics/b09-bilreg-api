@@ -51,6 +51,8 @@ public class LabOrderItemDal : ILabOrderItemDal
         bcp.AddMap("DisciplineName", "DisciplineName");
         bcp.AddMap("TestGroupId", "TestGroupId");
         bcp.AddMap("TestGroupName", "TestGroupName");
+        bcp.AddMap("SpecimenId", "SpecimenId");
+        bcp.AddMap("SnomedSpecimenCode", "SnomedSpecimenCode");
 
         bcp.BatchSize = fetched.Count;
         bcp.DestinationTableName = "BILRG_LabOrderItem";
@@ -81,7 +83,8 @@ public class LabOrderItemDal : ILabOrderItemDal
                 aa.TubeType, aa.SpecimenType, aa.RequiredTubeCount,
                 aa.Urgency,
                 aa.ServiceType, aa.DisciplineId, aa.DisciplineName,
-                aa.TestGroupId, aa.TestGroupName
+                aa.TestGroupId, aa.TestGroupName,
+                aa.SpecimenId, aa.SnomedSpecimenCode
             FROM BILRG_LabOrderItem aa
             WHERE aa.OrderId = @OrderId
             ORDER BY aa.ItemNo

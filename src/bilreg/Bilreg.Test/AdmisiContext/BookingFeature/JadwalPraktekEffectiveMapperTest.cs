@@ -26,6 +26,21 @@ public class JadwalPraktekEffectiveMapperTest
         result.TglPraktek.Should().Be(tgl);
         result.Source.Should().Be(JadwalPraktekSource.TEMPLATE);
         result.Status.Should().Be(JadwalPraktekScheduleStatus.ACTIVE);
+        result.JadwalCode.Should().Be(template.JadwalCode);
+    }
+
+    [Fact]
+    public void UT05_JadwalPraktekType_GetJamJadwalFormal_ExtractsFormalTimeOrFallsBackToJamMulai()
+    {
+        var withValidCode = CreateTemplate(DayOfWeek.Monday, new TimeOnly(8, 30), "JADW001_08:00");
+        var withEmptyCode = CreateTemplate(DayOfWeek.Monday, new TimeOnly(8, 30), "");
+        var withDashCode = CreateTemplate(DayOfWeek.Monday, new TimeOnly(8, 30), "-");
+        var withInvalidCode = CreateTemplate(DayOfWeek.Monday, new TimeOnly(8, 30), "JADW001_invalid");
+
+        withValidCode.GetJamJadwalFormal().Should().Be(new TimeOnly(8, 0));
+        withEmptyCode.GetJamJadwalFormal().Should().Be(new TimeOnly(8, 30));
+        withDashCode.GetJamJadwalFormal().Should().Be(new TimeOnly(8, 30));
+        withInvalidCode.GetJamJadwalFormal().Should().Be(new TimeOnly(8, 30));
     }
 
     [Fact]
@@ -64,7 +79,7 @@ public class JadwalPraktekEffectiveMapperTest
         result.Dokter.PpaId.Should().Be("DR001");
     }
 
-    private static JadwalPraktekType CreateTemplate(DayOfWeek hari, TimeOnly jamMulai)
+    private static JadwalPraktekType CreateTemplate(DayOfWeek hari, TimeOnly jamMulai, string jadwalCode = "JADW001_08:00")
     {
         var dokter = new PpaReff("DR001", "Dr. Test");
         return new JadwalPraktekType(
@@ -74,7 +89,8 @@ public class JadwalPraktekEffectiveMapperTest
             GroupSpesialisType.Default,
             new RuangType("RU01", "RUANG1", "A"),
             hari, jamMulai, new TimeOnly(12, 0), 30,
-            AntrianPatternType.Default);
+            AntrianPatternType.Default,
+            jadwalCode);
     }
 
     private static JadwalPraktekHarianType CreateDaily(

@@ -18,12 +18,16 @@ public record LabResultDocumentDto(
     DateTime AmendedDate,
     string AmendedUserId,
     string PreviousVersionId,
+    string ExpertiseNote,
+    string CriticalNote,
     string CrtUser,
     DateTime CrtDate,
     string UpdUser,
     DateTime UpdDate,
     string VodUser,
-    DateTime VodDate)
+    DateTime VodDate,
+    string? SnomedSpecimenCode = null,
+    string? SatuSehatStagingStatus = null)
 {
     public static LabResultDocumentDto FromModel(LabResultDocumentModel model)
         => new(
@@ -41,12 +45,16 @@ public record LabResultDocumentDto(
             AmendedDate: model.AmendedDate,
             AmendedUserId: model.AmendedUserId,
             PreviousVersionId: model.PreviousVersionId,
+            ExpertiseNote: model.ExpertiseNote,
+            CriticalNote: model.CriticalNote,
             CrtUser: model.AuditTrail.Created.UserId,
             CrtDate: model.AuditTrail.Created.Timestamp,
             UpdUser: model.AuditTrail.Modified.UserId,
             UpdDate: model.AuditTrail.Modified.Timestamp,
             VodUser: model.AuditTrail.Voided.UserId,
-            VodDate: model.AuditTrail.Voided.Timestamp);
+            VodDate: model.AuditTrail.Voided.Timestamp,
+            SnomedSpecimenCode: model.SnomedSpecimenCode,
+            SatuSehatStagingStatus: model.SatuSehatStagingStatus);
 
     public LabResultDocumentModel ToModel(IEnumerable<LabResultItemModel> items)
     {
@@ -73,6 +81,10 @@ public record LabResultDocumentDto(
             AmendedUserId,
             PreviousVersionId,
             auditTrail,
-            items);
+            items,
+            ExpertiseNote,
+            CriticalNote,
+            SnomedSpecimenCode,
+            SatuSehatStagingStatus);
     }
 }

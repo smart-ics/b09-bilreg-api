@@ -18,8 +18,10 @@ public class BedReadinessTransactionDal : IBedReadinessTransactionDal
 {
     private readonly DatabaseOptions _opt;
 
-    public BedReadinessTransactionDal(IOptions<DatabaseOptions> opt) =>
+    public BedReadinessTransactionDal(IOptions<DatabaseOptions> opt)
+    {
         _opt = opt.Value;
+    }
 
     public void Insert(IEnumerable<BedReadinessTransactionDto> listModel)
     {
@@ -27,14 +29,21 @@ public class BedReadinessTransactionDal : IBedReadinessTransactionDal
         if (rows.Count == 0)
             return;
 
+        const string sql = """
+            INSERT INTO BILRG_RnaBedReadinessTransaction (
+                TransactionId, BedId, NewStatus, RestrictionType,
+                Reason, EvidenceReference, ResponsibleActorId, VerifiedByActorId,
+                OccurredAt, RecordedAt, SourceFactId, RequestId,
+                CrtUser, CrtDate, UpdUser, UpdDate, VodUser, VodDate
+            ) VALUES (
+                @TransactionId, @BedId, @NewStatus, @RestrictionType,
+                @Reason, @EvidenceReference, @ResponsibleActorId, @VerifiedByActorId,
+                @OccurredAt, @RecordedAt, @SourceFactId, @RequestId,
+                @CrtUser, @CrtDate, @UpdUser, @UpdDate, @VodUser, @VodDate
+            );
+            """;
         using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
-        using var bcp = new SqlBulkCopy(conn);
-        conn.Open();
-        foreach (var name in Columns)
-            bcp.AddMap(name, name);
-        bcp.BatchSize = rows.Count;
-        bcp.DestinationTableName = "BILRG_RnaBedReadinessTransaction";
-        bcp.WriteToServer(rows.AsDataTable());
+        conn.Execute(sql, rows);
     }
 
     public IEnumerable<BedReadinessTransactionDto> ListData(
@@ -55,12 +64,4 @@ public class BedReadinessTransactionDal : IBedReadinessTransactionDal
         using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
         return conn.Read<BedReadinessTransactionDto>(sql, dp);
     }
-
-    private static readonly string[] Columns =
-    [
-        "TransactionId", "BedId", "NewStatus", "RestrictionType",
-        "Reason", "EvidenceReference", "ResponsibleActorId", "VerifiedByActorId",
-        "OccurredAt", "RecordedAt", "SourceFactId", "RequestId",
-        "CrtUser", "CrtDate", "UpdUser", "UpdDate", "VodUser", "VodDate"
-    ];
 }

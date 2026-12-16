@@ -17,17 +17,20 @@ public class LabTestResolutionService : ILabTestResolutionService
     private readonly ILabComponentMasterRepo _componentMasterRepo;
     private readonly ILabDisciplineRepo? _disciplineRepo;
     private readonly ILabTestGroupRepo? _testGroupRepo;
+    private readonly ILabSpecimenMasterRepo? _specimenMasterRepo;
 
     public LabTestResolutionService(
         ILabTestDefinitionRepo definitionRepo,
         ILabComponentMasterRepo componentMasterRepo,
         ILabDisciplineRepo? disciplineRepo = null,
-        ILabTestGroupRepo? testGroupRepo = null)
+        ILabTestGroupRepo? testGroupRepo = null,
+        ILabSpecimenMasterRepo? specimenMasterRepo = null)
     {
         _definitionRepo = definitionRepo;
         _componentMasterRepo = componentMasterRepo;
         _disciplineRepo = disciplineRepo;
         _testGroupRepo = testGroupRepo;
+        _specimenMasterRepo = specimenMasterRepo;
     }
 
     public IReadOnlyList<ResolvedLabOrderLine> ResolveByTarifItems(IEnumerable<LabOrderTarifItemInput> items)
@@ -39,6 +42,7 @@ public class LabTestResolutionService : ILabTestResolutionService
         var lines = new List<ResolvedLabOrderLine>();
         var disciplineCache = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var testGroupCache = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var specimenCache = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var input in inputList)
         {
@@ -59,6 +63,7 @@ public class LabTestResolutionService : ILabTestResolutionService
 
             var disciplineName = ResolveDisciplineName(definition.DisciplineId, disciplineCache);
             var testGroupName = ResolveTestGroupName(definition.TestGroupId, testGroupCache);
+            var snomedSpecimenCode = ResolveSnomedSpecimenCode(definition, specimenCache);
 
             var item = LabOrderItemModel.Create(
                 definition.TestDefinitionId,
@@ -75,7 +80,9 @@ public class LabTestResolutionService : ILabTestResolutionService
                 definition.DisciplineId,
                 disciplineName,
                 definition.TestGroupId,
-                testGroupName);
+                testGroupName,
+                definition.SpecimenId,
+                snomedSpecimenCode);
 
             var components = definition.Components
                 .OrderBy(x => x.SequenceNo)
@@ -92,7 +99,9 @@ public class LabTestResolutionService : ILabTestResolutionService
                         Unit: master.DefaultUnit,
                         ReferenceRangeText: line.ReferenceRangeOverride,
                         SequenceNo: line.SequenceNo,
-                        IsMandatory: line.IsMandatory);
+                        IsMandatory: line.IsMandatory,
+                        LoincCode: master.LoincCode,
+                        LoincScale: master.LoincScale);
                 })
                 .ToList();
 
@@ -140,6 +149,29 @@ public class LabTestResolutionService : ILabTestResolutionService
 
         cache[testGroupId] = name;
         return name;
+    }
+
+    private string? ResolveSnomedSpecimenCode(
+        LabTestDefinitionModel definition,
+        IDictionary<string, string?> cache)
+    {
+        if (!string.IsNullOrWhiteSpace(definition.SnomedSpecimenCode))
+            return definition.SnomedSpecimenCode.Trim();
+
+        if (string.IsNullOrWhiteSpace(definition.SpecimenId) || _specimenMasterRepo is null)
+            return null;
+
+        var specimenId = definition.SpecimenId.Trim();
+        if (cache.TryGetValue(specimenId, out var snomedCode))
+            return snomedCode;
+
+        snomedCode = _specimenMasterRepo.LoadEntity(LabSpecimenMasterModel.Key(specimenId))
+            .Match(
+                onSome: s => string.IsNullOrWhiteSpace(s.SnomedCode) ? null : s.SnomedCode.Trim(),
+                onNone: () => null);
+
+        cache[specimenId] = snomedCode;
+        return snomedCode;
     }
 
     private LabTestDefinitionModel ResolveDefinition(string tarifId)

@@ -394,5 +394,33 @@ public class LabOrderCancelHandlerTest
         _billingIntegration.Verify(b => b.CancelCharge(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTime>()), Times.Never);
     }
 
+    [Fact]
+    public async Task Handle_ChargedOrderWithBomProcessor_CallsReverseOnCancel()
+    {
+        var order = CreateChargedModel();
+        _labOrderRepo.Setup(r => r.LoadEntity(It.Is<ILabOrderKey>(k => k.OrderId == OrderId)))
+            .Returns(MayBe.From(order));
+
+        var mockBom = new Mock<ILabOrderBomProcessor>();
+        var handler = new LabOrderCancelHandler(
+            _labOrderRepo.Object,
+            _billingIntegration.Object,
+            _tglJamProvider.Object,
+            _queueRepo.Object,
+            _billingLockValidator.Object,
+            Mock.Of<Bilreg.Application.Shared.AuditLogFeature.IAuditRepo>(),
+            labOrderBomProcessor: mockBom.Object);
+
+        await handler.Handle(new LabOrderCancelCmd(OrderId, UserId, Reason), CancellationToken.None);
+
+        mockBom.Verify(
+            b => b.ReverseOnCancel(order, UserId, Reason, FixedNow, It.IsAny<CancellationToken>()),
+            Times.Once);
+        _billingIntegration.Verify(
+            b => b.CancelCharge(order.OrderId, RegId, UserId, Reason, FixedNow),
+            Times.Once);
+        _labOrderRepo.Verify(r => r.SaveChanges(order), Times.Once);
+    }
+
     #endregion
 }

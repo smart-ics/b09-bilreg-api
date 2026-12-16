@@ -175,4 +175,86 @@ public class OrderMutasiRepoTest
         actual.Should().Contain(x => x.OrderMutasiId == approved.OrderMutasiId);
         actual.Should().NotContain(x => x.OrderMutasiId == draft.OrderMutasiId);
     }
+
+    [Fact]
+    public void SaveChanges_WithConnAndTrans_PersistsDecisionReasonAndPreservesOrderNote()
+    {
+        var opt = ConnStringHelper.GetTestEnv().Value;
+        using var conn = new System.Data.SqlClient.SqlConnection(ConnStringHelper.Get(opt));
+        conn.Open();
+        using var trans = conn.BeginTransaction();
+
+        var model = FakerData(state: OrderMutasiStateEnum.Submitted, orderNote: "Catatan asli pemohon");
+        model.Reject("Stok unit sudah mencukupi", "SUPERVISOR01");
+
+        _sut.SaveChanges(model, conn, trans);
+
+        var dto = new OrderMutasiDal(ConnStringHelper.GetTestEnv()).GetData(model, conn, trans);
+        dto.Should().NotBeNull();
+        dto.OrderNote.Should().Be("Catatan asli pemohon");
+        dto.DecisionReason.Should().Be("Stok unit sudah mencukupi");
+
+        trans.Rollback();
+    }
+
+    [Fact]
+    public void ListApprovedState_WithLayananTujuanFilter_ReturnsMatchingAndActiveBackorder()
+    {
+        using var trans = TransHelper.NewScope();
+
+        var itemWithBackorder = new OrderMutasiItemModel(1, new BrgReff("B001", "Obat A"), 10m, new SatuanType("S001", "Buah"), 5m, 2m);
+        var oldBackorderL002 = new OrderMutasiModel(
+            Ulid.NewUlid().ToString(),
+            new DateTime(2025, 11, 01, 10, 0, 0),
+            OrderMutasiStateEnum.PartiallyFulfilled,
+            new LayananReff("L001", "Rawat Inap"),
+            new LayananReff("L002", "Gudang Farmasi"),
+            new ApprovalType("U_APP", new DateTime(2025, 11, 01, 11, 0, 0)),
+            new ApprovalType("-", new DateTime(3000, 1, 1)),
+            "Order lama masih ada sisa",
+            AuditTrailType.Create("U001", new DateTime(2025, 11, 01, 9, 0, 0)),
+            [itemWithBackorder]);
+
+        var otherTujuan = new OrderMutasiModel(
+            Ulid.NewUlid().ToString(),
+            new DateTime(2025, 12, 26, 10, 0, 0),
+            OrderMutasiStateEnum.Approved,
+            new LayananReff("L001", "Rawat Inap"),
+            new LayananReff("L999", "Depo Lain"),
+            new ApprovalType("U_APP", new DateTime(2025, 12, 26, 11, 0, 0)),
+            new ApprovalType("-", new DateTime(3000, 1, 1)),
+            "Order tujuan lain",
+            AuditTrailType.Create("U001", new DateTime(2025, 12, 26, 9, 0, 0)),
+            [itemWithBackorder]);
+
+        _sut.SaveChanges(oldBackorderL002);
+        _sut.SaveChanges(otherTujuan);
+
+        var filter = new Periode(new DateTime(2025, 12, 26));
+        var actual = _sut.ListApprovedState(filter, "L002").ToList();
+
+        actual.Should().Contain(x => x.OrderMutasiId == oldBackorderL002.OrderMutasiId);
+        actual.Should().NotContain(x => x.OrderMutasiId == otherTujuan.OrderMutasiId);
+    }
+
+    [Fact]
+    public void LoadEntityForUpdate_WithExplicitTransaction_ShouldLoadHeaderAndItems()
+    {
+        var opt = ConnStringHelper.GetTestEnv().Value;
+        using var conn = new System.Data.SqlClient.SqlConnection(ConnStringHelper.Get(opt));
+        conn.Open();
+        using var trans = conn.BeginTransaction();
+
+        var model = FakerData(state: OrderMutasiStateEnum.Approved);
+        _sut.SaveChanges(model, conn, trans);
+
+        var loaded = _sut.LoadEntityForUpdate(model, conn, trans);
+
+        loaded.HasValue.Should().BeTrue();
+        loaded.Value.OrderMutasiId.Should().Be(model.OrderMutasiId);
+        loaded.Value.State.Should().Be(OrderMutasiStateEnum.Approved);
+        loaded.Value.ListItem.Should().HaveCount(1);
+
+        trans.Rollback();
+    }
 }

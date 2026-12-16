@@ -17,4 +17,5 @@ public record RedirectRajalView(
     string VisitorName,
     DateTime RedirectDateTime,
     string Reason,
-    string RedirectUserId);
+    string RedirectUserId,
+    string BookingId = "-");

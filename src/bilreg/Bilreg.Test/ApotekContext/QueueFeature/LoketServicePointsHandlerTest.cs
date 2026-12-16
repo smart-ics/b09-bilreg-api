@@ -37,12 +37,12 @@ public class LoketServicePointsHandlerTest
     private GetLoketServicePointsQryHandler CreateGetHandler()
         => new(_loketServicePoints.Object, _operations.Object);
 
-    private static PharmacyLoketSession CreateLoketSession(string loketKey = "APT-RCV-01", string depoId = "DEPO-FAR-01")
+    private static PharmacyLoketSession CreateLoketSession(string loketKey = "APT-RCV-01", string depoId = "LYAPT")
         => new(
             LoketKey: loketKey,
             LoketType: LoketTypeEnum.PenerimaanResep,
             DisplayName: "Loket Penerimaan 1",
-            DepoFarmasiId: depoId,
+            LayananId: depoId,
             AntrianId: "",
             NoUrut: 0,
             ClaimState: LoketClaimStateEnum.Idle,
@@ -98,7 +98,7 @@ public class LoketServicePointsHandlerTest
     public async Task UpdateLoketServicePoints_ReplacesServicePoints_SavesAudit_PublishesRefresh_ReturnsUpdated()
     {
         // Arrange
-        var loket = CreateLoketSession("APT-RCV-01", "DEPO-FAR-01");
+        var loket = CreateLoketSession("APT-RCV-01", "LYAPT");
         _operations.Setup(x => x.GetLoket("APT-RCV-01")).Returns(MayBe.From(loket));
 
         var updatedSpIds = new List<string> { "SP-FAR-BPJS", "SP-FAR-UMUM" };
@@ -126,7 +126,7 @@ public class LoketServicePointsHandlerTest
             a.EntityId == "APT-RCV-01" &&
             a.UserId == "admin-1")), Times.Once);
 
-        _publisher.Verify(x => x.PublishWorklistRefresh("DEPO-FAR-01", It.IsAny<CancellationToken>()), Times.Once);
+        _publisher.Verify(x => x.PublishWorklistRefresh("LYAPT", It.IsAny<CancellationToken>()), Times.Once);
     }
 
     #endregion

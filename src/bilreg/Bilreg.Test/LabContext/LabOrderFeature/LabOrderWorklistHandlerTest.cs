@@ -178,4 +178,46 @@ public class LabOrderWorklistHandlerTest
         captured.Should().NotBeNull();
         captured!.OrderSource.Should().Be(2);
     }
+
+    [Fact]
+    public async Task Handle_GivenPartialCompletenessMetrics_ExposesCountsAndPendingFlag()
+    {
+        var expected = new[]
+        {
+            new LabOrderWorklistView(
+                "LBO000000004",
+                "LAB00000004",
+                (int)LabOrderStatusEnum.Recorded,
+                1,
+                "MR0004",
+                "Pasien Parsial",
+                "P",
+                31,
+                1,
+                0,
+                0,
+                new DateTime(2026, 5, 18, 13, 0, 0),
+                "",
+                TestNames: ["Darah Lengkap"],
+                FilledItemCount: 2,
+                TotalItemCount: 5,
+                HasPendingMandatory: true)
+        };
+
+        _dal.Setup(d => d.List(It.IsAny<LabOrderWorklistFilter>()))
+            .Returns(expected);
+
+        var result = await _sut.Handle(
+            new LabOrderWorklistQuery(
+                LabOrderStatus: (int)LabOrderStatusEnum.Recorded,
+                SearchTerm: null,
+                Date1: null,
+                Date2: null),
+            CancellationToken.None);
+
+        var item = result.Single();
+        item.FilledItemCount.Should().Be(2);
+        item.TotalItemCount.Should().Be(5);
+        item.HasPendingMandatory.Should().BeTrue();
+    }
 }

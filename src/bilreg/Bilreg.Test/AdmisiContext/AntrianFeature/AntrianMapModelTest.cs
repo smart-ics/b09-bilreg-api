@@ -3,6 +3,7 @@ using Bilreg.Domain.AdmisiContext.AntrianFeature;
 using Bilreg.Domain.AdmisiContext.BookingFeature;
 using Bilreg.Domain.AdmisiContext.LayananFeature;
 using Bilreg.Domain.AdmisiContext.PpaFeature;
+using Bilreg.Domain.AdmisiContext.RegFeature;
 using Bilreg.Domain.PasienContext.PasienFeature;
 using FluentAssertions;
 
@@ -159,12 +160,14 @@ public class AntrianMapModelTest
 			// Act
 			model.VoidSlot(5);
 
-			// Assert: detil should have been voided (flag AUTO, empty reff, not occupied)
+			// Assert: detil should have been voided (burned/non-reusable: flag AUTO, reff "-", occupied true)
 			var updated = model.ListMap.Should().ContainSingle().Which;
 			updated.Flag.Should().Be("AUTO");
-			updated.ReffId.Should().Be("");
-			updated.IsTerpakai.Should().BeFalse();
+			updated.ReffId.Should().Be("-");
+			updated.IsTerpakai.Should().BeTrue();
+			updated.IsFreeSlot().Should().BeFalse();
 			updated.PasienId.Should().Be(PasienModel.Default.ToReff().PasienId);
+			updated.PasienName.Should().Be("-");
 		}
 
 		[Fact]
@@ -434,6 +437,97 @@ public class AntrianMapModelTest
 
 			var slot = model.ListMap.Single(x => x.NoUrut == noUrut);
 			slot.Flag.Should().Be("AUTO", $"slot {noUrut} must always be AUTO when tipe is not FLAG");
+		}
+
+		[Fact]
+		public void CreateFromJadwal_ShouldUseFormalJamFromJadwalCode_AndRealJamMulaiForJamPraktek()
+		{
+			var jadwal = JadwalPraktekType.Default with
+			{
+				JadwalPraktekId = "JADW001",
+				JadwalCode = "JADW001_08:00",
+				JamMulai = new TimeOnly(8, 30),
+				JamSelesai = new TimeOnly(12, 0),
+				MaxPasien = 5,
+				AntrianPattern = AntrianPatternType.Default
+			};
+
+			var model = AntrianMapModel.CreateFromJadwal(jadwal, new DateOnly(2026, 7, 15), seedMap: false);
+
+			model.JamJadwal.Should().Be(new TimeOnly(8, 0));
+			model.JamPraktek.Should().Be(new TimeOnly(8, 30));
+		}
+
+		[Fact]
+		public void CreateFromJadwal_ShouldFallbackJamJadwalToJamMulai_WhenJadwalCodeIsEmpty()
+		{
+			var jadwal = JadwalPraktekType.Default with
+			{
+				JadwalPraktekId = "JADW001",
+				JadwalCode = "",
+				JamMulai = new TimeOnly(8, 30),
+				JamSelesai = new TimeOnly(12, 0),
+				MaxPasien = 5,
+				AntrianPattern = AntrianPatternType.Default
+			};
+
+			var model = AntrianMapModel.CreateFromJadwal(jadwal, new DateOnly(2026, 7, 15), seedMap: false);
+
+			model.JamJadwal.Should().Be(new TimeOnly(8, 30));
+			model.JamPraktek.Should().Be(new TimeOnly(8, 30));
+		}
+	}
+
+	public class AddAutoOccupiedTests
+	{
+		[Fact]
+		public void AddAuto_RegModel_ShouldSkipOccupiedNumbers()
+		{
+			var detils = new List<AntrianMapDetilModel>
+			{
+				CreateDetil(1, isTerpakai: true, flag: "AUTO"),
+				CreateDetil(2, isTerpakai: true, flag: "AUTO")
+			};
+			var model = new AntrianMapModel(
+				"M1", "J1", new PpaReff("D1", "Dr"), new LayananReff("L1", "Poli"),
+				new DateOnly(2026, 1, 1), new TimeOnly(8, 0), new TimeOnly(8, 0),
+				AntrianPatternType.Default, 2, detils);
+			var reg = RegModel.Default;
+			var occupied = new HashSet<int> { 3, 4 };
+
+			var added = model.AddAuto(reg, occupied);
+
+			added.NoUrut.Should().Be(5);
+			added.ReffId.Should().Be(reg.RegId);
+			model.ListMap.Should().Contain(x => x.NoUrut == 5 && x.IsTerpakai);
+		}
+
+		[Fact]
+		public void AddAuto_BookingModel_ShouldSkipOccupiedNumbers()
+		{
+			var detils = new List<AntrianMapDetilModel>
+			{
+				CreateDetil(1, isTerpakai: true, flag: "AUTO")
+			};
+			var model = new AntrianMapModel(
+				"M1", "J1", new PpaReff("D1", "Dr"), new LayananReff("L1", "Poli"),
+				new DateOnly(2026, 1, 1), new TimeOnly(8, 0), new TimeOnly(8, 0),
+				AntrianPatternType.Default, 1, detils);
+			var jadwal = JadwalPraktekType.Default with
+			{
+				Hari = DayOfWeek.Thursday,
+				JamMulai = new TimeOnly(8, 0),
+				JamSelesai = new TimeOnly(12, 0)
+			};
+			var booking = BookingModel.CreateLocal(
+				PersonInfoType.Default, new DateOnly(2026, 1, 1), jadwal, "U1", new DateTime(2026, 1, 1, 8, 0, 0));
+			var occupied = new HashSet<int> { 2, 3 };
+
+			var added = model.AddAuto(booking, occupied);
+
+			added.NoUrut.Should().Be(4);
+			added.ReffId.Should().Be(booking.BookingId);
+			model.ListMap.Should().Contain(x => x.NoUrut == 4 && x.IsTerpakai);
 		}
 	}
 }

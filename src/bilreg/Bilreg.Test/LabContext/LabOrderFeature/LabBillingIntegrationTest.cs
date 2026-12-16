@@ -1,8 +1,10 @@
 using Bilreg.Application.AdmisiContext.JaminanFeature.JaminanAgg;
+using Bilreg.Application.AdmisiContext.LayananFeature;
 using Bilreg.Application.AdmisiContext.RegFeature;
 using Bilreg.Application.ChargeContext.TarifFeature;
 using Bilreg.Application.ChargeContext.TindakanFeature;
 using Bilreg.Application.LabContext.LabExternalFeature;
+using Bilreg.Application.LabContext.LabOrderFeature;
 using Bilreg.Application.LabContext.LabOrderFeature.Integration;
 using Bilreg.Application.PaymentContext.TataRekeningFeature;
 using Bilreg.Application.PaymentContext.TrsBillingFeature;
@@ -23,6 +25,7 @@ using Bilreg.Domain.Shared.Helpers.CommonValueObjects;
 using Bilreg.Infrastructure.LabContext.Integration;
 using Bilreg.Test.PaymentContext.TataRekeningFeature;
 using FluentAssertions;
+using Microsoft.Extensions.Options;
 using Moq;
 using Nuna.Lib.PatternHelper;
 using Xunit;
@@ -39,6 +42,8 @@ public class LabBillingIntegrationTest
     private readonly Mock<ILabExternalRepo> _labExternalRepo = new();
     private readonly Mock<IAddBillAppService> _addBillAppService = new();
     private readonly Mock<ITataRekeningRepo> _tataRekeningRepo = new();
+    private readonly Mock<ILayananRepo> _layananRepo = new();
+    private readonly IOptions<LabOptions> _labOptions = Options.Create(new LabOptions { LayananLabId = "4LB01" });
 
     private LabBillingIntegration CreateSut() => new(
         _regRepo.Object,
@@ -48,7 +53,9 @@ public class LabBillingIntegrationTest
         _komponenRepo.Object,
         _labExternalRepo.Object,
         _addBillAppService.Object,
-        _tataRekeningRepo.Object);
+        _tataRekeningRepo.Object,
+        _layananRepo.Object,
+        _labOptions);
 
     private static RegModel SampleReg(string regId = "REG001") =>
         new(
@@ -123,6 +130,7 @@ public class LabBillingIntegrationTest
             It.IsAny<TarifType>(),
             It.IsAny<NilaiTarifType>(),
             It.IsAny<IEnumerable<KomponenType>>(),
+            It.Is<LayananReff>(l => l.LayananId == "4LB01"),
             It.IsAny<DateTime>()), Times.Exactly(order.Items.Count));
     }
 
@@ -160,6 +168,7 @@ public class LabBillingIntegrationTest
             It.IsAny<TarifType>(),
             It.IsAny<NilaiTarifType>(),
             It.IsAny<IEnumerable<KomponenType>>(),
+            It.Is<LayananReff>(l => l.LayananId == "4LB01"),
             It.IsAny<DateTime>()), Times.Exactly(order.Items.Count));
     }
 
@@ -202,6 +211,7 @@ public class LabBillingIntegrationTest
             It.IsAny<TarifType>(),
             It.IsAny<NilaiTarifType>(),
             It.IsAny<IEnumerable<KomponenType>>(),
+            It.Is<LayananReff>(l => l.LayananId == "4LB01"),
             It.IsAny<DateTime>()), Times.Once);
     }
 
@@ -231,6 +241,7 @@ public class LabBillingIntegrationTest
             .Returns([]);
 
         RegModel? capturedReg = null;
+        LayananReff? capturedLayanan = null;
         _addBillAppService.Setup(a => a.FromLabOrderItem(
             order,
             It.IsAny<LabOrderItemModel>(),
@@ -239,15 +250,22 @@ public class LabBillingIntegrationTest
             It.IsAny<TarifType>(),
             It.IsAny<NilaiTarifType>(),
             It.IsAny<IEnumerable<KomponenType>>(),
+            It.IsAny<LayananReff>(),
             It.IsAny<DateTime>()))
-            .Callback<LabOrderModel, LabOrderItemModel, RegModel, JaminanType, TarifType, NilaiTarifType, IEnumerable<KomponenType>, DateTime>(
-                (_, _, reg, _, _, _, _, _) => capturedReg = reg);
+            .Callback<LabOrderModel, LabOrderItemModel, RegModel, JaminanType, TarifType, NilaiTarifType, IEnumerable<KomponenType>, LayananReff, DateTime>(
+                (_, _, reg, _, _, _, _, lay, _) =>
+                {
+                    capturedReg = reg;
+                    capturedLayanan = lay;
+                });
 
         sut.ChargeOrder(order, "U1", DateTime.Now);
 
         capturedReg.Should().NotBeNull();
         capturedReg!.RegId.Should().StartWith(LabExternalModel.IdPrefix);
         capturedReg.RegId.Length.Should().Be(10);
+        capturedLayanan.Should().NotBeNull();
+        capturedLayanan!.LayananId.Should().Be("4LB01");
     }
 
     [Fact]
@@ -467,6 +485,93 @@ public class LabBillingIntegrationTest
             It.IsAny<TarifType>(),
             It.Is<NilaiTarifType>(nt => nt.Nilai == 29500m),
             It.IsAny<IEnumerable<KomponenType>>(),
+            It.Is<LayananReff>(l => l.LayananId == "4LB01"),
             It.IsAny<DateTime>()), Times.Exactly(order.Items.Count));
+    }
+
+    [Fact]
+    public void ChargeOrder_WithOverrideLayananLabId_OverridesLabOptions()
+    {
+        var sut = CreateSut();
+        var order = LabOrderTestSupport.CreateEmrOrder();
+
+        _regRepo.Setup(r => r.LoadEntity(It.IsAny<IRegKey>()))
+            .Returns(MayBe.From(SampleReg(order.Patient.RegId)));
+        _jaminanRepo.Setup(r => r.LoadEntity(It.IsAny<IJaminanKey>()))
+            .Returns(MayBe.From(JaminanType.Umum));
+        _tarifRepo.Setup(r => r.LoadEntity(It.IsAny<ITarifKey>()))
+            .Returns(MayBe.From(TarifType.Default));
+        _nilaiTarifRepo.Setup(r => r.LoadEntity(It.IsAny<INilaiTarifCompositKey>()))
+            .Returns(MayBe.From(NilaiTarifType.Default));
+        _komponenRepo.Setup(r => r.ListData(It.IsAny<IEnumerable<IKomponenKey>>()))
+            .Returns([]);
+
+        var billingId = sut.ChargeOrder(order, "U1", DateTime.Now, " 4LB02 ");
+
+        var expectedId = order.OrderId.Length > 12 ? order.OrderId[..12] : order.OrderId;
+        billingId.Should().Be(expectedId);
+        _addBillAppService.Verify(a => a.FromLabOrderItem(
+            order,
+            It.IsAny<LabOrderItemModel>(),
+            It.IsAny<RegModel>(),
+            It.IsAny<JaminanType>(),
+            It.IsAny<TarifType>(),
+            It.IsAny<NilaiTarifType>(),
+            It.IsAny<IEnumerable<KomponenType>>(),
+            It.Is<LayananReff>(l => l.LayananId == "4LB02"),
+            It.IsAny<DateTime>()), Times.Exactly(order.Items.Count));
+    }
+
+    [Fact]
+    public void ResolveLabLayanan_WhenOverrideIsWhitespace_UsesLabOptions()
+    {
+        var sut = CreateSut();
+
+        var result = sut.ResolveLabLayanan("   ");
+
+        result.LayananId.Should().Be("4LB01");
+    }
+
+    [Fact]
+    public void ResolveLabLayanan_WhenBothOverrideAndOptionsEmpty_ThrowsInvalidOperationException()
+    {
+        var sut = new LabBillingIntegration(
+            _regRepo.Object,
+            _jaminanRepo.Object,
+            _tarifRepo.Object,
+            _nilaiTarifRepo.Object,
+            _komponenRepo.Object,
+            _labExternalRepo.Object,
+            _addBillAppService.Object,
+            _tataRekeningRepo.Object,
+            _layananRepo.Object,
+            Options.Create(new LabOptions { LayananLabId = "   " }));
+
+        var act = () => sut.ResolveLabLayanan(null);
+
+        act.Should().Throw<InvalidOperationException>()
+            .WithMessage("*LayananLabId tidak ditemukan*");
+    }
+
+    [Fact]
+    public void ChargeOrder_WhenBothOverrideAndOptionsEmpty_ThrowsInvalidOperationException()
+    {
+        var sut = new LabBillingIntegration(
+            _regRepo.Object,
+            _jaminanRepo.Object,
+            _tarifRepo.Object,
+            _nilaiTarifRepo.Object,
+            _komponenRepo.Object,
+            _labExternalRepo.Object,
+            _addBillAppService.Object,
+            _tataRekeningRepo.Object,
+            _layananRepo.Object,
+            Options.Create(new LabOptions { LayananLabId = string.Empty }));
+        var order = LabOrderTestSupport.CreateEmrOrder();
+
+        var act = () => sut.ChargeOrder(order, "U1", DateTime.Now, " ");
+
+        act.Should().Throw<InvalidOperationException>()
+            .WithMessage("*LayananLabId tidak ditemukan*");
     }
 }

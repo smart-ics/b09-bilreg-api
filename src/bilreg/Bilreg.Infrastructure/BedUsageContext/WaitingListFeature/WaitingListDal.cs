@@ -49,7 +49,10 @@ public class WaitingListDal : IWaitingListDal
 
     private readonly DatabaseOptions _opt;
 
-    public WaitingListDal(IOptions<DatabaseOptions> opt) => _opt = opt.Value;
+    public WaitingListDal(IOptions<DatabaseOptions> opt)
+    {
+        _opt = opt.Value;
+    }
 
     public void Insert(WaitingListDto dto)
     {

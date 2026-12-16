@@ -1,3 +1,4 @@
+using System.Globalization;
 using Bilreg.Domain.AdmisiContext.AntrianFeature;
 using Bilreg.Domain.AdmisiContext.LayananFeature;
 using Bilreg.Domain.AdmisiContext.PpaFeature;
@@ -10,7 +11,7 @@ public record JadwalPraktekType : IJadwalPraktekKey
         PpaReff dokter, LayananReff layanan, LayananDkReff layanandk, 
         GroupSpesialisType groupSpesiallis, RuangType ruang,
         DayOfWeek hari, TimeOnly jamMulai, TimeOnly jamSelesai, int maxPasien,
-        AntrianPatternType antrianPattern)
+        AntrianPatternType antrianPattern, string jadwalCode = "")
     {
         JadwalPraktekId = jadwalPraktekId;
         Dokter = dokter;
@@ -23,6 +24,7 @@ public record JadwalPraktekType : IJadwalPraktekKey
         JamSelesai = jamSelesai;
         MaxPasien = maxPasien;
         AntrianPattern = antrianPattern;
+        JadwalCode = jadwalCode;
     }
     public static JadwalPraktekType Default 
         => new("-", PpaType.Default.ToReff(), LayananType.Default.ToReff(), 
@@ -41,6 +43,26 @@ public record JadwalPraktekType : IJadwalPraktekKey
     public TimeOnly JamSelesai { get; init; }
     public AntrianPatternType AntrianPattern { get; init; }
     public int MaxPasien {  get; init; }
+    public string JadwalCode { get; init; }
+
+    public TimeOnly GetJamJadwalFormal()
+        => ParseJamJadwalFormal(JadwalCode, JamMulai);
+
+    public static TimeOnly ParseJamJadwalFormal(string? jadwalCode, TimeOnly fallback)
+    {
+        if (string.IsNullOrWhiteSpace(jadwalCode) || jadwalCode == "-")
+            return fallback;
+
+        var sepIdx = jadwalCode.LastIndexOf('_');
+        if (sepIdx < 0 || sepIdx >= jadwalCode.Length - 1)
+            return fallback;
+
+        var jamPart = jadwalCode[(sepIdx + 1)..].Trim();
+        if (TimeOnly.TryParseExact(jamPart, "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed))
+            return parsed;
+
+        return fallback;
+    }
 }
 
 public interface IJadwalPraktekKey

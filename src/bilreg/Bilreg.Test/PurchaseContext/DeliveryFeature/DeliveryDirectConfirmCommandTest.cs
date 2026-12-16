@@ -48,7 +48,7 @@ public class DeliveryDirectConfirmCommandTest
             .Setup(m => m.Send(It.IsAny<PostGoodsReceiptConsequenceCommand>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new PostGoodsReceiptConsequenceResult(
                 PostGoodsReceiptOutcomeEnum.Success,
-                "SM001", "SL001", "SB001", "BK001", "ST001",
+                string.Empty, string.Empty, string.Empty, "BK001", "ST001",
                 string.Empty, string.Empty, string.Empty));
 
         _sut = new DeliveryDirectConfirmHandler(
@@ -137,7 +137,7 @@ public class DeliveryDirectConfirmCommandTest
             .Callback<IRequest<PostGoodsReceiptConsequenceResult>, CancellationToken>((cmd, _) => sentStockCmd = (PostGoodsReceiptConsequenceCommand)cmd)
             .ReturnsAsync(new PostGoodsReceiptConsequenceResult(
                 PostGoodsReceiptOutcomeEnum.Success,
-                "SM001", "SL001", "SB001", "BK001", "ST001",
+                string.Empty, string.Empty, string.Empty, "BK001", "ST001",
                 string.Empty, string.Empty, string.Empty));
 
         var command = new DeliveryDirectConfirmCommand(
@@ -446,7 +446,7 @@ public class DeliveryDirectConfirmCommandTest
             .Callback<IRequest<PostGoodsReceiptConsequenceResult>, CancellationToken>((cmd, _) => sentStockCmds.Add((PostGoodsReceiptConsequenceCommand)cmd))
             .ReturnsAsync(new PostGoodsReceiptConsequenceResult(
                 PostGoodsReceiptOutcomeEnum.Success,
-                "SM001", "SL001", "SB001", "BK001", "ST001",
+                string.Empty, string.Empty, string.Empty, "BK001", "ST001",
                 string.Empty, string.Empty, string.Empty));
 
         var command = new DeliveryDirectConfirmCommand(
@@ -630,7 +630,7 @@ public class DeliveryDirectConfirmCommandTest
             .Callback<IRequest<PostGoodsReceiptConsequenceResult>, CancellationToken>((cmd, _) => sentStockCmd = (PostGoodsReceiptConsequenceCommand)cmd)
             .ReturnsAsync(new PostGoodsReceiptConsequenceResult(
                 PostGoodsReceiptOutcomeEnum.Success,
-                "SM001", "SL001", "SB001", "BK001", "ST001",
+                string.Empty, string.Empty, string.Empty, "BK001", "ST001",
                 string.Empty, string.Empty, string.Empty));
 
         var command = new DeliveryDirectConfirmCommand(
@@ -713,7 +713,7 @@ public class DeliveryDirectConfirmCommandTest
             .Callback<IRequest<PostGoodsReceiptConsequenceResult>, CancellationToken>((cmd, _) => sentStockCmd = (PostGoodsReceiptConsequenceCommand)cmd)
             .ReturnsAsync(new PostGoodsReceiptConsequenceResult(
                 PostGoodsReceiptOutcomeEnum.Success,
-                "SM001", "SL001", "SB001", "BK001", "ST001",
+                string.Empty, string.Empty, string.Empty, "BK001", "ST001",
                 string.Empty, string.Empty, string.Empty));
 
         var command = new DeliveryDirectConfirmCommand(
@@ -786,7 +786,7 @@ public class DeliveryDirectConfirmCommandTest
             .Callback<IRequest<PostGoodsReceiptConsequenceResult>, CancellationToken>((cmd, _) => sentStockCmd = (PostGoodsReceiptConsequenceCommand)cmd)
             .ReturnsAsync(new PostGoodsReceiptConsequenceResult(
                 PostGoodsReceiptOutcomeEnum.Success,
-                "SM001", "SL001", "SB001", "BK001", "ST001",
+                string.Empty, string.Empty, string.Empty, "BK001", "ST001",
                 string.Empty, string.Empty, string.Empty));
 
         var command = new DeliveryDirectConfirmCommand(
@@ -855,7 +855,7 @@ public class DeliveryDirectConfirmCommandTest
             .Callback<IRequest<PostGoodsReceiptConsequenceResult>, CancellationToken>((cmd, _) => sentStockCmds.Add((PostGoodsReceiptConsequenceCommand)cmd))
             .ReturnsAsync(new PostGoodsReceiptConsequenceResult(
                 PostGoodsReceiptOutcomeEnum.Success,
-                "SM001", "SL001", "SB001", "BK001", "ST001",
+                string.Empty, string.Empty, string.Empty, "BK001", "ST001",
                 string.Empty, string.Empty, string.Empty));
 
         var multiItems = new List<DeliveryDirectConfirmItemCommand>
@@ -1009,7 +1009,7 @@ public class DeliveryDirectConfirmCommandTest
             .Callback<IRequest<PostGoodsReceiptConsequenceResult>, CancellationToken>((cmd, _) => sentStockCmds.Add((PostGoodsReceiptConsequenceCommand)cmd))
             .ReturnsAsync(new PostGoodsReceiptConsequenceResult(
                 PostGoodsReceiptOutcomeEnum.Success,
-                "SM001", "SL001", "SB001", "BK001", "ST001",
+                string.Empty, string.Empty, string.Empty, "BK001", "ST001",
                 string.Empty, string.Empty, string.Empty));
 
         var items = new List<DeliveryDirectConfirmItemCommand>
@@ -1109,7 +1109,7 @@ public class DeliveryDirectConfirmCommandTest
             .Setup(m => m.Send(It.Is<PostGoodsReceiptConsequenceCommand>(c => c.BrgId == "BRG001"), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new PostGoodsReceiptConsequenceResult(
                 PostGoodsReceiptOutcomeEnum.Success,
-                "SM001", "SL001", "SB001", "BK001", "ST001",
+                string.Empty, string.Empty, string.Empty, "BK001", "ST001",
                 string.Empty, string.Empty, string.Empty));
 
         _mediatorMock
@@ -1142,5 +1142,71 @@ public class DeliveryDirectConfirmCommandTest
         // Transaction is aborted: neither repo save nor PO quota increments should commit
         _repoMock.Verify(r => r.SaveChanges(It.IsAny<DeliveryOrderModel>()), Times.Never);
         _poTrackingDalMock.Verify(p => p.IncrementReceivedQty(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<decimal>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Handle_WhenNoBatchOver15Chars_ThrowsInvalidOperationExceptionAndDoesNotPostStock()
+    {
+        // ARRANGE
+        var items = new List<DeliveryDirectConfirmItemCommand>
+        {
+            new("BRG001", "BOX", 10, 50000m, 0m, 11m, "BATCH-1234567890", _now.AddMonths(24), 5m, 5m, 0m, "", "Item 1", "BOX", false, false, "", 0)
+        };
+
+        var command = new DeliveryDirectConfirmCommand(
+            SuratJalanNo: "SJ-LONG-BATCH",
+            PoId: "",
+            SupplierId: SupplierId,
+            GudangId: GudangId,
+            Keterangan: Keterangan,
+            UserId: UserId,
+            Items: items);
+
+        // ACT & ASSERT
+        var act = () => _sut.Handle(command, CancellationToken.None);
+        await act.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("*melebihi batas maksimal 15 karakter*");
+
+        _mediatorMock.Verify(m => m.Send(It.IsAny<PostGoodsReceiptConsequenceCommand>(), It.IsAny<CancellationToken>()), Times.Never);
+        _repoMock.Verify(r => r.SaveChanges(It.IsAny<DeliveryOrderModel>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Handle_WhenDuplicateStockKeyInSameDo_SendsAllowAdditiveLineTrueForSecondLine()
+    {
+        // ARRANGE - Regular item (Harga 0 -> Hpp 0) and Bonus item (Hpp 0) with identical BrgId, TglEd, NoBatch
+        var ed = _now.AddMonths(24);
+        var items = new List<DeliveryDirectConfirmItemCommand>
+        {
+            new("BRG001", "TAB", 1, 0m, 0m, 0m, "BATCH-SAME", ed, 5m, 5m, 0m, "", "Item 1", "TAB", IsBonus: false),
+            new("BRG001", "TAB", 1, 1000m, 0m, 0m, "batch-same", ed, 2m, 2m, 0m, "", "Item 1", "TAB", IsBonus: true)
+        };
+
+        var sentStockCmds = new List<PostGoodsReceiptConsequenceCommand>();
+        _mediatorMock
+            .Setup(m => m.Send(It.IsAny<PostGoodsReceiptConsequenceCommand>(), It.IsAny<CancellationToken>()))
+            .Callback<IRequest<PostGoodsReceiptConsequenceResult>, CancellationToken>((cmd, _) => sentStockCmds.Add((PostGoodsReceiptConsequenceCommand)cmd))
+            .ReturnsAsync(new PostGoodsReceiptConsequenceResult(
+                PostGoodsReceiptOutcomeEnum.Success,
+                string.Empty, string.Empty, string.Empty, "BK001", "ST001",
+                string.Empty, string.Empty, string.Empty));
+
+        var command = new DeliveryDirectConfirmCommand(
+            SuratJalanNo: "SJ-ADDITIVE-01",
+            PoId: "",
+            SupplierId: SupplierId,
+            GudangId: GudangId,
+            Keterangan: Keterangan,
+            UserId: UserId,
+            Items: items);
+
+        // ACT
+        var response = await _sut.Handle(command, CancellationToken.None);
+
+        // ASSERT
+        response.Status.Should().Be("Confirmed");
+        sentStockCmds.Should().HaveCount(2);
+        sentStockCmds[0].AllowAdditiveLine.Should().BeFalse();
+        sentStockCmds[1].AllowAdditiveLine.Should().BeTrue();
     }
 }

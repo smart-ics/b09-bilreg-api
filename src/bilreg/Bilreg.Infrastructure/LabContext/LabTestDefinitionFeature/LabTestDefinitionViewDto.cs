@@ -14,12 +14,14 @@ public record LabTestDefinitionViewDto(
     decimal TarifPrice,
     int ServiceType = 1,
     string DisciplineId = "",
-    string TestGroupId = "")
+    string TestGroupId = "",
+    string? SpecimenId = null,
+    string? SnomedSpecimenCode = null)
 {
     public LabTestDefinitionViewDto() : this(
         string.Empty, string.Empty, string.Empty, string.Empty,
         string.Empty, string.Empty, string.Empty, 1, false, 0, 0,
-        1, string.Empty, string.Empty)
+        1, string.Empty, string.Empty, null, null)
     {
     }
 }

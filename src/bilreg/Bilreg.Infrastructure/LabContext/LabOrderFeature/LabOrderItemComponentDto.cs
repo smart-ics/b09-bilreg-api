@@ -1,3 +1,4 @@
+using Bilreg.Domain.LabContext.LabComponentMasterFeature;
 using Bilreg.Domain.LabContext.LabOrderFeature;
 
 namespace Bilreg.Infrastructure.LabContext.LabOrderFeature;
@@ -13,7 +14,9 @@ public record LabOrderItemComponentDto(
     string Unit,
     string ReferenceRangeText,
     int SequenceNo,
-    bool IsMandatory)
+    bool IsMandatory,
+    string? LoincCode = null,
+    string? LoincScale = null)
 {
     public static LabOrderItemComponentDto FromModel(string orderId, LabOrderItemComponentModel model)
         => new(
@@ -27,10 +30,21 @@ public record LabOrderItemComponentDto(
             model.Unit,
             model.ReferenceRangeText,
             model.SequenceNo,
-            model.IsMandatory);
+            model.IsMandatory,
+            model.LoincCode,
+            model.LoincScale?.ToString());
 
     public LabOrderItemComponentModel ToModel()
-        => new(
+    {
+        LoincScaleEnum? scale = null;
+        if (!string.IsNullOrWhiteSpace(LoincScale)
+            && Enum.TryParse<LoincScaleEnum>(LoincScale.Trim(), ignoreCase: true, out var parsed)
+            && Enum.IsDefined(typeof(LoincScaleEnum), parsed))
+        {
+            scale = parsed;
+        }
+
+        return new(
             ItemNo,
             ComponentNo,
             ComponentId,
@@ -40,5 +54,8 @@ public record LabOrderItemComponentDto(
             Unit,
             ReferenceRangeText,
             SequenceNo,
-            IsMandatory);
+            IsMandatory,
+            string.IsNullOrWhiteSpace(LoincCode) ? null : LoincCode.Trim(),
+            scale);
+    }
 }

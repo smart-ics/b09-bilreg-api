@@ -12,7 +12,7 @@ public static class PharmacyQueueContracts
     public const string NotifyWorklistRefreshEvent = "NotifyWorklistRefresh";
     public const string NotifyDisplayRefreshEvent = "NotifyDisplayRefresh";
 
-    public static string DepoGroup(string depoId) => $"depo:{depoId?.Trim() ?? string.Empty}";
+    public static string LayananGroup(string layananId) => $"layanan:{layananId?.Trim() ?? string.Empty}";
     public static string DisplayGroup(string displayId) => $"display:{displayId?.Trim() ?? string.Empty}";
     public static string LoketGroup(string loketKey) => $"loket:{loketKey?.Trim() ?? string.Empty}";
 }
@@ -20,10 +20,7 @@ public static class PharmacyQueueContracts
 /// <summary>
 /// Hint-based refresh notification payload for officer worklist.
 /// </summary>
-public sealed record PharmacyWorklistRefreshHint(string DepoFarmasiId)
-{
-    public string DepoId => DepoFarmasiId;
-}
+public sealed record PharmacyWorklistRefreshHint(string LayananId);
 
 /// <summary>
 /// Hint-based refresh notification payload for display monitors and audio announcement.
@@ -39,24 +36,24 @@ public sealed record PharmacyDisplayRefreshHint(string LoketKey, long Announceme
 public class PharmacyQueueHub : Hub
 {
     /// <summary>
-    /// Subscribe caller connection to a specific pharmacy depo group.
+    /// Subscribe caller connection to a specific pharmacy layanan group.
     /// </summary>
-    public async Task SubscribeDepo(string depoId)
+    public async Task SubscribeLayanan(string layananId)
     {
-        if (!string.IsNullOrWhiteSpace(depoId))
+        if (!string.IsNullOrWhiteSpace(layananId))
         {
-            await Groups.AddToGroupAsync(Context.ConnectionId, PharmacyQueueContracts.DepoGroup(depoId));
+            await Groups.AddToGroupAsync(Context.ConnectionId, PharmacyQueueContracts.LayananGroup(layananId));
         }
     }
 
     /// <summary>
-    /// Unsubscribe caller connection from a specific pharmacy depo group.
+    /// Unsubscribe caller connection from a specific pharmacy layanan group.
     /// </summary>
-    public async Task UnsubscribeDepo(string depoId)
+    public async Task UnsubscribeLayanan(string layananId)
     {
-        if (!string.IsNullOrWhiteSpace(depoId))
+        if (!string.IsNullOrWhiteSpace(layananId))
         {
-            await Groups.RemoveFromGroupAsync(Context.ConnectionId, PharmacyQueueContracts.DepoGroup(depoId));
+            await Groups.RemoveFromGroupAsync(Context.ConnectionId, PharmacyQueueContracts.LayananGroup(layananId));
         }
     }
 
@@ -83,14 +80,14 @@ public class PharmacyQueueHub : Hub
     }
 
     /// <summary>
-    /// Convenience alias for SubscribeDepo.
+    /// Convenience alias for SubscribeLayanan.
     /// </summary>
-    public Task JoinDepoGroup(string depoId) => SubscribeDepo(depoId);
+    public Task JoinLayananGroup(string layananId) => SubscribeLayanan(layananId);
 
     /// <summary>
-    /// Convenience alias for UnsubscribeDepo.
+    /// Convenience alias for UnsubscribeLayanan.
     /// </summary>
-    public Task LeaveDepoGroup(string depoId) => UnsubscribeDepo(depoId);
+    public Task LeaveLayananGroup(string layananId) => UnsubscribeLayanan(layananId);
 
     /// <summary>
     /// Convenience alias for SubscribeDisplay.
@@ -103,18 +100,18 @@ public class PharmacyQueueHub : Hub
     public Task LeaveDisplayGroup(string displayId) => UnsubscribeDisplay(displayId);
 
     /// <summary>
-    /// Client-callable broadcast method to notify worklist refresh for a depo.
+    /// Client-callable broadcast method to notify worklist refresh for a layanan.
     /// </summary>
-    public async Task NotifyWorklistRefresh(string depoFarmasiId)
+    public async Task NotifyWorklistRefresh(string layananId)
     {
-        var hint = new PharmacyWorklistRefreshHint(depoFarmasiId ?? string.Empty);
-        if (string.IsNullOrWhiteSpace(depoFarmasiId))
+        var hint = new PharmacyWorklistRefreshHint(layananId ?? string.Empty);
+        if (string.IsNullOrWhiteSpace(layananId))
         {
             await Clients.All.SendAsync(PharmacyQueueContracts.NotifyWorklistRefreshEvent, hint);
         }
         else
         {
-            await Clients.Group(PharmacyQueueContracts.DepoGroup(depoFarmasiId))
+            await Clients.Group(PharmacyQueueContracts.LayananGroup(layananId))
                 .SendAsync(PharmacyQueueContracts.NotifyWorklistRefreshEvent, hint);
         }
     }
@@ -155,7 +152,7 @@ public class PharmacyQueueHub : Hub
             {
                 if (httpContext.Request.Query.TryGetValue("depoId", out var depoId) && !string.IsNullOrWhiteSpace(depoId))
                 {
-                    await Groups.AddToGroupAsync(Context!.ConnectionId, PharmacyQueueContracts.DepoGroup(depoId!));
+                    await Groups.AddToGroupAsync(Context!.ConnectionId, PharmacyQueueContracts.LayananGroup(depoId!));
                 }
 
                 if (httpContext.Request.Query.TryGetValue("displayId", out var displayId) && !string.IsNullOrWhiteSpace(displayId))

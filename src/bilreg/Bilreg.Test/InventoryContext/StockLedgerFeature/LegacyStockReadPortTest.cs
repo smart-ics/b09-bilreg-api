@@ -134,6 +134,42 @@ public class LegacyStockReadPortTest
     }
 
     [Fact]
+    public void ListLocationStockItems_MultiRowNonBatchNoEdAndMissingBarangMaster_ReturnsActiveTrimmedRows()
+    {
+        using var trans = TransHelper.NewScope();
+
+        const string loc = "LYLOC";
+        var brgId = "BRGLOC" + Guid.NewGuid().ToString("N")[..4];
+
+        _stokDal.Insert(Stok("STLOC00002", brgId, loc, "DO02", qty: 10m, hpp: 250m, noBatch: "  ", tglEd: "3000-01-01"));
+        _stokDal.Insert(Stok("STLOC00001", brgId, loc, "DO01", qty: 5m, hpp: 200m, noBatch: "", tglEd: "3000-01-01"));
+        _stokDal.Insert(Stok("STLOC00003", brgId, loc, "DO03", qty: 3m, hpp: 300m, noBatch: "  BATCH-X  ", tglEd: "2028-06-30"));
+        _stokDal.Insert(Stok("STLOC00004", brgId, loc, "DO04", qty: 0m, hpp: 100m, noBatch: "BATCH-ZERO", tglEd: "2028-06-30"));
+        _stokDal.Insert(Stok("STLOC00005", brgId, "LYL99", "DO05", qty: 99m, hpp: 100m, noBatch: "BATCH-OTH", tglEd: "2028-06-30"));
+
+        var items = _sut.ListLocationStockItems(loc);
+
+        items.Should().HaveCount(3);
+        items.Should().OnlyContain(x => x.BrgId == brgId && x.BrgName == brgId && x.SatuanId == "PCS");
+
+        // Ordered by BrgName ASC, TglEd ASC ('2028-06-30' before '3000-01-01'), fs_kd_trs ASC (STLOC00001 before STLOC00002)
+        items[0].NoBatch.Should().Be("BATCH-X");
+        items[0].TglEd.Should().Be(new DateTime(2028, 6, 30));
+        items[0].QtySisa.Should().Be(3m);
+        items[0].Hpp.Should().Be(300m);
+
+        items[1].NoBatch.Should().BeEmpty();
+        items[1].TglEd.Should().Be(StockLedgerSentinel.EmptyDate);
+        items[1].QtySisa.Should().Be(5m);
+        items[1].Hpp.Should().Be(200m);
+
+        items[2].NoBatch.Should().BeEmpty();
+        items[2].TglEd.Should().Be(StockLedgerSentinel.EmptyDate);
+        items[2].QtySisa.Should().Be(10m);
+        items[2].Hpp.Should().Be(250m);
+    }
+
+    [Fact]
     public void ParseHelpers_SentinelAndCompose()
     {
         LegacyStockReadPort.ParseLegacyDate("3000-01-01").Should().Be(StockLedgerSentinel.EmptyDate);
@@ -191,15 +227,17 @@ public class LegacyStockReadPortTest
         string layananId,
         string doId,
         decimal qty,
-        decimal hpp) =>
+        decimal hpp,
+        string noBatch = "",
+        string tglEd = "3000-01-01") =>
         new(
             fs_kd_trs: id,
             fs_kd_barang: brgId,
             fs_kd_layanan: layananId,
             fs_kd_po: "",
             fs_kd_do: doId,
-            fd_tgl_ed: "3000-01-01",
-            fs_no_batch: "",
+            fd_tgl_ed: tglEd,
+            fs_no_batch: noBatch,
             fn_qty_in: qty,
             fn_qty: qty,
             fn_hpp: hpp,

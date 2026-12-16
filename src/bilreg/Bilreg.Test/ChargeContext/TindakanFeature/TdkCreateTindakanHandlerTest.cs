@@ -4,10 +4,14 @@ using Bilreg.Application.AdmisiContext.JaminanFeature.JaminanAgg;
 using Bilreg.Application.AdmisiContext.LayananFeature;
 using Bilreg.Application.AdmisiContext.PpaFeature;
 using Bilreg.Application.AdmisiContext.RegFeature;
+using Bilreg.Application.BrgContext.BrgFeature;
 using Bilreg.Application.ChargeContext.TarifFeature;
 using Bilreg.Application.ChargeContext.TindakanFeature;
 using Bilreg.Application.ChargeContext.TindakanFeature.UseCases;
 using Bilreg.Application.PaymentContext.TrsBillingFeature;
+using Bilreg.Application.Shared;
+using Bilreg.Application.Shared.BillingLockFeature;
+using Bilreg.Application.Shared.EmrLabelFeature;
 using Bilreg.Domain.AccountingContext.JurnalFeature;
 using Bilreg.Domain.AccountingContext.UnitFeature;
 using Bilreg.Domain.AdmisiContext.JaminanFeature;
@@ -16,6 +20,7 @@ using Bilreg.Domain.AdmisiContext.PpaFeature;
 using Bilreg.Domain.AdmisiContext.RegFeature;
 using Bilreg.Domain.AdmisiContext.RujukanFeature;
 using Bilreg.Domain.BedUsageContext.WardFeature;
+using Bilreg.Domain.BrgContext.BrgFeature;
 using Bilreg.Domain.ChargeContext.TarifFeature;
 using Bilreg.Domain.ChargeContext.TindakanFeature;
 using Bilreg.Domain.PasienContext.PasienFeature;
@@ -314,5 +319,524 @@ public class TdkCreateTindakanHandlerTest
             It.IsAny<DateTime>()), Times.Once);
         _tindakanRepoMock.Verify(x => x.SaveChanges(It.IsAny<TindakanModel>()), Times.Never);
         _jurnalRepoMock.Verify(x => x.SaveChanges(It.IsAny<JurnalType>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task GivenTarifWithBomChargeBarangFalse_WhenCreate_ThenBomProcessedAndOnlyJasaBillCreated()
+    {
+        // Arrange
+        SetupBasicMasterData(nilaiTarifKomp: 50000m);
+        var bomProcessorMock = new Mock<ITindakanBomProcessor>();
+        var brgRepoMock = new Mock<IBrgRepo>();
+        var groupRekRepoMock = new Mock<IGroupRekRepo>();
+
+        var sut = new TindakanCreateHandler(
+            _tindakanRepoMock.Object,
+            _regRepoMock.Object,
+            _layananRepoMock.Object,
+            _nilaiTarifRepoMock.Object,
+            _komponenRepoMock.Object,
+            _ppaRepoMock.Object,
+            _tarifRepoMock.Object,
+            _jaminanRepoMock.Object,
+            null,
+            _addBillAppServiceMock.Object,
+            _mapJaminanJkRepoMock.Object,
+            _jurnalRepoMock.Object,
+            _tglJamProviderMock.Object,
+            new NullBillingLockValidationService(),
+            bomProcessorMock.Object,
+            brgRepoMock.Object,
+            groupRekRepoMock.Object);
+
+        var bomItems = new List<TindakanBomItemResult>
+        {
+            new("BRG-01", "Spuit 3cc", 1, "PCS", 1m, 1m, "PCS", 1m, 1m, 0m, "PK-01", false, 0m, "TBG-01")
+        };
+        bomProcessorMock.Setup(x => x.Process(It.IsAny<TindakanModel>(), It.IsAny<RegModel>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new TindakanBomResult("TDK-01", "PK-01", false, bomItems));
+
+        var cmd = new TdkCreateTindakanCmd(
+            "REG-01", "LYN-01", "NT-01", "USER-01",
+            [new TdkCreateTindakanPpaCmd("KOMP-01", "PPA-01")], 1);
+
+        // Act
+        var result = await sut.Handle(cmd, CancellationToken.None);
+
+        // Assert
+        result.Should().NotBeNull();
+        bomProcessorMock.Verify(x => x.Process(It.IsAny<TindakanModel>(), It.IsAny<RegModel>(), "USER-01", It.IsAny<CancellationToken>()), Times.Once);
+        _addBillAppServiceMock.Verify(x => x.FromTindakan(It.IsAny<TindakanModel>(), It.IsAny<RegModel>(), It.IsAny<TarifType>(), It.IsAny<JaminanType>(), It.IsAny<IEnumerable<KomponenType>>(), It.IsAny<DateTime>()), Times.Once);
+        _addBillAppServiceMock.Verify(x => x.FromTindakanBarang(It.IsAny<TindakanModel>(), It.IsAny<TindakanBarangType>(), It.IsAny<RegModel>(), It.IsAny<JaminanType>(), It.IsAny<GroupRekType>(), It.IsAny<DateTime>()), Times.Never);
+        _jurnalRepoMock.Verify(x => x.SaveChanges(It.IsAny<JurnalType>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task GivenTarifWithBomChargeBarangTrue_WhenCreate_ThenJasaBillAndBarangBillsCreatedWithBIds()
+    {
+        // Arrange
+        SetupBasicMasterData(nilaiTarifKomp: 50000m);
+        var bomProcessorMock = new Mock<ITindakanBomProcessor>();
+        var brgRepoMock = new Mock<IBrgRepo>();
+        var groupRekRepoMock = new Mock<IGroupRekRepo>();
+
+        var sut = new TindakanCreateHandler(
+            _tindakanRepoMock.Object,
+            _regRepoMock.Object,
+            _layananRepoMock.Object,
+            _nilaiTarifRepoMock.Object,
+            _komponenRepoMock.Object,
+            _ppaRepoMock.Object,
+            _tarifRepoMock.Object,
+            _jaminanRepoMock.Object,
+            null,
+            _addBillAppServiceMock.Object,
+            _mapJaminanJkRepoMock.Object,
+            _jurnalRepoMock.Object,
+            _tglJamProviderMock.Object,
+            new NullBillingLockValidationService(),
+            bomProcessorMock.Object,
+            brgRepoMock.Object,
+            groupRekRepoMock.Object);
+
+        var bomItems = new List<TindakanBomItemResult>
+        {
+            new("BRG-01", "Obat Anestesi", 1, "AMP", 1m, 1m, "AMP", 1m, 1m, 0m, "PK-01", true, 75000m, "TBG-01"),
+            new("BRG-02", "Kasa Steril", 2, "PCS", 2m, 1m, "PCS", 2m, 0m, 2m, "", true, 25000m, "TBG-02")
+        };
+        bomProcessorMock.Setup(x => x.Process(It.IsAny<TindakanModel>(), It.IsAny<RegModel>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new TindakanBomResult("TDK-01", "PK-01", true, bomItems));
+
+        var billCreatedList = new List<TindakanBarangType>();
+        _addBillAppServiceMock.Setup(x => x.FromTindakanBarang(
+                It.IsAny<TindakanModel>(),
+                It.IsAny<TindakanBarangType>(),
+                It.IsAny<RegModel>(),
+                It.IsAny<JaminanType>(),
+                It.IsAny<GroupRekType>(),
+                It.IsAny<DateTime>()))
+            .Callback<TindakanModel, TindakanBarangType, RegModel, JaminanType, GroupRekType, DateTime>((tdk, brg, r, j, g, dt) => billCreatedList.Add(brg))
+            .Returns(TrsBillType.Default);
+
+        var cmd = new TdkCreateTindakanCmd(
+            "REG-01", "LYN-01", "NT-01", "USER-01",
+            [new TdkCreateTindakanPpaCmd("KOMP-01", "PPA-01")], 1);
+
+        // Act
+        var result = await sut.Handle(cmd, CancellationToken.None);
+
+        // Assert
+        result.Should().NotBeNull();
+        bomProcessorMock.Verify(x => x.Process(It.IsAny<TindakanModel>(), It.IsAny<RegModel>(), "USER-01", It.IsAny<CancellationToken>()), Times.Once);
+        _addBillAppServiceMock.Verify(x => x.FromTindakan(It.IsAny<TindakanModel>(), It.IsAny<RegModel>(), It.IsAny<TarifType>(), It.IsAny<JaminanType>(), It.IsAny<IEnumerable<KomponenType>>(), It.IsAny<DateTime>()), Times.Once);
+        _addBillAppServiceMock.Verify(x => x.FromTindakanBarang(It.IsAny<TindakanModel>(), It.IsAny<TindakanBarangType>(), It.IsAny<RegModel>(), It.IsAny<JaminanType>(), It.IsAny<GroupRekType>(), It.IsAny<DateTime>()), Times.Exactly(2));
+        _jurnalRepoMock.Verify(x => x.SaveChanges(It.IsAny<JurnalType>()), Times.Exactly(3)); // 1 jasa + 2 barang
+
+        billCreatedList.Should().HaveCount(2);
+        billCreatedList[0].TrsBillingId.Should().EndWith("-B01");
+        billCreatedList[1].TrsBillingId.Should().EndWith("-B02");
+    }
+
+    [Fact]
+    public async Task GivenBomProcessorThrowsException_WhenCreate_ThenRollbacksAndRethrows()
+    {
+        // Arrange
+        SetupBasicMasterData(nilaiTarifKomp: 50000m);
+        var bomProcessorMock = new Mock<ITindakanBomProcessor>();
+
+        var sut = new TindakanCreateHandler(
+            _tindakanRepoMock.Object,
+            _regRepoMock.Object,
+            _layananRepoMock.Object,
+            _nilaiTarifRepoMock.Object,
+            _komponenRepoMock.Object,
+            _ppaRepoMock.Object,
+            _tarifRepoMock.Object,
+            _jaminanRepoMock.Object,
+            null,
+            _addBillAppServiceMock.Object,
+            _mapJaminanJkRepoMock.Object,
+            _jurnalRepoMock.Object,
+            _tglJamProviderMock.Object,
+            new NullBillingLockValidationService(),
+            bomProcessorMock.Object);
+
+        bomProcessorMock.Setup(x => x.Process(It.IsAny<TindakanModel>(), It.IsAny<RegModel>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("BOM expansion failed"));
+
+        var cmd = new TdkCreateTindakanCmd(
+            "REG-01", "LYN-01", "NT-01", "USER-01",
+            [new TdkCreateTindakanPpaCmd("KOMP-01", "PPA-01")], 1);
+
+        // Act
+        var act = () => sut.Handle(cmd, CancellationToken.None);
+
+        // Assert
+        await act.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("*BOM expansion failed*");
+    }
+
+    [Fact]
+    public async Task GivenEmrLabelDependenciesInjected_WhenCreateSucceeds_ThenEnqueuesLabelWithExpectedParameters()
+    {
+        // Arrange
+        SetupBasicMasterData(nilaiTarifKomp: 50000m);
+        var enqueueMock = new Mock<IEmrLabelOutboundEnqueueService>();
+        var payloadBuilderMock = new Mock<ITindakanEmrLabelPayloadBuilder>();
+        payloadBuilderMock
+            .Setup(x => x.BuildJson(It.IsAny<TindakanModel>(), "USER-01"))
+            .Returns("{\"labelTypeId\":\"09\"}");
+
+        var sut = new TindakanCreateHandler(
+            _tindakanRepoMock.Object,
+            _regRepoMock.Object,
+            _layananRepoMock.Object,
+            _nilaiTarifRepoMock.Object,
+            _komponenRepoMock.Object,
+            _ppaRepoMock.Object,
+            _tarifRepoMock.Object,
+            _jaminanRepoMock.Object,
+            null,
+            _addBillAppServiceMock.Object,
+            _mapJaminanJkRepoMock.Object,
+            _jurnalRepoMock.Object,
+            _tglJamProviderMock.Object,
+            new NullBillingLockValidationService(),
+            emrLabelEnqueueService: enqueueMock.Object,
+            emrLabelPayloadBuilder: payloadBuilderMock.Object);
+
+        var cmd = new TdkCreateTindakanCmd(
+            "REG-01", "LYN-01", "NT-01", "USER-01",
+            [new TdkCreateTindakanPpaCmd("KOMP-01", "PPA-01")], 1);
+
+        // Act
+        var result = await sut.Handle(cmd, CancellationToken.None);
+
+        // Assert
+        payloadBuilderMock.Verify(
+            x => x.BuildJson(It.Is<TindakanModel>(t => t.TindakanId == result.TindakanId), "USER-01"),
+            Times.Once);
+        enqueueMock.Verify(
+            x => x.EnqueueOrUpdate(
+                "REG-01",
+                result.TindakanId,
+                "09",
+                "Charge.Tindakan",
+                "{\"labelTypeId\":\"09\"}",
+                null,
+                new DateTime(2026, 10, 16, 10, 0, 0)),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task GivenEmrLabelDependenciesInjected_WhenValidationOrGuardFails_ThenDoesNotEnqueueLabel()
+    {
+        // Arrange
+        SetupBasicMasterData(nilaiTarifKomp: 50000m);
+        var enqueueMock = new Mock<IEmrLabelOutboundEnqueueService>();
+        var payloadBuilderMock = new Mock<ITindakanEmrLabelPayloadBuilder>();
+
+        var sut = new TindakanCreateHandler(
+            _tindakanRepoMock.Object,
+            _regRepoMock.Object,
+            _layananRepoMock.Object,
+            _nilaiTarifRepoMock.Object,
+            _komponenRepoMock.Object,
+            _ppaRepoMock.Object,
+            _tarifRepoMock.Object,
+            _jaminanRepoMock.Object,
+            null,
+            _addBillAppServiceMock.Object,
+            _mapJaminanJkRepoMock.Object,
+            _jurnalRepoMock.Object,
+            _tglJamProviderMock.Object,
+            new NullBillingLockValidationService(),
+            emrLabelEnqueueService: enqueueMock.Object,
+            emrLabelPayloadBuilder: payloadBuilderMock.Object);
+
+        _addBillAppServiceMock.Setup(x => x.FromTindakan(
+                It.IsAny<TindakanModel>(),
+                It.IsAny<RegModel>(),
+                It.IsAny<TarifType>(),
+                It.IsAny<JaminanType>(),
+                It.IsAny<IEnumerable<KomponenType>>(),
+                It.IsAny<DateTime>()))
+            .Throws(new InvalidOperationException("TataRekening closed"));
+
+        var cmd = new TdkCreateTindakanCmd(
+            "REG-01", "LYN-01", "NT-01", "USER-01",
+            [new TdkCreateTindakanPpaCmd("KOMP-01", "PPA-01")], 1);
+
+        // Act
+        var act = () => sut.Handle(cmd, CancellationToken.None);
+
+        // Assert
+        await act.Should().ThrowAsync<InvalidOperationException>();
+        payloadBuilderMock.Verify(x => x.BuildJson(It.IsAny<TindakanModel>(), It.IsAny<string>()), Times.Never);
+        enqueueMock.Verify(
+            x => x.EnqueueOrUpdate(
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<DateTime>()),
+            Times.Never);
+    }
+
+    [Fact]
+    public async Task GivenCurrentUserContextWithUserName_WhenCreateSucceeds_ThenUsesActorUserNameForLabelAndKeepsAuditUserId()
+    {
+        // Arrange
+        SetupBasicMasterData(nilaiTarifKomp: 50000m);
+        var enqueueMock = new Mock<IEmrLabelOutboundEnqueueService>();
+        var payloadBuilderMock = new Mock<ITindakanEmrLabelPayloadBuilder>();
+        var currentUserMock = new Mock<ICurrentUserContext>();
+        currentUserMock.Setup(x => x.TryGetActorUserName()).Returns("dr.budi");
+        payloadBuilderMock
+            .Setup(x => x.BuildJson(It.IsAny<TindakanModel>(), "dr.budi"))
+            .Returns("{\"labelTypeId\":\"09\"}");
+
+        TindakanModel? savedTindakan = null;
+        _tindakanRepoMock.Setup(x => x.SaveChanges(It.IsAny<TindakanModel>()))
+            .Callback<TindakanModel>(t => savedTindakan = t);
+
+        var sut = new TindakanCreateHandler(
+            _tindakanRepoMock.Object,
+            _regRepoMock.Object,
+            _layananRepoMock.Object,
+            _nilaiTarifRepoMock.Object,
+            _komponenRepoMock.Object,
+            _ppaRepoMock.Object,
+            _tarifRepoMock.Object,
+            _jaminanRepoMock.Object,
+            null,
+            _addBillAppServiceMock.Object,
+            _mapJaminanJkRepoMock.Object,
+            _jurnalRepoMock.Object,
+            _tglJamProviderMock.Object,
+            new NullBillingLockValidationService(),
+            emrLabelEnqueueService: enqueueMock.Object,
+            emrLabelPayloadBuilder: payloadBuilderMock.Object,
+            currentUserContext: currentUserMock.Object);
+
+        var cmd = new TdkCreateTindakanCmd(
+            "REG-01", "LYN-01", "NT-01", "PEG-001",
+            [new TdkCreateTindakanPpaCmd("KOMP-01", "PPA-01")], 1);
+
+        // Act
+        var result = await sut.Handle(cmd, CancellationToken.None);
+
+        // Assert
+        savedTindakan.Should().NotBeNull();
+        savedTindakan!.AuditTrail.Created.UserId.Should().Be("PEG-001");
+        payloadBuilderMock.Verify(
+            x => x.BuildJson(It.Is<TindakanModel>(t => t.TindakanId == result.TindakanId), "dr.budi"),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task GivenCurrentUserContextReturnsNull_WhenCreateSucceeds_ThenFallsBackToRequestUserIdForLabel()
+    {
+        // Arrange
+        SetupBasicMasterData(nilaiTarifKomp: 50000m);
+        var enqueueMock = new Mock<IEmrLabelOutboundEnqueueService>();
+        var payloadBuilderMock = new Mock<ITindakanEmrLabelPayloadBuilder>();
+        var currentUserMock = new Mock<ICurrentUserContext>();
+        currentUserMock.Setup(x => x.TryGetActorUserName()).Returns((string?)null);
+        payloadBuilderMock
+            .Setup(x => x.BuildJson(It.IsAny<TindakanModel>(), "PEG-001"))
+            .Returns("{\"labelTypeId\":\"09\"}");
+
+        var sut = new TindakanCreateHandler(
+            _tindakanRepoMock.Object,
+            _regRepoMock.Object,
+            _layananRepoMock.Object,
+            _nilaiTarifRepoMock.Object,
+            _komponenRepoMock.Object,
+            _ppaRepoMock.Object,
+            _tarifRepoMock.Object,
+            _jaminanRepoMock.Object,
+            null,
+            _addBillAppServiceMock.Object,
+            _mapJaminanJkRepoMock.Object,
+            _jurnalRepoMock.Object,
+            _tglJamProviderMock.Object,
+            new NullBillingLockValidationService(),
+            emrLabelEnqueueService: enqueueMock.Object,
+            emrLabelPayloadBuilder: payloadBuilderMock.Object,
+            currentUserContext: currentUserMock.Object);
+
+        var cmd = new TdkCreateTindakanCmd(
+            "REG-01", "LYN-01", "NT-01", "PEG-001",
+            [new TdkCreateTindakanPpaCmd("KOMP-01", "PPA-01")], 1);
+
+        // Act
+        var result = await sut.Handle(cmd, CancellationToken.None);
+
+        // Assert
+        payloadBuilderMock.Verify(
+            x => x.BuildJson(It.Is<TindakanModel>(t => t.TindakanId == result.TindakanId), "PEG-001"),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task GivenOrderTdkId_WhenCreate_ThenBindsOrderReffExecutesOrderAndUpsertsChartOrderImple()
+    {
+        // Arrange
+        SetupBasicMasterData(nilaiTarifKomp: 50000m);
+        var orderTdkRepoMock = new Mock<IOrderTdkRepo>();
+        var sutWithOrder = new TindakanCreateHandler(
+            _tindakanRepoMock.Object,
+            _regRepoMock.Object,
+            _layananRepoMock.Object,
+            _nilaiTarifRepoMock.Object,
+            _komponenRepoMock.Object,
+            _ppaRepoMock.Object,
+            _tarifRepoMock.Object,
+            _jaminanRepoMock.Object,
+            trsBillingRepo: null,
+            _addBillAppServiceMock.Object,
+            _mapJaminanJkRepoMock.Object,
+            _jurnalRepoMock.Object,
+            _tglJamProviderMock.Object,
+            new Bilreg.Application.Shared.BillingLockFeature.NullBillingLockValidationService(),
+            orderTdkRepo: orderTdkRepoMock.Object);
+
+        var order = new OrderTdkModel(
+            "ORD-01",
+            new DateTime(2026, 10, 16, 9, 0, 0),
+            PasienModel.Default.ToReff(),
+            new RegReff("REG-01", "P01", "Pasien Test"),
+            new PpaReff("PPA-01", "dr. Budi"),
+            new LayananReff("LYN-01", "Poli Umum"),
+            new TarifReff("TRF-01", "Pemeriksaan Dokter"),
+            qty: 1,
+            freeTextOrder: "Catatan klinis",
+            chartId: "CHART-01",
+            chartOrderId: "CO-01",
+            reffId: "KP-01",
+            noUrut: 1,
+            statusOrder: StatusOrderEnum.Ordered,
+            auditTrail: AuditTrailType.Default);
+
+        orderTdkRepoMock.Setup(x => x.LoadEntity(It.Is<IOrderTdkKey>(k => k.OrderTdkId == "ORD-01")))
+            .Returns(MayBe.From(order));
+
+        var cmd = new TdkCreateTindakanCmd(
+            "REG-01",
+            "LYN-01",
+            "NT-01",
+            "USER-01",
+            [new TdkCreateTindakanPpaCmd("KOMP-01", "PPA-01")],
+            PakaiBedId: "",
+            Qty: 1,
+            IsDiskonDokter: false,
+            ListKomponenDiskon: null,
+            OrderTdkId: "ORD-01");
+
+        // Act
+        var result = await sutWithOrder.Handle(cmd, CancellationToken.None);
+
+        // Assert
+        result.TindakanId.Should().NotBeNullOrWhiteSpace();
+        order.StatusOrder.Should().Be(StatusOrderEnum.Executed);
+        orderTdkRepoMock.Verify(x => x.SaveChanges(It.Is<OrderTdkModel>(o => o.OrderTdkId == "ORD-01")), Times.Once);
+        _tindakanRepoMock.Verify(x => x.SaveChanges(It.Is<TindakanModel>(t => t.OrderTindakanId == "ORD-01")), Times.Once);
+    }
+
+    [Fact]
+    public async Task GivenOrderTdkNotOrdered_WhenCreate_ThenThrowsInvalidOperationException()
+    {
+        // Arrange
+        SetupBasicMasterData(nilaiTarifKomp: 50000m);
+        var orderTdkRepoMock = new Mock<IOrderTdkRepo>();
+        var sutWithOrder = new TindakanCreateHandler(
+            _tindakanRepoMock.Object,
+            _regRepoMock.Object,
+            _layananRepoMock.Object,
+            _nilaiTarifRepoMock.Object,
+            _komponenRepoMock.Object,
+            _ppaRepoMock.Object,
+            _tarifRepoMock.Object,
+            _jaminanRepoMock.Object,
+            trsBillingRepo: null,
+            _addBillAppServiceMock.Object,
+            _mapJaminanJkRepoMock.Object,
+            _jurnalRepoMock.Object,
+            _tglJamProviderMock.Object,
+            new Bilreg.Application.Shared.BillingLockFeature.NullBillingLockValidationService(),
+            orderTdkRepo: orderTdkRepoMock.Object);
+
+        var order = new OrderTdkModel(
+            "ORD-01",
+            new DateTime(2026, 10, 16, 9, 0, 0),
+            PasienModel.Default.ToReff(),
+            new RegReff("REG-01", "P01", "Pasien Test"),
+            new PpaReff("PPA-01", "dr. Budi"),
+            new LayananReff("LYN-01", "Poli Umum"),
+            new TarifReff("TRF-01", "Pemeriksaan Dokter"),
+            qty: 1,
+            freeTextOrder: "Catatan klinis",
+            chartId: "CHART-01",
+            chartOrderId: "CO-01",
+            reffId: "KP-01",
+            noUrut: 1,
+            statusOrder: StatusOrderEnum.Executed,
+            auditTrail: AuditTrailType.Default);
+
+        orderTdkRepoMock.Setup(x => x.LoadEntity(It.Is<IOrderTdkKey>(k => k.OrderTdkId == "ORD-01")))
+            .Returns(MayBe.From(order));
+
+        var cmd = new TdkCreateTindakanCmd(
+            "REG-01",
+            "LYN-01",
+            "NT-01",
+            "USER-01",
+            [new TdkCreateTindakanPpaCmd("KOMP-01", "PPA-01")],
+            OrderTdkId: "ORD-01");
+
+        // Act
+        var act = () => sutWithOrder.Handle(cmd, CancellationToken.None);
+
+        // Assert
+        await act.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("*Ordered*");
+        _tindakanRepoMock.Verify(x => x.SaveChanges(It.IsAny<TindakanModel>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task GivenManualTindakanCommitted_WhenCreate_ThenPublishesTimelineRefreshHint()
+    {
+        // Arrange
+        SetupBasicMasterData();
+        var publisherMock = new Mock<ITindakanTimelineRefreshPublisher>();
+        var sutWithPublisher = new TindakanCreateHandler(
+            _tindakanRepoMock.Object,
+            _regRepoMock.Object,
+            _layananRepoMock.Object,
+            _nilaiTarifRepoMock.Object,
+            _komponenRepoMock.Object,
+            _ppaRepoMock.Object,
+            _tarifRepoMock.Object,
+            _jaminanRepoMock.Object,
+            null,
+            _addBillAppServiceMock.Object,
+            _mapJaminanJkRepoMock.Object,
+            _jurnalRepoMock.Object,
+            _tglJamProviderMock.Object,
+            new NullBillingLockValidationService(),
+            timelineRefreshPublisher: publisherMock.Object);
+
+        var cmd = new TdkCreateTindakanCmd(
+            "REG-01",
+            "LYN-01",
+            "NT-01",
+            "USER-01",
+            [new TdkCreateTindakanPpaCmd("KOMP-01", "PPA-01")]);
+
+        // Act
+        await sutWithPublisher.Handle(cmd, CancellationToken.None);
+
+        // Assert
+        publisherMock.Verify(
+            x => x.PublishRefreshHint("REG-01", "LYN-01", "TindakanCreated", It.IsAny<CancellationToken>()),
+            Times.Once);
     }
 }

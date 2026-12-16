@@ -29,7 +29,7 @@ public record BrgBatchPricingData(
 
 public interface IBrgHargaJualDal
 {
-    TipeBrgPricingConfig ResolveTipeBrg(string tipeJaminanId);
+    TipeBrgPricingConfig ResolveTipeBrg(string tipeJaminanId, bool isRanap = false);
     IReadOnlyDictionary<string, BrgBatchPricingData> GetBatchPricingData(IEnumerable<string> brgIds, string tipeBrgId, string layananId = "");
 }
 

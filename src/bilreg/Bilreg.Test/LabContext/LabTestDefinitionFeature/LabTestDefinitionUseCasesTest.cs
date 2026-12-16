@@ -1,7 +1,9 @@
 using Bilreg.Application.ChargeContext.TarifFeature;
 using Bilreg.Application.LabContext.LabComponentMasterFeature;
+using Bilreg.Application.LabContext.LabMasterFeature;
 using Bilreg.Application.LabContext.LabTestDefinitionFeature;
 using Bilreg.Domain.LabContext.LabComponentMasterFeature;
+using Bilreg.Domain.LabContext.LabMasterFeature;
 using Bilreg.Domain.LabContext.LabOrderFeature;
 using Bilreg.Domain.LabContext.LabResultFeature;
 using Bilreg.Domain.LabContext.LabTestDefinitionFeature;
@@ -175,5 +177,39 @@ public class LabTestDefinitionUseCasesTest
         result.ServiceType.Should().Be(3);
         result.DisciplineId.Should().Be("DISC-MIK");
         result.TestGroupId.Should().Be("GRP-MIC");
+    }
+
+    [Fact]
+    public async Task CreateHandler_WhenSpecimenIdProvidedWithoutSnomedCode_ResolvesSnomedFromMaster()
+    {
+        SetupComponentMaster("MLC0001");
+        _definitionRepoMock.Setup(r => r.AllocateNextTestDefinitionId()).Returns("LTD0010");
+
+        LabTestDefinitionModel? saved = null;
+        _definitionRepoMock.Setup(r => r.SaveChanges(It.IsAny<LabTestDefinitionModel>()))
+            .Callback<LabTestDefinitionModel>(m => saved = m);
+
+        var specimenRepoMock = new Mock<ILabSpecimenMasterRepo>();
+        specimenRepoMock.Setup(r => r.LoadEntity(It.Is<ILabSpecimenKey>(k => k.SpecimenId == "SPM-SERUM")))
+            .Returns(MayBe.From(LabSpecimenMasterModel.Create("SPM-SERUM", "SERUM", "Serum", "119364003", true, "SEED")));
+
+        var sut = new LabTestDefinitionCreateHandler(
+            _definitionRepoMock.Object,
+            _componentMasterRepoMock.Object,
+            _clock,
+            specimenRepoMock.Object);
+
+        var cmd = new LabTestDefinitionCreateCmd(
+            "TR01", "T01", "Tarif", "GLU", "Glukosa", "Serum",
+            VacutainerTypeEnum.None, true, "admin1",
+            [new LabTestComponentInput(1, "MLC0001", "", false, true)],
+            SpecimenId: "SPM-SERUM");
+
+        var response = await sut.Handle(cmd, CancellationToken.None);
+
+        response.TestDefinitionId.Should().Be("LTD0010");
+        saved.Should().NotBeNull();
+        saved!.SpecimenId.Should().Be("SPM-SERUM");
+        saved.SnomedSpecimenCode.Should().Be("119364003");
     }
 }

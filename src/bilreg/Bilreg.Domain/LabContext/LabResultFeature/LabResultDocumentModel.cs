@@ -1,4 +1,5 @@
 using Ardalis.GuardClauses;
+using Bilreg.Domain.LabContext.LabComponentMasterFeature;
 using Bilreg.Domain.Shared.Helpers.CommonValueObjects;
 using Nuna.Lib.AutoNumberHelper;
 
@@ -26,7 +27,11 @@ public class LabResultDocumentModel : ILabResultDocumentKey
         string amendedUserId,
         string previousVersionId,
         AuditTrailType auditTrail,
-        IEnumerable<LabResultItemModel> items)
+        IEnumerable<LabResultItemModel> items,
+        string expertiseNote = "",
+        string criticalNote = "",
+        string? snomedSpecimenCode = null,
+        string? satuSehatStagingStatus = null)
     {
         ResultDocumentId = resultDocumentId;
         OrderId = orderId;
@@ -44,6 +49,10 @@ public class LabResultDocumentModel : ILabResultDocumentKey
         PreviousVersionId = previousVersionId;
         AuditTrail = auditTrail;
         _items = items.ToList();
+        ExpertiseNote = expertiseNote ?? string.Empty;
+        CriticalNote = criticalNote ?? string.Empty;
+        SnomedSpecimenCode = NormalizeOptionalCode(snomedSpecimenCode);
+        SatuSehatStagingStatus = NormalizeOptionalCode(satuSehatStagingStatus);
     }
 
     public static LabResultDocumentModel Default => new(
@@ -62,7 +71,9 @@ public class LabResultDocumentModel : ILabResultDocumentKey
         "",
         "",
         AuditTrailType.Default,
-        []);
+        [],
+        "",
+        "");
 
     private sealed class ResultDocumentKey : ILabResultDocumentKey
     {
@@ -88,7 +99,11 @@ public class LabResultDocumentModel : ILabResultDocumentKey
         string amendedUserId,
         string previousVersionId,
         AuditTrailType auditTrail,
-        IEnumerable<LabResultItemModel> items)
+        IEnumerable<LabResultItemModel> items,
+        string expertiseNote = "",
+        string criticalNote = "",
+        string? snomedSpecimenCode = null,
+        string? satuSehatStagingStatus = null)
         => new(
             resultDocumentId,
             orderId,
@@ -105,9 +120,13 @@ public class LabResultDocumentModel : ILabResultDocumentKey
             amendedUserId,
             previousVersionId,
             auditTrail,
-            items);
+            items,
+            expertiseNote,
+            criticalNote,
+            snomedSpecimenCode,
+            satuSehatStagingStatus);
 
-    public static LabResultDocumentModel CreateInitial(string orderId, AuditInfoType audit)
+    public static LabResultDocumentModel CreateInitial(string orderId, AuditInfoType audit, string? snomedSpecimenCode = null)
     {
         Guard.Against.NullOrWhiteSpace(orderId, nameof(orderId));
         Guard.Against.Null(audit);
@@ -132,11 +151,67 @@ public class LabResultDocumentModel : ILabResultDocumentKey
             amendedUserId: "",
             previousVersionId: "",
             auditTrail,
-            []);
+            [],
+            "",
+            "",
+            snomedSpecimenCode);
+    }
+
+    public static LabResultDocumentModel CreateFromLisIngestion(
+        string orderId,
+        IEnumerable<LabResultItemModel> items,
+        string validatorName,
+        DateTime validatedAt,
+        AuditInfoType audit,
+        string criticalNote = "",
+        string expertiseNote = "",
+        string? snomedSpecimenCode = null,
+        string? satuSehatStagingStatus = null)
+    {
+        Guard.Against.NullOrWhiteSpace(orderId, nameof(orderId));
+        Guard.Against.Null(items, nameof(items));
+        Guard.Against.NullOrWhiteSpace(validatorName, nameof(validatorName));
+        Guard.Against.Null(audit);
+        Guard.Against.NullOrWhiteSpace(audit.UserId, nameof(audit.UserId));
+
+        var itemList = items.ToList();
+        var at = validatedAt == default ? audit.Timestamp : validatedAt;
+        var resultDocumentId = NunaId.New(IdPrefix);
+        var auditTrail = AuditTrailType.Create(audit.UserId, audit.Timestamp);
+
+        var critNote = (criticalNote ?? string.Empty).Trim();
+        if (critNote.Length > 1000)
+            critNote = critNote[..1000];
+
+        var expNote = (expertiseNote ?? string.Empty).Trim();
+        if (expNote.Length > 2000)
+            expNote = expNote[..2000];
+
+        return new LabResultDocumentModel(
+            resultDocumentId,
+            orderId,
+            versionNo: 1,
+            isCurrentVersion: true,
+            resultSource: LabResultSourceEnum.ExternalLis,
+            resultStatus: LabResultStatusEnum.Verified,
+            recordedDate: at,
+            recordedUserId: validatorName,
+            verifiedDate: at,
+            verifiedUserId: validatorName,
+            amendmentReason: string.Empty,
+            amendedDate: EmptyDateSentinel,
+            amendedUserId: string.Empty,
+            previousVersionId: string.Empty,
+            auditTrail,
+            itemList,
+            expNote,
+            critNote,
+            snomedSpecimenCode,
+            satuSehatStagingStatus);
     }
 
     /// <summary>
-    /// Creates a non-current snapshot of this verified version and a new current version in Recorded status (re-verification required).
+    /// Creates a non-current snapshot of this verified/released version and a new current version in Recorded status (re-verification required).
     /// </summary>
     public (LabResultDocumentModel RetiredVersion, LabResultDocumentModel NewVersion) AmendVerifiedToNewVersion(
         IEnumerable<LabResultItemModel> regeneratedScaffoldItems,
@@ -145,7 +220,6 @@ public class LabResultDocumentModel : ILabResultDocumentKey
         DateTime amendedAt)
     {
         Guard.Against.Null(regeneratedScaffoldItems, nameof(regeneratedScaffoldItems));
-        Guard.Against.NullOrWhiteSpace(reason, nameof(reason));
         Guard.Against.NullOrWhiteSpace(amendedBy, nameof(amendedBy));
 
         var scaffoldItems = regeneratedScaffoldItems.ToList();
@@ -159,13 +233,14 @@ public class LabResultDocumentModel : ILabResultDocumentKey
             throw new InvalidOperationException(
                 $"LabResultDocument {ResultDocumentId} bukan versi saat ini; amend tidak diperbolehkan.");
 
-        if (ResultStatus != LabResultStatusEnum.Verified)
+        if (ResultStatus != LabResultStatusEnum.Verified && ResultStatus != LabResultStatusEnum.Released)
             throw new InvalidOperationException(
-                $"LabResultDocument {ResultDocumentId} berstatus {ResultStatus}; amend hanya diperbolehkan untuk hasil Verified.");
+                $"LabResultDocument {ResultDocumentId} berstatus {ResultStatus}; amend hanya diperbolehkan untuk hasil Verified atau Released.");
+
+        if (string.IsNullOrWhiteSpace(reason) || reason.Trim().Length < 10)
+            throw new ArgumentException("Alasan amandemen wajib diisi minimal 10 karakter.", nameof(reason));
 
         var r = reason.Trim();
-        if (r.Length == 0)
-            throw new ArgumentException("Amendment reason wajib diisi.", nameof(reason));
         if (r.Length > 500)
             r = r[..500];
 
@@ -182,7 +257,7 @@ public class LabResultDocumentModel : ILabResultDocumentKey
             VersionNo,
             isCurrentVersion: false,
             ResultSource,
-            ResultStatus,
+            LabResultStatusEnum.Amended,
             RecordedDate,
             RecordedUserId,
             VerifiedDate,
@@ -192,7 +267,11 @@ public class LabResultDocumentModel : ILabResultDocumentKey
             AmendedUserId,
             PreviousVersionId,
             retiredAudit,
-            retiredItems);
+            retiredItems,
+            ExpertiseNote,
+            CriticalNote,
+            SnomedSpecimenCode,
+            SatuSehatStagingStatus);
 
         var newId = NunaId.New(IdPrefix);
         var newAudit = AuditTrailType.Create(amendedBy, amendedAt);
@@ -213,7 +292,11 @@ public class LabResultDocumentModel : ILabResultDocumentKey
             amendedUserId: amendedBy,
             previousVersionId: ResultDocumentId,
             newAudit,
-            newItems);
+            newItems,
+            ExpertiseNote,
+            CriticalNote,
+            SnomedSpecimenCode,
+            satuSehatStagingStatus: null);
 
         return (retired, newVersion);
     }
@@ -235,7 +318,11 @@ public class LabResultDocumentModel : ILabResultDocumentKey
             i.Unit,
             i.ReferenceRangeText,
             i.IsMandatory,
-            i.FlagStatus)).ToList();
+            i.FlagStatus,
+            i.IsValueFilled,
+            i.LoincCode,
+            i.LoincScale,
+            i.ResultTerminologyCode)).ToList();
 
     private static List<LabResultItemModel> RenumberItems(IReadOnlyList<LabResultItemModel> items)
     {
@@ -256,7 +343,11 @@ public class LabResultDocumentModel : ILabResultDocumentKey
             i.Unit,
             i.ReferenceRangeText,
             i.IsMandatory,
-            i.FlagStatus)).ToList();
+            i.FlagStatus,
+            i.IsValueFilled,
+            i.LoincCode,
+            i.LoincScale,
+            i.ResultTerminologyCode)).ToList();
     }
 
     public void RecordResult(LabResultSourceEnum source, IEnumerable<LabResultItemCapture> captures, string userId, DateTime recordedAt = default)
@@ -268,7 +359,7 @@ public class LabResultDocumentModel : ILabResultDocumentKey
             throw new InvalidOperationException(
                 $"LabResultDocument {ResultDocumentId} sudah void; rekaman hasil tidak diperbolehkan.");
 
-        if (ResultStatus == LabResultStatusEnum.Verified)
+        if (ResultStatus == LabResultStatusEnum.Verified || ResultStatus == LabResultStatusEnum.Released)
             throw new InvalidOperationException(
                 $"LabResultDocument {ResultDocumentId} sudah diverifikasi; rekaman hasil tidak dapat diubah.");
 
@@ -289,7 +380,11 @@ public class LabResultDocumentModel : ILabResultDocumentKey
             Guard.Against.NullOrWhiteSpace(c.TestId, nameof(c.TestId));
             Guard.Against.NullOrWhiteSpace(c.TestName, nameof(c.TestName));
 
-            var flag = LabResultFlagging.Compute(c.ResultType, c.NumericValue, c.ReferenceRangeText ?? "");
+            var flag = !c.IsValueFilled
+                ? LabResultFlagEnum.Normal
+                : c.FlagStatusOverride.HasValue && Enum.IsDefined(typeof(LabResultFlagEnum), c.FlagStatusOverride.Value)
+                    ? c.FlagStatusOverride.Value
+                    : LabResultFlagging.Compute(c.ResultType, c.NumericValue, c.TextValue, c.OptionValue, c.ReferenceRangeText ?? "");
 
             var narrative = c.NarrativeValue ?? "";
             if (narrative.Length > 4000)
@@ -302,6 +397,15 @@ public class LabResultDocumentModel : ILabResultDocumentKey
             var option = c.OptionValue ?? "";
             if (option.Length > 200)
                 option = option[..200];
+
+            var resultTerminologyCode = c.IsValueFilled
+                ? LabResultTerminologyMapper.ResolveResultTerminologyCode(
+                    c.LoincScale,
+                    flag,
+                    c.ResultTerminologyCode,
+                    c.NumericValue,
+                    c.ReferenceRangeText)
+                : null;
 
             next.Add(new LabResultItemModel(
                 no++,
@@ -319,11 +423,19 @@ public class LabResultDocumentModel : ILabResultDocumentKey
                 c.Unit ?? "",
                 c.ReferenceRangeText ?? "",
                 c.IsMandatory,
-                flag));
+                flag,
+                c.IsValueFilled,
+                NormalizeOptionalCode(c.LoincCode, 20),
+                c.LoincScale,
+                NormalizeOptionalCode(resultTerminologyCode, 50)));
         }
 
         _items.Clear();
         _items.AddRange(next);
+        if (!next.Any(i => i.FlagStatus == LabResultFlagEnum.Critical))
+        {
+            CriticalNote = string.Empty;
+        }
         var recordAt = recordedAt == default ? DateTime.Now : recordedAt;
         AuditTrail.Modif(userId, recordAt);
     }
@@ -336,7 +448,7 @@ public class LabResultDocumentModel : ILabResultDocumentKey
             throw new InvalidOperationException(
                 $"LabResultDocument {ResultDocumentId} sudah void; MarkRecorded tidak diperbolehkan.");
 
-        if (ResultStatus == LabResultStatusEnum.Verified)
+        if (ResultStatus == LabResultStatusEnum.Verified || ResultStatus == LabResultStatusEnum.Released)
             throw new InvalidOperationException(
                 $"LabResultDocument {ResultDocumentId} sudah diverifikasi; MarkRecorded tidak diperbolehkan.");
 
@@ -347,7 +459,93 @@ public class LabResultDocumentModel : ILabResultDocumentKey
         AuditTrail.Modif(userId, at);
     }
 
-    public void Verify(string verifiedUserId, DateTime verifiedDate)
+    public void SetCriticalNote(string note)
+    {
+        if (AuditTrail.IsVoided)
+            throw new InvalidOperationException(
+                $"LabResultDocument {ResultDocumentId} sudah void; penataan catatan kritis tidak diperbolehkan.");
+
+        if (ResultStatus == LabResultStatusEnum.Released)
+            throw new InvalidOperationException(
+                $"LabResultDocument {ResultDocumentId} sudah dirilis; penataan catatan kritis tidak diperbolehkan.");
+
+        var trimmed = (note ?? string.Empty).Trim();
+        if (trimmed.Length > 1000)
+            trimmed = trimmed[..1000];
+
+        CriticalNote = trimmed;
+    }
+
+    public void SetExpertiseNote(string note)
+    {
+        if (AuditTrail.IsVoided)
+            throw new InvalidOperationException(
+                $"LabResultDocument {ResultDocumentId} sudah void; penataan catatan ekspertise tidak diperbolehkan.");
+
+        if (ResultStatus == LabResultStatusEnum.Released)
+            throw new InvalidOperationException(
+                $"LabResultDocument {ResultDocumentId} sudah dirilis; penataan catatan ekspertise tidak diperbolehkan.");
+
+        var trimmed = (note ?? string.Empty).Trim();
+        if (trimmed.Length > 2000)
+            trimmed = trimmed[..2000];
+
+        ExpertiseNote = trimmed;
+    }
+
+    public void SetSnomedSpecimenCode(string? snomedSpecimenCode)
+    {
+        if (AuditTrail.IsVoided)
+            throw new InvalidOperationException(
+                $"LabResultDocument {ResultDocumentId} sudah void; perubahan SNOMED spesimen tidak diperbolehkan.");
+
+        if (ResultStatus == LabResultStatusEnum.Verified || ResultStatus == LabResultStatusEnum.Released)
+            throw new InvalidOperationException(
+                $"LabResultDocument {ResultDocumentId} sudah diverifikasi; perubahan SNOMED spesimen tidak dapat diubah tanpa amandemen.");
+
+        SnomedSpecimenCode = NormalizeOptionalCode(snomedSpecimenCode, 30);
+    }
+
+    public const string StagingPendingMapping = "PendingMapping";
+    public const string StagingStaged = "Staged";
+    public const string StagingFailed = "StagingFailed";
+
+    public void SetSatuSehatStagingStatus(string? status)
+    {
+        SatuSehatStagingStatus = NormalizeOptionalCode(status, 20);
+    }
+
+    public void MarkSatuSehatPendingMapping() => SatuSehatStagingStatus = StagingPendingMapping;
+
+    public void MarkSatuSehatStaged() => SatuSehatStagingStatus = StagingStaged;
+
+    public void MarkSatuSehatStagingFailed() => SatuSehatStagingStatus = StagingFailed;
+
+    public bool IsTerminologyComplete()
+    {
+        if (string.IsNullOrWhiteSpace(SnomedSpecimenCode))
+            return false;
+
+        var filledItems = _items.Where(i => i.IsValueFilled).ToList();
+        if (filledItems.Count == 0)
+            return false;
+
+        return filledItems.All(i =>
+            !string.IsNullOrWhiteSpace(i.LoincCode) &&
+            (i.LoincScale is not (LoincScaleEnum.Nominal or LoincScaleEnum.Ordinal)
+             || !string.IsNullOrWhiteSpace(i.ResultTerminologyCode)));
+    }
+
+    private static string? NormalizeOptionalCode(string? code, int maxLen = 50)
+    {
+        if (string.IsNullOrWhiteSpace(code))
+            return null;
+
+        var trimmed = code.Trim();
+        return trimmed.Length <= maxLen ? trimmed : trimmed[..maxLen];
+    }
+
+    public void Verify(string verifiedUserId, DateTime verifiedDate, string expertiseNote = "", string? auditUserId = null)
     {
         Guard.Against.NullOrWhiteSpace(verifiedUserId, nameof(verifiedUserId));
 
@@ -355,7 +553,7 @@ public class LabResultDocumentModel : ILabResultDocumentKey
             throw new InvalidOperationException(
                 $"LabResultDocument {ResultDocumentId} sudah void; verifikasi tidak diperbolehkan.");
 
-        if (ResultStatus == LabResultStatusEnum.Verified)
+        if (ResultStatus == LabResultStatusEnum.Verified || ResultStatus == LabResultStatusEnum.Released)
             throw new InvalidOperationException(
                 $"LabResultDocument {ResultDocumentId} sudah diverifikasi.");
 
@@ -363,11 +561,59 @@ public class LabResultDocumentModel : ILabResultDocumentKey
             throw new InvalidOperationException(
                 $"LabResultDocument {ResultDocumentId} berstatus {ResultStatus}; verifikasi hanya diperbolehkan setelah hasil direkam (Recorded).");
 
+        var missingMandatory = _items
+            .Where(i => i.IsMandatory && IsItemValueEmpty(i))
+            .ToList();
+
+        if (missingMandatory.Count > 0)
+        {
+            var names = string.Join(", ", missingMandatory.Select(m =>
+                string.IsNullOrWhiteSpace(m.ComponentName) ? m.ComponentCode : m.ComponentName));
+            throw new InvalidOperationException($"Komponen mandatori belum terisi: {names}.");
+        }
+
         ResultStatus = LabResultStatusEnum.Verified;
         VerifiedUserId = verifiedUserId;
         VerifiedDate = verifiedDate;
-        AuditTrail.Modif(verifiedUserId, verifiedDate);
+
+        if (!string.IsNullOrWhiteSpace(expertiseNote))
+        {
+            var note = expertiseNote.Trim();
+            if (note.Length > 2000)
+                note = note[..2000];
+            ExpertiseNote = note;
+        }
+
+        var modUserId = string.IsNullOrWhiteSpace(auditUserId) ? verifiedUserId : auditUserId;
+        AuditTrail.Modif(modUserId, verifiedDate);
     }
+
+    public void MarkReleased(string userId, DateTime releasedAt = default)
+    {
+        Guard.Against.NullOrWhiteSpace(userId, nameof(userId));
+
+        if (AuditTrail.IsVoided)
+            throw new InvalidOperationException(
+                $"LabResultDocument {ResultDocumentId} sudah void; MarkReleased tidak diperbolehkan.");
+
+        if (ResultStatus == LabResultStatusEnum.Released)
+            throw new InvalidOperationException(
+                $"LabResultDocument {ResultDocumentId} sudah dirilis.");
+
+        if (ResultStatus != LabResultStatusEnum.Verified)
+            throw new InvalidOperationException(
+                $"LabResultDocument {ResultDocumentId} berstatus {ResultStatus}; hanya dokumen berstatus Verified yang dapat dirilis.");
+
+        var at = releasedAt == default ? DateTime.Now : releasedAt;
+        ResultStatus = LabResultStatusEnum.Released;
+        AuditTrail.Modif(userId, at);
+    }
+
+    private static bool IsItemValueEmpty(LabResultItemModel item) => !item.IsValueFilled;
+
+    public int TotalItemCount => _items.Count;
+    public int FilledItemCount => _items.Count(i => i.IsValueFilled);
+    public bool HasPendingMandatory => _items.Any(i => i.IsMandatory && !i.IsValueFilled);
 
     public string ResultDocumentId { get; init; }
     public string OrderId { get; init; }
@@ -383,6 +629,10 @@ public class LabResultDocumentModel : ILabResultDocumentKey
     public DateTime AmendedDate { get; init; }
     public string AmendedUserId { get; init; }
     public string PreviousVersionId { get; init; }
+    public string ExpertiseNote { get; private set; }
+    public string CriticalNote { get; private set; }
+    public string? SnomedSpecimenCode { get; private set; }
+    public string? SatuSehatStagingStatus { get; private set; }
     public AuditTrailType AuditTrail { get; init; }
     public IReadOnlyList<LabResultItemModel> Items => _items;
 }

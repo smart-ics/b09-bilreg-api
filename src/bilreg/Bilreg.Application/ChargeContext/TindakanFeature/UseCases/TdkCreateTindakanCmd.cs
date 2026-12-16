@@ -4,17 +4,23 @@ using Bilreg.Application.AdmisiContext.JaminanFeature.JaminanAgg;
 using Bilreg.Application.AdmisiContext.LayananFeature;
 using Bilreg.Application.AdmisiContext.PpaFeature;
 using Bilreg.Application.AdmisiContext.RegFeature;
+using Bilreg.Application.BrgContext.BrgFeature;
 using Bilreg.Application.ChargeContext.TarifFeature;
 using Bilreg.Application.PaymentContext.TrsBillingFeature;
+using Bilreg.Application.Shared;
 using Bilreg.Application.Shared.BillingLockFeature;
+using Bilreg.Application.Shared.EmrLabelFeature;
 using Bilreg.Domain.AccountingContext.JurnalFeature;
 using Bilreg.Domain.AccountingContext.UnitFeature;
 using Bilreg.Domain.AdmisiContext.JaminanFeature;
 using Bilreg.Domain.AdmisiContext.LayananFeature;
 using Bilreg.Domain.AdmisiContext.PpaFeature;
 using Bilreg.Domain.AdmisiContext.RegFeature;
+using Bilreg.Domain.BrgContext.BrgFeature;
 using Bilreg.Domain.ChargeContext.TarifFeature;
 using Bilreg.Domain.ChargeContext.TindakanFeature;
+using Bilreg.Domain.PaymentContext.TrsBillingFeature;
+using Bilreg.Domain.Shared.EmrLabelFeature;
 using MediatR;
 using Nuna.Lib.TransactionHelper;
 using Nuna.Lib.ValidationHelper;
@@ -29,12 +35,20 @@ public record TdkCreateTindakanCmd(string RegId,
     IEnumerable<TdkCreateTindakanPpaCmd> ListPpa,
     string PakaiBedId = "", int Qty = 1,
     bool IsDiskonDokter = false,
-    IEnumerable<TdkCreateTindakanKomponenDiskonCmd>? ListKomponenDiskon = null) 
+    IEnumerable<TdkCreateTindakanKomponenDiskonCmd>? ListKomponenDiskon = null,
+    string OrderTdkId = "") 
     : IRequest<TindakanCreateRespose>, IRegKey, ILayananKey, INilaiTarifKey
 {
     public TdkCreateTindakanCmd(string regId, string layananId, string nilaiTarifId, string userId,
         IEnumerable<TdkCreateTindakanPpaCmd> listPpa, int qty, bool isDiskonDokter = false)
-        : this(regId, layananId, nilaiTarifId, userId, listPpa, "", qty, isDiskonDokter, null)
+        : this(regId, layananId, nilaiTarifId, userId, listPpa, "", qty, isDiskonDokter, null, "")
+    {
+    }
+
+    public TdkCreateTindakanCmd(string regId, string layananId, string nilaiTarifId, string userId,
+        IEnumerable<TdkCreateTindakanPpaCmd> listPpa, string pakaiBedId, int qty, bool isDiskonDokter,
+        IEnumerable<TdkCreateTindakanKomponenDiskonCmd>? listKomponenDiskon)
+        : this(regId, layananId, nilaiTarifId, userId, listPpa, pakaiBedId, qty, isDiskonDokter, listKomponenDiskon, "")
     {
     }
 }
@@ -60,6 +74,15 @@ public class TindakanCreateHandler : IRequestHandler<TdkCreateTindakanCmd, Tinda
     private readonly IJurnalRepo _jurnalRepo;
     private readonly ITglJamProvider _tglJamProvider;
     private readonly IBillingLockValidationService _billingLockValidator;
+    private readonly ITindakanBomProcessor? _tindakanBomProcessor;
+    private readonly IBrgRepo? _brgRepo;
+    private readonly IGroupRekRepo? _groupRekRepo;
+    private readonly IEmrLabelOutboundEnqueueService? _emrLabelEnqueueService;
+    private readonly ITindakanEmrLabelPayloadBuilder? _emrLabelPayloadBuilder;
+    private readonly ICurrentUserContext? _currentUserContext;
+    private readonly IOrderTdkRepo? _orderTdkRepo;
+    private readonly ITindakanTimelineRefreshPublisher? _timelineRefreshPublisher;
+
     public TindakanCreateHandler(ITindakanRepo tindakanRepo,
         IRegRepo regRepo, ILayananRepo layananRepo, INilaiTarifRepo nilaiTarifRepo,
         IKomponenRepo komponenRepo, IPpaRepo ppaRepo,
@@ -69,7 +92,15 @@ public class TindakanCreateHandler : IRequestHandler<TdkCreateTindakanCmd, Tinda
         IMapJaminanJkRepo mapJaminanJkRepo, 
         IJurnalRepo jurnalRepo,
         ITglJamProvider tglJamProvider,
-        IBillingLockValidationService billingLockValidator)
+        IBillingLockValidationService billingLockValidator,
+        ITindakanBomProcessor? tindakanBomProcessor = null,
+        IBrgRepo? brgRepo = null,
+        IGroupRekRepo? groupRekRepo = null,
+        IEmrLabelOutboundEnqueueService? emrLabelEnqueueService = null,
+        ITindakanEmrLabelPayloadBuilder? emrLabelPayloadBuilder = null,
+        ICurrentUserContext? currentUserContext = null,
+        IOrderTdkRepo? orderTdkRepo = null,
+        ITindakanTimelineRefreshPublisher? timelineRefreshPublisher = null)
     {
         _tindakanRepo = tindakanRepo;
         _regRepo = regRepo;
@@ -85,6 +116,28 @@ public class TindakanCreateHandler : IRequestHandler<TdkCreateTindakanCmd, Tinda
         _jurnalRepo = jurnalRepo;
         _tglJamProvider = tglJamProvider;
         _billingLockValidator = billingLockValidator;
+        _tindakanBomProcessor = tindakanBomProcessor;
+        _brgRepo = brgRepo;
+        _groupRekRepo = groupRekRepo;
+        _emrLabelEnqueueService = emrLabelEnqueueService;
+        _emrLabelPayloadBuilder = emrLabelPayloadBuilder;
+        _currentUserContext = currentUserContext;
+        _orderTdkRepo = orderTdkRepo;
+        _timelineRefreshPublisher = timelineRefreshPublisher;
+    }
+
+    public TindakanCreateHandler(ITindakanRepo tindakanRepo,
+        IRegRepo regRepo, ILayananRepo layananRepo, INilaiTarifRepo nilaiTarifRepo,
+        IKomponenRepo komponenRepo, IPpaRepo ppaRepo,
+        ITarifRepo tarifRepo, IJaminanRepo jaminanRepo,
+        ITrsBillingRepo? trsBillingRepo,
+        IAddBillAppService addBillAppService, 
+        IMapJaminanJkRepo mapJaminanJkRepo, 
+        IJurnalRepo jurnalRepo,
+        ITglJamProvider tglJamProvider,
+        IBillingLockValidationService billingLockValidator)
+        : this(tindakanRepo, regRepo, layananRepo, nilaiTarifRepo, komponenRepo, ppaRepo, tarifRepo, jaminanRepo, trsBillingRepo, addBillAppService, mapJaminanJkRepo, jurnalRepo, tglJamProvider, billingLockValidator, null, null, null, null, null, null, null)
+    {
     }
 
     public TindakanCreateHandler(ITindakanRepo tindakanRepo,
@@ -95,7 +148,7 @@ public class TindakanCreateHandler : IRequestHandler<TdkCreateTindakanCmd, Tinda
         IMapJaminanJkRepo mapJaminanJkRepo, 
         IJurnalRepo jurnalRepo,
         ITglJamProvider tglJamProvider)
-        : this(tindakanRepo, regRepo, layananRepo, nilaiTarifRepo, komponenRepo, ppaRepo, tarifRepo, jaminanRepo, null, addBillAppService, mapJaminanJkRepo, jurnalRepo, tglJamProvider, new NullBillingLockValidationService())
+        : this(tindakanRepo, regRepo, layananRepo, nilaiTarifRepo, komponenRepo, ppaRepo, tarifRepo, jaminanRepo, null, addBillAppService, mapJaminanJkRepo, jurnalRepo, tglJamProvider, new NullBillingLockValidationService(), null, null, null, null, null, null, null)
     {
     }
 
@@ -149,9 +202,29 @@ public class TindakanCreateHandler : IRequestHandler<TdkCreateTindakanCmd, Tinda
         var diskonMap = request.ListKomponenDiskon?.ToDictionary(x => x.KomponenId, x => x.Diskon);
         var tindakan = TindakanModel.Create(reg, layanan, nilaiTarif, listPpa, request.UserId, occurredAt, request.PakaiBedId, qty, request.IsDiskonDokter, diskonMap);
 
+        OrderTdkModel? orderTdk = null;
+        if (!string.IsNullOrWhiteSpace(request.OrderTdkId))
+        {
+            if (_orderTdkRepo is null)
+                throw new InvalidOperationException("IOrderTdkRepo is not configured for order execution");
+
+            orderTdk = _orderTdkRepo.LoadEntity(OrderTdkModel.Key(request.OrderTdkId))
+                .Match(
+                    onSome: x => x,
+                    onNone: () => throw new KeyNotFoundException($"Order Tindakan {request.OrderTdkId} not found")
+                );
+
+            if (orderTdk.StatusOrder != StatusOrderEnum.Ordered)
+                throw new InvalidOperationException($"Hanya order berstatus Ordered yang dapat dieksekusi. Status saat ini: {orderTdk.StatusOrder}");
+
+            tindakan.SetOrderTdkReff(orderTdk.OrderTdkId, orderTdk.OrderTdkDate);
+            orderTdk.Execute(request.UserId, occurredAt);
+        }
+
         //  WRITE
-        using var trans = TransHelper.NewScope();
-        var trsBilling = _addBillAppService.FromTindakan(tindakan, reg, tarif, jaminan, listKomp, occurredAt);
+        using (var trans = TransHelper.NewScope())
+        {
+            var trsBilling = _addBillAppService.FromTindakan(tindakan, reg, tarif, jaminan, listKomp, occurredAt);
         var mapJaminanJk = LoadMapJmnJk(jaminan);
         var jurnal = tindakan == TindakanModel.Default
             ? JurnalType.Default
@@ -164,7 +237,94 @@ public class TindakanCreateHandler : IRequestHandler<TdkCreateTindakanCmd, Tinda
             _trsBillingRepo.SaveChanges(trsBilling);
         }
         _jurnalRepo.SaveChanges(jurnal);
+
+        if (orderTdk != null && _orderTdkRepo != null)
+        {
+            _orderTdkRepo.SaveChanges(orderTdk);
+        }
+
+        // BOM Expansion & Stock Allocation / Pending / Separate Billing
+        if (_tindakanBomProcessor != null)
+        {
+            var bomResult = await _tindakanBomProcessor.Process(tindakan, reg, request.UserId, cancellationToken);
+            if (bomResult.IsChargeBarang && bomResult.Items.Count > 0)
+            {
+                foreach (var item in bomResult.Items)
+                {
+                    GroupRekType? groupRek = null;
+                    if (_brgRepo != null && _groupRekRepo != null)
+                    {
+                        var brg = _brgRepo.LoadEntity(new BrgKey(item.BrgId))
+                            .Match(b => b, () => (IBrg?)null);
+                        if (brg != null)
+                        {
+                            groupRek = _groupRekRepo.LoadEntity(GroupRekType.Key(brg.GroupRek.GroupRekId))
+                                .Match(g => g, () => (GroupRekType?)null);
+                        }
+                    }
+
+                    groupRek ??= new GroupRekType(
+                        "OBAT",
+                        "OBAT/BHP",
+                        GroupRekDkType.Default,
+                        string.Empty,
+                        CoaType.Default,
+                        CoaType.Default,
+                        CoaType.Default,
+                        CoaType.Default,
+                        CoaType.Default);
+
+                    var tindakanBarang = new TindakanBarangType(
+                        TindakanBarangId: item.TindakanBarangId,
+                        TindakanId: tindakan.TindakanId,
+                        NoUrut: item.NoUrut,
+                        BrgId: item.BrgId,
+                        SatuanBomId: item.SatuanBomId,
+                        QtyBom: item.QtyBom,
+                        SatuanKecilId: item.SatuanKecilId,
+                        QtyKecilRequested: item.QtyKecilRequested,
+                        QtyKecilDeducted: item.QtyImmediateCut,
+                        QtyKecilPending: item.QtyPending,
+                        IsChargeBarang: item.IsChargeBarang,
+                        HargaJualTotal: item.HargaJualTotal,
+                        PakaiBrgId: item.PakaiBrgId,
+                        TrsBillingId: item.IsChargeBarang ? $"{tindakan.TindakanId}-B{item.NoUrut:D2}" : string.Empty,
+                        IsVoid: false,
+                        BrgName: item.BrgName,
+                        QtyPending: item.QtyPending);
+
+                    var billBarang = _addBillAppService.FromTindakanBarang(
+                        tindakan, tindakanBarang, reg, jaminan, groupRek, occurredAt);
+
+                    var jurnalBarang = JurnalType.CreateFromTrsBilling(billBarang, layanan, mapJaminanJk);
+                    _jurnalRepo.SaveChanges(jurnalBarang);
+                }
+            }
+        }
+
+        if (_emrLabelEnqueueService != null && _emrLabelPayloadBuilder != null)
+        {
+            var labelUserName = _currentUserContext?.TryGetActorUserName() ?? request.UserId;
+            var labelPayloadJson = _emrLabelPayloadBuilder.BuildJson(tindakan, labelUserName);
+            _emrLabelEnqueueService.EnqueueOrUpdate(
+                regId: tindakan.Reg.RegId,
+                reffId: tindakan.TindakanId,
+                labelTypeId: EmrLabelTypeEnum.MedicalProcedure.ToCode(),
+                sourceContext: TindakanEmrLabelDeliveredHandler.SOURCE_CONTEXT,
+                payloadJson: labelPayloadJson,
+                createdAt: occurredAt);
+        }
         trans.Complete();
+        }
+
+        if (_timelineRefreshPublisher != null)
+        {
+            await _timelineRefreshPublisher.PublishRefreshHint(
+                tindakan.Reg.RegId,
+                tindakan.Layanan.LayananId,
+                "TindakanCreated",
+                cancellationToken);
+        }
 
         //  RESPONSE
         return new TindakanCreateRespose(tindakan.TindakanId);

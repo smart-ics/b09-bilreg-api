@@ -152,4 +152,65 @@ public class WardCockpitBedDetailQueryHandlerTest
         // Assert
         result.Should().BeNull();
     }
+
+    [Fact]
+    public async Task Handle_GivenOccupiedBedWithPastDateTindakan_ReturnsAllActivePastTabTindakan()
+    {
+        // Arrange: Pasien check-in 21 Okt, hari ini 24 Okt, memiliki tindakan aktif tanggal lampau (21 Okt dan 22 Okt)
+        var bedId = "BED-101-A";
+        var pastTindakan1 = new WardCockpitBedDetailTindakanDto(
+            new DateTime(2026, 10, 21, 14, 0, 0),
+            "Pemasangan Infus RL",
+            "Ns. Ratna",
+            125000m,
+            PakaiBedId: "PKB-20261021-001",
+            LayananId: "RI001");
+        var pastTindakan2 = new WardCockpitBedDetailTindakanDto(
+            new DateTime(2026, 10, 22, 9, 30, 0),
+            "Visite Dokter Spesialis",
+            "dr. Sutomo, Sp.PD",
+            150000m,
+            PakaiBedId: "",
+            LayananId: "");
+
+        var expectedDto = new WardCockpitBedDetailDto(
+            BedInfo: new WardCockpitBedDetailBedInfoDto("BED-101-A", "101-A", "Kamar 101", "Kelas III"),
+            Occupancy: new WardCockpitBedDetailOccupancyDto(
+                PakaiBedId: "PKB-20261021-001",
+                RegId: "REG-20261021-005",
+                Patient: new WardCockpitBedDetailPatientDto("MR-001234", "Ahmad Wijaya", "Laki-laki", "1981-05-12", "45 Tahun"),
+                Penjamin: new WardCockpitBedDetailPenjaminDto("BPJS", "BPJS Kesehatan", "00012345678"),
+                Dpjp: new WardCockpitBedDetailDpjpDto("DOK-01", "dr. Sutomo, Sp.PD"),
+                CheckInTime: new DateTime(2026, 10, 21, 8, 30, 0),
+                LosDays: 3,
+                BillingKelas: "Kelas III"
+            ),
+            TabTindakan: [pastTindakan1, pastTindakan2],
+            TabRoomCharge: new WardCockpitBedDetailRoomChargeDto(
+                TarifPerHari: 250000m,
+                AkumulasiHari: 3,
+                EstimasiTotalSewa: 750000m,
+                CutOffTime: "12:00"
+            ),
+            TabRiwayatMutasi: []
+        );
+
+        _dalMock
+            .Setup(x => x.GetBedDetailAsync(bedId, _testNow, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(expectedDto);
+
+        var query = new WardCockpitBedDetailQuery(bedId);
+
+        // Act
+        var result = await _sut.Handle(query, CancellationToken.None);
+
+        // Assert
+        result.Should().NotBeNull();
+        var tindakanList = result!.TabTindakan.ToList();
+        tindakanList.Should().HaveCount(2);
+        tindakanList[0].TglJam.Should().Be(new DateTime(2026, 10, 21, 14, 0, 0));
+        tindakanList[0].PakaiBedId.Should().Be("PKB-20261021-001");
+        tindakanList[1].TglJam.Should().Be(new DateTime(2026, 10, 22, 9, 30, 0));
+        tindakanList[1].PakaiBedId.Should().BeEmpty();
+    }
 }

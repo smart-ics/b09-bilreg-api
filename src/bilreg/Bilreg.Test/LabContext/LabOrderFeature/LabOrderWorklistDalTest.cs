@@ -1,6 +1,8 @@
 using Bilreg.Application.LabContext.LabOrderFeature;
 using Bilreg.Domain.LabContext.LabOrderFeature;
+using Bilreg.Domain.LabContext.LabResultFeature;
 using Bilreg.Infrastructure.LabContext.LabOrderFeature;
+using Bilreg.Infrastructure.LabContext.LabResultFeature;
 using Bilreg.Infrastructure.Shared.Helpers;
 using FluentAssertions;
 using Nuna.Lib.TransactionHelper;
@@ -11,6 +13,8 @@ public class LabOrderWorklistDalTest
 {
     private readonly LabOrderDal _headerDal = new(ConnStringHelper.GetTestEnv());
     private readonly LabOrderItemDal _itemDal = new(ConnStringHelper.GetTestEnv());
+    private readonly LabResultDocumentDal _resultDocDal = new(ConnStringHelper.GetTestEnv());
+    private readonly LabResultItemDal _resultItemDal = new(ConnStringHelper.GetTestEnv());
     private readonly LabOrderWorklistDal _sut = new(ConnStringHelper.GetTestEnv());
 
     private static LabOrderDto FakerHeader(
@@ -199,5 +203,96 @@ public class LabOrderWorklistDalTest
             OrderSource: null);
         var resultAll = _sut.List(filterAll).ToList();
         resultAll.Should().HaveCount(3);
+    }
+
+    [Fact]
+    public void List_WithPartialResultDocument_ReturnsCompletenessMetrics()
+    {
+        using var trans = TransHelper.NewScope();
+        const string orderPartialId = "LBO_PART_01";
+        const string orderReadyId = "LBO_PART_02";
+        var sentinel = new DateTime(3000, 1, 1);
+
+        _headerDal.Insert(FakerHeader(orderId: orderPartialId, labOrderStatus: (int)LabOrderStatusEnum.Recorded, patientName: "PartialTest Mandatory"));
+        _headerDal.Insert(FakerHeader(orderId: orderReadyId, labOrderStatus: (int)LabOrderStatusEnum.Recorded, patientName: "PartialTest OptionalOnly"));
+
+        _resultDocDal.Insert(new LabResultDocumentDto(
+            ResultDocumentId: "LRD_PART_01",
+            OrderId: orderPartialId,
+            VersionNo: 1,
+            IsCurrentVersion: true,
+            ResultSource: (int)LabResultSourceEnum.Manual,
+            ResultStatus: (int)LabResultStatusEnum.Recorded,
+            RecordedDate: new DateTime(2026, 5, 18, 10, 0, 0),
+            RecordedUserId: "ANALIS1",
+            VerifiedDate: sentinel,
+            VerifiedUserId: "",
+            AmendmentReason: "",
+            AmendedDate: sentinel,
+            AmendedUserId: "",
+            PreviousVersionId: "",
+            ExpertiseNote: "",
+            CriticalNote: "",
+            CrtUser: "ANALIS1",
+            CrtDate: new DateTime(2026, 5, 18, 10, 0, 0),
+            UpdUser: "",
+            UpdDate: sentinel,
+            VodUser: "",
+            VodDate: sentinel));
+
+        _resultItemDal.Insert([
+            new LabResultItemDto("LRD_PART_01", 1, "C01", "T01", "DL", "HB", "Hemoglobin", 1, 1, 13.5m, "", "", "", "g/dL", "12-16", true, 1, true),
+            new LabResultItemDto("LRD_PART_01", 2, "C02", "T01", "DL", "LEU", "Leukosit", 2, 1, 0m, "", "", "", "/uL", "4000-10000", true, 1, false),
+            new LabResultItemDto("LRD_PART_01", 3, "C03", "T01", "DL", "TROM", "Trombosit", 3, 1, 250000m, "", "", "", "/uL", "150000-400000", false, 1, true)
+        ]);
+
+        _resultDocDal.Insert(new LabResultDocumentDto(
+            ResultDocumentId: "LRD_PART_02",
+            OrderId: orderReadyId,
+            VersionNo: 1,
+            IsCurrentVersion: true,
+            ResultSource: (int)LabResultSourceEnum.Manual,
+            ResultStatus: (int)LabResultStatusEnum.Recorded,
+            RecordedDate: new DateTime(2026, 5, 18, 10, 5, 0),
+            RecordedUserId: "ANALIS1",
+            VerifiedDate: sentinel,
+            VerifiedUserId: "",
+            AmendmentReason: "",
+            AmendedDate: sentinel,
+            AmendedUserId: "",
+            PreviousVersionId: "",
+            ExpertiseNote: "",
+            CriticalNote: "",
+            CrtUser: "ANALIS1",
+            CrtDate: new DateTime(2026, 5, 18, 10, 5, 0),
+            UpdUser: "",
+            UpdDate: sentinel,
+            VodUser: "",
+            VodDate: sentinel));
+
+        _resultItemDal.Insert([
+            new LabResultItemDto("LRD_PART_02", 1, "C01", "T01", "DL", "HB", "Hemoglobin", 1, 1, 13.5m, "", "", "", "g/dL", "12-16", true, 1, true),
+            new LabResultItemDto("LRD_PART_02", 2, "C03", "T01", "DL", "TROM", "Trombosit", 2, 1, 0m, "", "", "", "/uL", "150000-400000", false, 1, false)
+        ]);
+
+        var filter = new LabOrderWorklistFilter(
+            LabOrderStatus: (int)LabOrderStatusEnum.Recorded,
+            SearchTerm: "PartialTest",
+            Date1: null,
+            Date2: null);
+
+        var result = _sut.List(filter).ToList();
+
+        result.Should().HaveCount(2);
+
+        var partialRow = result.Single(x => x.OrderId == orderPartialId);
+        partialRow.FilledItemCount.Should().Be(2);
+        partialRow.TotalItemCount.Should().Be(3);
+        partialRow.HasPendingMandatory.Should().BeTrue();
+
+        var readyRow = result.Single(x => x.OrderId == orderReadyId);
+        readyRow.FilledItemCount.Should().Be(1);
+        readyRow.TotalItemCount.Should().Be(2);
+        readyRow.HasPendingMandatory.Should().BeFalse();
     }
 }

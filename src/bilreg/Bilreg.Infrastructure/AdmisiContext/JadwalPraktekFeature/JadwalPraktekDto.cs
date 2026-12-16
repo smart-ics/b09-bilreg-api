@@ -24,7 +24,8 @@ public record JadwalPraktekDto(
     string GroupSpesialisId,
     string GroupSpesialisName, 
     string RuangName,
-    string PrefixAntrian)
+    string PrefixAntrian,
+    string JadwalCode = "")
 {
     public static JadwalPraktekDto FromModel(JadwalPraktekType model)
     {
@@ -38,7 +39,8 @@ public record JadwalPraktekDto(
             model.MaxPasien, antrianPatternStr, 
             model.Dokter.PpaName, model.Layanan.LayananName, model.LayananDk.LayananDkId,
             model.LayananDk.LayananDkName, model.GroupSpesialis.GroupSpesialisId,
-            model.GroupSpesialis.GroupSpesialisName, model.Ruang.RuangName, model.Ruang.PrefixAntrian);
+            model.GroupSpesialis.GroupSpesialisName, model.Ruang.RuangName, model.Ruang.PrefixAntrian,
+            model.JadwalCode);
     }
     public JadwalPraktekType ToModel()
     {
@@ -53,6 +55,6 @@ public record JadwalPraktekDto(
         var pattern = AntrianPatternFactory.FromStringJson(AntrianPattern);
 
         return new JadwalPraktekType(JadwalPraktekId, dokter, layanan, 
-            lynDk, groupSpesialis, ruang, hari, jamMulai, jamSelesai, MaxPasien, pattern);
+            lynDk, groupSpesialis, ruang, hari, jamMulai, jamSelesai, MaxPasien, pattern, JadwalCode);
     }
 }

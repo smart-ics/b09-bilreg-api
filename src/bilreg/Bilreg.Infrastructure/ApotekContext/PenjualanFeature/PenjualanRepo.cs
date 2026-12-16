@@ -82,11 +82,14 @@ public class PenjualanRepo : IPenjualanRepo
     {
         ArgumentNullException.ThrowIfNull(key);
 
-        var headerDto = _penjualanDal.GetData(key);
+        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
+        conn.Open();
+
+        var headerDto = _penjualanDal.GetData(key, conn);
         if (headerDto == null)
             return MayBe<PenjualanModel>.None;
 
-        var itemDtos = _penjualanItemDal.ListData(key)?.ToList() ?? [];
+        var itemDtos = _penjualanItemDal.ListData(key, conn)?.ToList() ?? [];
         var items = itemDtos.Select(x => x.ToModel()).ToList();
         var model = headerDto.ToModel(items);
         return MayBe.From(model);
@@ -112,6 +115,24 @@ public class PenjualanRepo : IPenjualanRepo
 
         var headers = _penjualanDal.ListByResep(resepId)?.ToList() ?? [];
         return HydrateModels(headers);
+    }
+
+    public IReadOnlySet<string> ListBilledResepIds(IEnumerable<string> resepIds)
+    {
+        return _penjualanDal.ListBilledResepIds(resepIds);
+    }
+
+    public (IReadOnlyList<PenjualanHistoryItemResponse> Items, int TotalCount) ListHistory(
+        DateOnly startDate,
+        DateOnly endDate,
+        string? layananId,
+        int? statusFilter,
+        int? jenisPenjualan,
+        string? search,
+        int page,
+        int pageSize)
+    {
+        return _penjualanDal.ListHistory(startDate, endDate, layananId, statusFilter, jenisPenjualan, search, page, pageSize);
     }
 
     private IReadOnlyList<PenjualanModel> HydrateModels(List<PenjualanDto> headers)

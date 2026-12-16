@@ -29,7 +29,8 @@ public record IgdVisitGetResponse(
     string BedIgdId,
     bool IsVoided,
     IEnumerable<TriageItem> ListTriage,
-    IEnumerable<EventItem> ListEvent);
+    IEnumerable<EventItem> ListEvent,
+    bool HasPendingBilling = false);
 
 public record TriageItem(
     int NoTriage,
@@ -48,7 +49,17 @@ public record TriageItem(
     DateTime OverrideDateTime,
     DateTime AssessmentDateTime,
     string AssessorUserId,
-    string Notes);
+    string Notes,
+    bool IsVoided,
+    string VoidUserId,
+    DateTime VoidDateTime,
+    string VoidReason,
+    int? Sistole = null,
+    int? Diastole = null,
+    int? HeartRate = null,
+    int? RespiratoryRate = null,
+    int? Spo2 = null,
+    decimal? BodyTemp = null);
 public record EventItem(int NoEvent, string EventKind, DateTime EventDateTime, string UserId, string Notes);
 
 public class IgdVisitGetHandler : IRequestHandler<IgdVisitGetQuery, IgdVisitGetResponse>
@@ -71,7 +82,9 @@ public class IgdVisitGetHandler : IRequestHandler<IgdVisitGetQuery, IgdVisitGetR
                 x.AirwaysScore, x.BreathingScore, x.BloodCirculationScore,
                 x.GcsEyeScore, x.GcsMotorScore, x.GcsVoiceScore,
                 x.IsManualOverrideBlack, x.OverrideByUserId, x.OverrideReason, x.OverrideDateTime,
-                x.AssessmentDateTime, x.AssessorUserId, x.Notes));
+                x.AssessmentDateTime, x.AssessorUserId, x.Notes,
+                x.IsVoided, x.VoidUserId, x.VoidDateTime, x.VoidReason,
+                x.Sistole, x.Diastole, x.HeartRate, x.RespiratoryRate, x.Spo2, x.BodyTemp));
         var listEvent = visit.ListEvent.Select(x =>
             new EventItem(x.NoEvent, x.EventKind.ToCode(), x.EventDateTime, x.UserId, x.Notes));
 
@@ -98,7 +111,8 @@ public class IgdVisitGetHandler : IRequestHandler<IgdVisitGetQuery, IgdVisitGetR
             BedIgdId: visit.BedId,
             IsVoided: visit.IsVoided,
             ListTriage: listTriage.ToList(),
-            ListEvent: listEvent.ToList());
+            ListEvent: listEvent.ToList(),
+            HasPendingBilling: visit.HasPendingBilling);
 
         return Task.FromResult(response);
     }

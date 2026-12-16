@@ -1,6 +1,6 @@
 CREATE TABLE BILRG_AptServicePoint (
     ServicePointId VARCHAR(26) NOT NULL CONSTRAINT DF_BILRG_AptServicePoint_ServicePointId DEFAULT(''),
-    DepoFarmasiId VARCHAR(26) NOT NULL CONSTRAINT DF_BILRG_AptServicePoint_DepoFarmasiId DEFAULT(''),
+    LayananId VARCHAR(5) NOT NULL CONSTRAINT DF_BILRG_AptServicePoint_LayananId DEFAULT(''),
     DisplayName VARCHAR(50) NOT NULL CONSTRAINT DF_BILRG_AptServicePoint_DisplayName DEFAULT(''),
     QueuePrefix VARCHAR(5) NOT NULL CONSTRAINT DF_BILRG_AptServicePoint_QueuePrefix DEFAULT(''),
     Active BIT NOT NULL CONSTRAINT DF_BILRG_AptServicePoint_Active DEFAULT(1),
@@ -13,5 +13,5 @@ CREATE TABLE BILRG_AptServicePoint (
     CONSTRAINT PK_BILRG_AptServicePoint PRIMARY KEY CLUSTERED (ServicePointId)
 );
 GO
-CREATE INDEX IX_BILRG_AptServicePoint_Depo ON BILRG_AptServicePoint(DepoFarmasiId, Active);
+CREATE INDEX IX_BILRG_AptServicePoint_Layanan ON BILRG_AptServicePoint(LayananId, Active);
 GO

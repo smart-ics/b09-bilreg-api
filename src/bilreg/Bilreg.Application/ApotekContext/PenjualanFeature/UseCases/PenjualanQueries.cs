@@ -1,5 +1,6 @@
 using Ardalis.GuardClauses;
 using Bilreg.Domain.ApotekContext.PenjualanFeature;
+using Bilreg.Domain.ApotekContext.Shared;
 using MediatR;
 
 namespace Bilreg.Application.ApotekContext.PenjualanFeature.UseCases;
@@ -24,6 +25,20 @@ public record PenjualanWorklistQry(
     int? StatusFilter = null
 ) : IRequest<IReadOnlyList<PenjualanSummaryResponse>>;
 
+/// <summary>
+/// Query riwayat transaksi penjualan farmasi (termasuk void) dengan filter rentang tanggal (maks 31 hari) dan paginasi.
+/// </summary>
+public record PenjualanHistoryQry(
+    DateOnly StartDate,
+    DateOnly EndDate,
+    string? LayananId = null,
+    int? StatusFilter = null,
+    int? JenisPenjualan = null,
+    string? Search = null,
+    int Page = 1,
+    int PageSize = 50
+) : IRequest<PenjualanHistoryResponse>;
+
 #endregion
 
 #region Query Handlers
@@ -34,10 +49,17 @@ public record PenjualanWorklistQry(
 public class PenjualanGetByIdHandler : IRequestHandler<PenjualanGetByIdQry, PenjualanDetailResponse?>
 {
     private readonly IPenjualanRepo _penjualanRepo;
+    private readonly ITataRekeningInvoicePermissionPort? _permissionPort;
+    private readonly IRegistrasiStatusPort? _registrasiStatusPort;
 
-    public PenjualanGetByIdHandler(IPenjualanRepo penjualanRepo)
+    public PenjualanGetByIdHandler(
+        IPenjualanRepo penjualanRepo,
+        ITataRekeningInvoicePermissionPort? permissionPort = null,
+        IRegistrasiStatusPort? registrasiStatusPort = null)
     {
         _penjualanRepo = penjualanRepo;
+        _permissionPort = permissionPort;
+        _registrasiStatusPort = registrasiStatusPort;
     }
 
     public Task<PenjualanDetailResponse?> Handle(PenjualanGetByIdQry request, CancellationToken cancellationToken)
@@ -48,7 +70,13 @@ public class PenjualanGetByIdHandler : IRequestHandler<PenjualanGetByIdQry, Penj
         if (!modelOpt.HasValue)
             return Task.FromResult<PenjualanDetailResponse?>(null);
 
-        var response = PenjualanDetailResponse.FromModel(modelOpt.Value);
+        var model = modelOpt.Value;
+        var isBillingClosed = !string.IsNullOrWhiteSpace(model.TrsChargeId)
+            && !(_permissionPort?.AllowsModification(model.TrsChargeId) ?? true);
+        var isRegKeluar = !string.IsNullOrWhiteSpace(model.RegId)
+            && (_registrasiStatusPort?.IsRegKeluar(model.RegId) ?? false);
+
+        var response = PenjualanDetailResponse.FromModel(model, isBillingClosed, isRegKeluar);
         return Task.FromResult<PenjualanDetailResponse?>(response);
     }
 }
@@ -98,6 +126,48 @@ public class PenjualanWorklistHandler : IRequestHandler<PenjualanWorklistQry, IR
 
         var responses = models.Select(PenjualanSummaryResponse.FromModel).ToList();
         return Task.FromResult<IReadOnlyList<PenjualanSummaryResponse>>(responses);
+    }
+}
+
+/// <summary>
+/// Handler riwayat DU Jual dengan validasi rentang tanggal maksimal 31 hari dan batas paginasi.
+/// </summary>
+public class PenjualanHistoryHandler : IRequestHandler<PenjualanHistoryQry, PenjualanHistoryResponse>
+{
+    private const int MaxDateRangeDays = 30;
+    private const int MinPageSize = 1;
+    private const int MaxPageSize = 100;
+    private readonly IPenjualanRepo _penjualanRepo;
+
+    public PenjualanHistoryHandler(IPenjualanRepo penjualanRepo)
+    {
+        _penjualanRepo = penjualanRepo;
+    }
+
+    public Task<PenjualanHistoryResponse> Handle(PenjualanHistoryQry request, CancellationToken cancellationToken)
+    {
+        if (request.EndDate < request.StartDate)
+            throw new ApotekDomainException("Tanggal akhir tidak boleh lebih kecil dari tanggal awal.");
+
+        if (request.EndDate.DayNumber - request.StartDate.DayNumber > MaxDateRangeDays)
+            throw new ApotekDomainException("Rentang tanggal maksimal 31 hari.");
+
+        var page = Math.Max(1, request.Page);
+        var pageSize = Math.Clamp(request.PageSize, MinPageSize, MaxPageSize);
+
+        var (items, totalCount) = _penjualanRepo.ListHistory(
+            request.StartDate,
+            request.EndDate,
+            string.IsNullOrWhiteSpace(request.LayananId) ? null : request.LayananId.Trim(),
+            request.StatusFilter,
+            request.JenisPenjualan,
+            string.IsNullOrWhiteSpace(request.Search) ? null : request.Search.Trim(),
+            page,
+            pageSize);
+
+        var totalPages = totalCount == 0 ? 0 : (int)Math.Ceiling((double)totalCount / pageSize);
+        var response = new PenjualanHistoryResponse(items, page, pageSize, totalCount, totalPages);
+        return Task.FromResult(response);
     }
 }
 

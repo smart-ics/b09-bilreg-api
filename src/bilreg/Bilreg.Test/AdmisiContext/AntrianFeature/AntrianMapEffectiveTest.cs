@@ -36,4 +36,53 @@ public class AntrianMapEffectiveTest
         map.JadwalHarianId.Should().Be("JPH00000001");
         map.MaxPasien.Should().Be(30);
     }
+
+    [Fact]
+    public void UT02_CreateFromEffective_UsesFormalJamFromJadwalCode_AndRealJamMulaiForJamPraktek()
+    {
+        var effective = new JadwalPraktekEffective
+        {
+            JadwalPraktekId = "JADW001",
+            JadwalPraktekHarianId = "JPH00000001",
+            TglPraktek = new DateOnly(2026, 7, 15),
+            Dokter = new PpaReff("DR001", "Dr"),
+            Layanan = new LayananReff("LY001", "Poli"),
+            JamMulai = new TimeOnly(8, 30),
+            JamSelesai = new TimeOnly(12, 0),
+            MaxPasien = 30,
+            AntrianPattern = AntrianPatternType.Default,
+            Status = JadwalPraktekScheduleStatus.ACTIVE,
+            Source = JadwalPraktekSource.TEMPLATE,
+            JadwalCode = "JADW001_08:00"
+        };
+
+        var map = AntrianMapModel.CreateFromEffective(effective, effective.TglPraktek, seedMap: false);
+
+        map.JamJadwal.Should().Be(new TimeOnly(8, 0));
+        map.JamPraktek.Should().Be(new TimeOnly(8, 30));
+    }
+
+    [Fact]
+    public void UT03_CreateFromEffective_FallbacksJamJadwalToJamMulai_WhenJadwalCodeIsEmpty()
+    {
+        var effective = new JadwalPraktekEffective
+        {
+            JadwalPraktekId = null,
+            TglPraktek = new DateOnly(2026, 7, 15),
+            Dokter = new PpaReff("DR001", "Dr"),
+            Layanan = new LayananReff("LY001", "Poli"),
+            JamMulai = new TimeOnly(9, 15),
+            JamSelesai = new TimeOnly(12, 0),
+            MaxPasien = 30,
+            AntrianPattern = AntrianPatternType.Default,
+            Status = JadwalPraktekScheduleStatus.ACTIVE,
+            Source = JadwalPraktekSource.SYNTHETIC,
+            JadwalCode = ""
+        };
+
+        var map = AntrianMapModel.CreateFromEffective(effective, effective.TglPraktek, seedMap: false);
+
+        map.JamJadwal.Should().Be(new TimeOnly(9, 15));
+        map.JamPraktek.Should().Be(new TimeOnly(9, 15));
+    }
 }

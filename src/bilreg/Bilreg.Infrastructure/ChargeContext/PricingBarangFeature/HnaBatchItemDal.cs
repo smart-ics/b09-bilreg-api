@@ -12,8 +12,10 @@ public interface IHnaBatchItemDal :
     IListData<HnaBatchItemDto, IHnaBatchKey>
 {
     /// <summary>
-    /// Nilai <c>fn_hna_gen</c> snapshot aktif (<c>fd_tgl_expired = '3000-01-01'</c>) untuk suatu barang
-    /// pada tanggal tertentu; <c>null</c> bila tidak ada.
+    /// Nilai <c>fn_hna_gen</c> snapshot HNA yang berlaku pada <paramref name="tgl"/>, yaitu snapshot
+    /// dengan <c>fd_tgl_berlaku &lt;= tgl</c> dan <c>fd_tgl_expired</c> masih mencakup <c>tgl</c>
+    /// (sentinel <c>'3000-01-01'</c>, <c>NULL</c>, atau tanggal yang belum lewat), termasuk snapshot
+    /// historis; <c>null</c> bila tidak ada snapshot yang berlaku.
     /// </summary>
     decimal? GetActiveHna(string barangId, DateTime tgl);
 
@@ -25,7 +27,9 @@ public interface IHnaBatchItemDal :
 }
 
 /// <summary>
-/// Data access baris HNA per barang pada tabel legacy <c>tb_trs_hna2</c>.
+/// Data access baris HNA per barang pada tabel legacy <c>tb_trs_hna2</c>. Pembacaan snapshot aktif
+/// menggunakan rentang efektif <c>fd_tgl_berlaku</c>..<c>fd_tgl_expired</c>, sehingga snapshot
+/// historis tetap dapat dipilih untuk tanggal transaksi lampau, bukan hanya baris sentinel.
 /// </summary>
 public class HnaBatchItemDal : IHnaBatchItemDal
 {
@@ -90,8 +94,8 @@ public class HnaBatchItemDal : IHnaBatchItemDal
             FROM tb_trs_hna2
             WHERE fs_kd_barang = @fs_kd_barang
               AND fb_void = 0
-              AND fd_tgl_expired = '3000-01-01'
               AND fd_tgl_berlaku <= @fd_tgl
+              AND (fd_tgl_expired = '3000-01-01' OR fd_tgl_expired IS NULL OR fd_tgl_expired >= @fd_tgl)
             ORDER BY fd_tgl_berlaku DESC, fn_no_urut DESC
             """;
 

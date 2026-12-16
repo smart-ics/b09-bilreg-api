@@ -33,7 +33,10 @@ public class BedOperationalDal : IBedOperationalDal
 
     private readonly DatabaseOptions _opt;
 
-    public BedOperationalDal(IOptions<DatabaseOptions> opt) => _opt = opt.Value;
+    public BedOperationalDal(IOptions<DatabaseOptions> opt)
+    {
+        _opt = opt.Value;
+    }
 
     public void Insert(BedOperationalDto dto)
     {

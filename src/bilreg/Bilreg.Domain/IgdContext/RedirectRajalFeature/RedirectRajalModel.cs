@@ -16,7 +16,8 @@ public class RedirectRajalModel : IRedirectRajalKey
         string visitorName,
         DateTime redirectDateTime,
         string reason,
-        string redirectUserId)
+        string redirectUserId,
+        string bookingId = "-")
     {
         RedirectRajalId = redirectRajalId;
         IgdVisitId = igdVisitId;
@@ -24,6 +25,7 @@ public class RedirectRajalModel : IRedirectRajalKey
         RedirectDateTime = redirectDateTime;
         Reason = reason;
         RedirectUserId = redirectUserId;
+        BookingId = string.IsNullOrWhiteSpace(bookingId) ? "-" : bookingId.Trim();
     }
 
     public static RedirectRajalModel Default => new(
@@ -32,7 +34,8 @@ public class RedirectRajalModel : IRedirectRajalKey
         visitorName: "-",
         redirectDateTime: new DateTime(3000, 1, 1),
         reason: "-",
-        redirectUserId: "-");
+        redirectUserId: "-",
+        bookingId: "-");
 
     public static IRedirectRajalKey Key(string id) => new RedirectRajalModel(
         redirectRajalId: id,
@@ -40,9 +43,14 @@ public class RedirectRajalModel : IRedirectRajalKey
         visitorName: "-",
         redirectDateTime: new DateTime(3000, 1, 1),
         reason: "-",
-        redirectUserId: "-");
+        redirectUserId: "-",
+        bookingId: "-");
 
-    public static RedirectRajalModel Create(IgdVisitModel visit, string reason, AuditInfoType audit)
+    public static RedirectRajalModel Create(
+        IgdVisitModel visit,
+        string reason,
+        AuditInfoType audit,
+        string bookingId = "-")
     {
         Guard.Against.Null(visit);
         Guard.Against.NullOrWhiteSpace(audit.UserId, nameof(audit.UserId));
@@ -53,7 +61,8 @@ public class RedirectRajalModel : IRedirectRajalKey
             visitorName: visit.Visitor.VisitorName,
             redirectDateTime: audit.Timestamp,
             reason: string.IsNullOrWhiteSpace(reason) ? "-" : reason,
-            redirectUserId: audit.UserId);
+            redirectUserId: audit.UserId,
+            bookingId: string.IsNullOrWhiteSpace(bookingId) ? "-" : bookingId.Trim());
     }
     #endregion
 
@@ -64,5 +73,6 @@ public class RedirectRajalModel : IRedirectRajalKey
     public DateTime RedirectDateTime { get; init; }
     public string Reason { get; init; }
     public string RedirectUserId { get; init; }
+    public string BookingId { get; init; }
     #endregion
 }

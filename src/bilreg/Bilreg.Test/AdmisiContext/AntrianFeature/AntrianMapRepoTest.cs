@@ -1,6 +1,7 @@
 using Bilreg.Application.AdmisiContext.AntrianFeature;
 using Bilreg.Domain.AdmisiContext.AntrianFeature;
 using Bilreg.Domain.AdmisiContext.BookingFeature;
+using Bilreg.Domain.AdmisiContext.JadwalPraktekFeature;
 using Bilreg.Domain.AdmisiContext.LayananFeature;
 using Bilreg.Domain.AdmisiContext.PpaFeature;
 using Bilreg.Infrastructure.AdmisiContext.AntrianFeature;
@@ -333,6 +334,107 @@ public class AntrianMapRepoTest
         // Assert
         result.Should().NotBeNull();
         result.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void ListDetil_ShouldTrimKeysAndOrderByNoAntrian_WhenDalReturnsUntrimmedAndUnorderedRecords()
+    {
+        // Arrange
+        var tgl = new DateOnly(2026, 4, 23);
+        var jadwal = JadwalPraktekType.Default with
+        {
+            Dokter = new PpaReff("D-001", "Dr. One"),
+            Layanan = new LayananReff("L-001", "Layanan One"),
+            JamMulai = new TimeOnly(8, 0)
+        };
+
+        var dtos = new List<AntrianMapDetilDto>
+        {
+            BuildDetilDto(noUrut: 3, kdDokter: " D-001 ", kdLayanan: "L-001 ", mr: "P-003") with { fs_jam_jadwal = "08:00 " },
+            BuildDetilDto(noUrut: 1, kdDokter: "D-001  ", kdLayanan: " L-001", mr: "P-001") with { fs_jam_jadwal = " 08:00" },
+            BuildDetilDto(noUrut: 2, kdDokter: "D-001", kdLayanan: "L-001", mr: "P-002") with { fs_jam_jadwal = "08:00" },
+            BuildDetilDto(noUrut: 4, kdDokter: "D-999", kdLayanan: "L-001", mr: "P-999") with { fs_jam_jadwal = "08:00" },
+            BuildDetilDto(noUrut: 5, kdDokter: "D-001", kdLayanan: "L-001", mr: "P-888") with { fs_jam_jadwal = "09:00" }
+        };
+
+        _antrianMapDetilDalMock
+            .Setup(x => x.ListData(tgl.ToDateTime(TimeOnly.MinValue)))
+            .Returns(dtos);
+
+        // Act
+        var result = _sut.ListDetil(jadwal, tgl).ToList();
+
+        // Assert
+        result.Should().HaveCount(3);
+        result.Select(x => x.NoUrut).Should().ContainInOrder(1, 2, 3);
+        result.Select(x => x.PasienId).Should().ContainInOrder("P-001", "P-002", "P-003");
+    }
+
+    [Fact]
+    public void Find_ShouldMatchFsJamJadwalUsingFormalJamFromJadwalCode_WhenJamMulaiIsRealTime()
+    {
+        // Arrange
+        var tgl = new DateOnly(2026, 4, 23);
+        var jadwal = JadwalPraktekType.Default with
+        {
+            JadwalPraktekId = "J-001",
+            JadwalCode = "J-001_08:00",
+            Dokter = new PpaReff("D-001", "Dr. One"),
+            Layanan = new LayananReff("L-001", "Layanan One"),
+            JamMulai = new TimeOnly(8, 30)
+        };
+        var hdrDto = BuildHdrDto(antrianMapId: "AM-001", jadwalId: "J-001"); // fs_jam_jadwal = "08:00", fs_jam_praktek = "08:30"
+
+        _antrianMapDalMock
+            .Setup(x => x.ListData(It.IsAny<ILayananKey>(), It.IsAny<IPpaKey>(), tgl))
+            .Returns([hdrDto]);
+        _antrianMapDalMock
+            .Setup(x => x.GetData(It.Is<IAntrianMapKey>(k => k.AntrianMapId == "AM-001")))
+            .Returns(hdrDto);
+        _antrianMapDetilDalMock
+            .Setup(x => x.ListData(It.Is<IAntrianMapKey>(k => k.AntrianMapId == "AM-001")))
+            .Returns([]);
+
+        // Act
+        var result = _sut.Find(jadwal, tgl);
+
+        // Assert
+        result.HasValue.Should().BeTrue();
+        result.Value.AntrianMapId.Should().Be("AM-001");
+        result.Value.JamJadwal.Should().Be(new TimeOnly(8, 0));
+        result.Value.JamPraktek.Should().Be(new TimeOnly(8, 30));
+    }
+
+    [Fact]
+    public void ListDetil_ShouldMatchFsJamJadwalUsingFormalJamFromJadwalCode_WhenJamMulaiIsRealTime()
+    {
+        // Arrange
+        var tgl = new DateOnly(2026, 4, 23);
+        var jadwal = JadwalPraktekType.Default with
+        {
+            JadwalPraktekId = "J-001",
+            JadwalCode = "J-001_08:00",
+            Dokter = new PpaReff("D-001", "Dr. One"),
+            Layanan = new LayananReff("L-001", "Layanan One"),
+            JamMulai = new TimeOnly(8, 30)
+        };
+
+        var dtos = new List<AntrianMapDetilDto>
+        {
+            BuildDetilDto(noUrut: 1, mr: "P-001") with { fs_jam_jadwal = "08:00" },
+            BuildDetilDto(noUrut: 2, mr: "P-002") with { fs_jam_jadwal = "08:30" }
+        };
+
+        _antrianMapDetilDalMock
+            .Setup(x => x.ListData(tgl.ToDateTime(TimeOnly.MinValue)))
+            .Returns(dtos);
+
+        // Act
+        var result = _sut.ListDetil(jadwal, tgl).ToList();
+
+        // Assert
+        result.Should().HaveCount(1);
+        result[0].PasienId.Should().Be("P-001");
     }
 
     private static AntrianMapModel BuildAntrianMapModel(int detilCount = 0)

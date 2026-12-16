@@ -118,9 +118,16 @@ public class OrderMutasiController : ControllerBase
 
     [HttpGet]
     [Route("approved/{tglYmd1}/{tglYmd2}")]
-    public async Task<IActionResult> ListApproved(string tglYmd1, string tglYmd2)
+    public async Task<IActionResult> ListApproved(
+        string tglYmd1,
+        string tglYmd2,
+        [FromQuery] string? layananTujuanId = null,
+        [FromQuery] string? layananId = null)
     {
-        var query = new OrderMutasiApprovedListQuery(tglYmd1, tglYmd2);
+        var resolvedLayananTujuanId = string.IsNullOrWhiteSpace(layananTujuanId)
+            ? (string.IsNullOrWhiteSpace(layananId) ? null : layananId.Trim())
+            : layananTujuanId.Trim();
+        var query = new OrderMutasiApprovedListQuery(tglYmd1, tglYmd2, resolvedLayananTujuanId);
         var response = await _mediator.Send(query);
         return Ok(new JSendOk(response));
     }

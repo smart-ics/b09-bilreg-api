@@ -1,3 +1,4 @@
+using Bilreg.Domain.LabContext.LabComponentMasterFeature;
 using Bilreg.Domain.LabContext.LabResultFeature;
 
 namespace Bilreg.Infrastructure.LabContext.LabResultFeature;
@@ -19,7 +20,11 @@ public record LabResultItemDto(
     string Unit,
     string ReferenceRangeText,
     bool IsMandatory,
-    int FlagStatus)
+    int FlagStatus,
+    bool IsValueFilled = true,
+    string? LoincCode = null,
+    string? LoincScale = null,
+    string? ResultTerminologyCode = null)
 {
     public static LabResultItemDto FromModel(string resultDocumentId, LabResultItemModel model)
         => new(
@@ -39,7 +44,11 @@ public record LabResultItemDto(
             model.Unit,
             model.ReferenceRangeText,
             model.IsMandatory,
-            (int)model.FlagStatus);
+            (int)model.FlagStatus,
+            model.IsValueFilled,
+            model.LoincCode,
+            model.LoincScale?.ToString(),
+            model.ResultTerminologyCode);
 
     public LabResultItemModel ToModel()
         => new(
@@ -58,5 +67,9 @@ public record LabResultItemDto(
             Unit,
             ReferenceRangeText,
             IsMandatory,
-            (LabResultFlagEnum)FlagStatus);
+            (LabResultFlagEnum)FlagStatus,
+            IsValueFilled,
+            string.IsNullOrWhiteSpace(LoincCode) ? null : LoincCode.Trim(),
+            Enum.TryParse<LoincScaleEnum>(LoincScale, ignoreCase: true, out var scale) ? scale : null,
+            string.IsNullOrWhiteSpace(ResultTerminologyCode) ? null : ResultTerminologyCode.Trim());
 }

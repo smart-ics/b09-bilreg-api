@@ -63,6 +63,14 @@ public class OrderMutasiItemModel
         QtyTerpenuhi += qtyFulfilled;
     }
 
+    internal void SubtractFulfilledQty(decimal cancelledQty)
+    {
+        if (cancelledQty <= 0)
+            throw new ArgumentException("Qty pembatalan harus lebih dari 0");
+
+        QtyTerpenuhi = Math.Max(0m, QtyTerpenuhi - cancelledQty);
+    }
+
     internal void SetNoUrut(int noUrut)
     {
         if (noUrut <= 0)

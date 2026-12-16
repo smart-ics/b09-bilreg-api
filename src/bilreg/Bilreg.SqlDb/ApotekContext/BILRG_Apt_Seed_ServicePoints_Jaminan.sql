@@ -7,11 +7,11 @@ SET NOCOUNT ON;
 IF NOT EXISTS (SELECT 1 FROM BILRG_AptServicePoint WHERE ServicePointId = 'SP-FAR-BPJS')
 BEGIN
     INSERT INTO BILRG_AptServicePoint (
-        ServicePointId, DepoFarmasiId, DisplayName, QueuePrefix, Active,
+        ServicePointId, LayananId, DisplayName, QueuePrefix, Active,
         CrtUser, CrtDate, UpdUser, UpdDate, VodUser, VodDate
     )
     VALUES (
-        'SP-FAR-BPJS', 'DEPO-FAR-01', 'Antrean Resep BPJS', 'A', 1,
+        'SP-FAR-BPJS', 'LYAPT', 'Antrean Resep BPJS', 'A', 1,
         'SYSTEM', GETDATE(), '', '3000-01-01', '', '3000-01-01'
     );
 END;
@@ -19,11 +19,11 @@ END;
 IF NOT EXISTS (SELECT 1 FROM BILRG_AptServicePoint WHERE ServicePointId = 'SP-FAR-UMUM')
 BEGIN
     INSERT INTO BILRG_AptServicePoint (
-        ServicePointId, DepoFarmasiId, DisplayName, QueuePrefix, Active,
+        ServicePointId, LayananId, DisplayName, QueuePrefix, Active,
         CrtUser, CrtDate, UpdUser, UpdDate, VodUser, VodDate
     )
     VALUES (
-        'SP-FAR-UMUM', 'DEPO-FAR-01', 'Antrean Obat Umum', 'B', 1,
+        'SP-FAR-UMUM', 'LYAPT', 'Antrean Obat Umum', 'B', 1,
         'SYSTEM', GETDATE(), '', '3000-01-01', '', '3000-01-01'
     );
 END;
@@ -32,12 +32,12 @@ END;
 IF NOT EXISTS (SELECT 1 FROM BILRG_AptLoketCurrentCall WHERE LoketKey = 'APT-RCV-01')
 BEGIN
     INSERT INTO BILRG_AptLoketCurrentCall (
-        LoketKey, LoketType, DisplayName, DepoFarmasiId, AntrianId, NoUrut,
+        LoketKey, LoketType, DisplayName, LayananId, AntrianId, NoUrut,
         ClaimState, IsActive, AnnouncementVersion, CalledAt, ServiceStartedAt, ReleasedAt,
         CrtUser, CrtDate, UpdUser, UpdDate, VodUser, VodDate
     )
     VALUES (
-        'APT-RCV-01', 1, 'Loket Penerimaan 1', 'DEPO-FAR-01', '', 0,
+        'APT-RCV-01', 1, 'Loket Penerimaan 1', 'LYAPT', '', 0,
         0, 0, 0, '3000-01-01', '3000-01-01', '3000-01-01',
         'SYSTEM', GETDATE(), '', '3000-01-01', '', '3000-01-01'
     );

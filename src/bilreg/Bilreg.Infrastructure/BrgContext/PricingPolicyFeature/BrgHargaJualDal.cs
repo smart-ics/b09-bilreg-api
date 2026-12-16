@@ -17,8 +17,12 @@ public class BrgHargaJualDal : IBrgHargaJualDal
         _opt = opt.Value;
     }
 
-    public TipeBrgPricingConfig ResolveTipeBrg(string tipeJaminanId)
+    public TipeBrgPricingConfig ResolveTipeBrg(string tipeJaminanId, bool isRanap = false)
     {
+        // Resolution order (legacy guarantee mapping):
+        //   1. ta_tipe_jaminan.fs_kd_tipe_barang (when non-empty)
+        //   2. ta_jaminan.fs_kd_tipe_brg_rawat_inap / fs_kd_tipe_brg_rawat_jalan
+        //   3. fallback 'RI' for rawat inap, 'RJ' for rawat jalan
         const string sql = """
             SELECT TOP 1
                 ISNULL(tb.fs_kd_tipe_barang, r.ResolvedTipeId) AS fs_kd_tipe_barang,
@@ -30,8 +34,8 @@ public class BrgHargaJualDal : IBrgHargaJualDal
             FROM (
                 SELECT COALESCE(
                     NULLIF(LTRIM(RTRIM(tj.fs_kd_tipe_barang)), ''),
-                    NULLIF(LTRIM(RTRIM(j.fs_kd_tipe_brg_rawat_jalan)), ''),
-                    'RJ'
+                    NULLIF(LTRIM(RTRIM(CASE WHEN @IsRanap = 1 THEN j.fs_kd_tipe_brg_rawat_inap ELSE j.fs_kd_tipe_brg_rawat_jalan END)), ''),
+                    CASE WHEN @IsRanap = 1 THEN 'RI' ELSE 'RJ' END
                 ) AS ResolvedTipeId
                 FROM (SELECT @TipeJaminanId AS fs_kd_tipe_jaminan) p
                 LEFT JOIN ta_tipe_jaminan tj ON tj.fs_kd_tipe_jaminan = p.fs_kd_tipe_jaminan
@@ -43,20 +47,24 @@ public class BrgHargaJualDal : IBrgHargaJualDal
         using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
         var row = conn.QueryFirstOrDefault<TipeBrgQueryDto>(sql, new
         {
-            TipeJaminanId = (tipeJaminanId ?? string.Empty).Trim()
+            TipeJaminanId = (tipeJaminanId ?? string.Empty).Trim(),
+            IsRanap = isRanap ? 1 : 0
         });
+
+        var fallbackCode = isRanap ? "RI" : "RJ";
+        var fallbackName = isRanap ? "RAWAT INAP" : "RAWAT JALAN";
 
         if (row == null)
         {
             return new TipeBrgPricingConfig(
-                new TipeBrgReff("RJ", "RAWAT JALAN"),
+                new TipeBrgReff(fallbackCode, fallbackName),
                 DefaultProfit: 0m,
                 DefaultBiayaPerBarang: 0m,
                 DefaultTax: 0m,
                 DefaultDiskon: 0m);
         }
 
-        var code = string.IsNullOrWhiteSpace(row.fs_kd_tipe_barang) ? "RJ" : row.fs_kd_tipe_barang.Trim();
+        var code = string.IsNullOrWhiteSpace(row.fs_kd_tipe_barang) ? fallbackCode : row.fs_kd_tipe_barang.Trim();
         var name = string.IsNullOrWhiteSpace(row.fs_nm_tipe_barang) ? code : row.fs_nm_tipe_barang.Trim();
 
         return new TipeBrgPricingConfig(

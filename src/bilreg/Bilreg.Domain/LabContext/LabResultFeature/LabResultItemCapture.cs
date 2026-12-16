@@ -1,3 +1,5 @@
+using Bilreg.Domain.LabContext.LabComponentMasterFeature;
+
 namespace Bilreg.Domain.LabContext.LabResultFeature;
 
 /// <summary>
@@ -17,4 +19,9 @@ public record LabResultItemCapture(
     string NarrativeValue,
     string Unit,
     string ReferenceRangeText,
-    bool IsMandatory);
+    bool IsMandatory,
+    bool IsValueFilled = true,
+    LabResultFlagEnum? FlagStatusOverride = null,
+    string? LoincCode = null,
+    LoincScaleEnum? LoincScale = null,
+    string? ResultTerminologyCode = null);

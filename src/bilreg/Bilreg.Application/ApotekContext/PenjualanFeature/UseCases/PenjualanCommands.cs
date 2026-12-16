@@ -1,11 +1,15 @@
+using System.Transactions;
 using Ardalis.GuardClauses;
 using Bilreg.Application.AdmisiContext.RegFeature;
+using Bilreg.Application.ApotekContext.QueueFeature;
 using Bilreg.Application.ApotekContext.Shared;
 using Bilreg.Application.ApotekContext.TelaahResepFeature;
+using Bilreg.Application.ChargeContext.PricingBarangFeature;
 using Bilreg.Application.PasienContext.PasienFeature;
 using Bilreg.Application.SalesContext.ResepFeature;
 using Bilreg.Domain.AdmisiContext.RegFeature;
 using Bilreg.Domain.ApotekContext.PenjualanFeature;
+using Bilreg.Domain.ApotekContext.QueueFeature;
 using Bilreg.Domain.ApotekContext.Shared;
 using Bilreg.Domain.ApotekContext.TelaahResepFeature;
 using Bilreg.Domain.PasienContext.PasienFeature;
@@ -13,6 +17,8 @@ using Bilreg.Domain.SalesContext.ResepFeature;
 using MediatR;
 using Nuna.Lib.AutoNumberHelper;
 using Nuna.Lib.PatternHelper;
+using Nuna.Lib.TransactionHelper;
+using Nuna.Lib.ValidationHelper;
 
 namespace Bilreg.Application.ApotekContext.PenjualanFeature.UseCases;
 
@@ -30,8 +36,29 @@ public record PenjualanCreateFromTelaahCmd(
     string? KelasId = null,
     DateTime? TransactionDate = null,
     bool? IsRanap = null,
-    IReadOnlyList<string>? NonFornasBrgIds = null
+    IReadOnlyList<string>? NonFornasBrgIds = null,
+    string AntrianId = "",
+    int NoUrut = 0,
+    IReadOnlyList<PenjualanDirectItemInput>? Items = null,
+    decimal DiskonLain = 0,
+    decimal BiayaLain = 0,
+    decimal Pembulatan = 0
 ) : IRequest<IReadOnlyList<string>>;
+
+/// <summary>
+/// Input baris komponen bahan untuk item racikan pada penjualan langsung (Jenis 2).
+/// </summary>
+public record PenjualanDirectRacikComponentInput(
+    string BrgId,
+    string BrgName,
+    string SatuanId,
+    string SatuanName,
+    decimal Qty,
+    decimal? CustomHargaSatuan = null,
+    decimal? CustomDiskon = null,
+    decimal? CustomBiaya = null,
+    decimal? CustomTaxProsen = null,
+    string EtiketCatatan = "");
 
 /// <summary>
 /// Input baris item untuk penjualan langsung (Jenis 2).
@@ -54,7 +81,8 @@ public record PenjualanDirectItemInput(
     string EtiketCatatan = "",
     bool IsRacik = false,
     bool IsKomponen = false,
-    string RacikId = "");
+    string RacikId = "",
+    IReadOnlyList<PenjualanDirectRacikComponentInput>? RacikComponents = null);
 
 /// <summary>
 /// Command penerbitan tagihan farmasi Jenis 2 terikat nomor registrasi aktif tanpa e-resep.
@@ -73,7 +101,9 @@ public record PenjualanCreateDirectCmd(
     decimal BiayaLain = 0,
     decimal Pembulatan = 0,
     bool? IsRanap = null,
-    string? PenjualanId = null
+    string? PenjualanId = null,
+    string AntrianId = "",
+    int NoUrut = 0
 ) : IRequest<string>;
 
 /// <summary>
@@ -97,7 +127,8 @@ public record PenjualanWalkInItemInput(
     string EtiketCatatan = "",
     bool IsRacik = false,
     bool IsKomponen = false,
-    string RacikId = "");
+    string RacikId = "",
+    IReadOnlyList<PenjualanDirectRacikComponentInput>? RacikComponents = null);
 
 /// <summary>
 /// Command penerbitan tagihan farmasi Jenis 3 (Walk-in OTC) tanpa registrasi dan resep.
@@ -114,8 +145,27 @@ public record PenjualanCreateWalkInCmd(
     decimal DiskonLain = 0,
     decimal BiayaLain = 0,
     decimal Pembulatan = 0,
-    string? PenjualanId = null
+    string? PenjualanId = null,
+    string AntrianId = "",
+    int NoUrut = 0
 ) : IRequest<string>;
+
+/// <summary>
+/// Command pembaruan in-place transaksi penjualan farmasi (Jenis 1, 2, dan 3) yang masih mutabel.
+/// </summary>
+public record PenjualanUpdateCmd(
+    string UserId,
+    string PenjualanId,
+    IReadOnlyList<PenjualanDirectItemInput> Items,
+    string? DokterId = null,
+    string? PasienName = null,
+    string? PasienAlamat = null,
+    string? PasienKota = null,
+    string? Sex = null,
+    decimal DiskonLain = 0,
+    decimal BiayaLain = 0,
+    decimal Pembulatan = 0
+) : IRequest<PenjualanDetailResponse>;
 
 /// <summary>
 /// Command pembatalan tagihan farmasi (Soft-Void) dengan validasi mutabilitas ADR-APT-003.
@@ -157,6 +207,11 @@ public class PenjualanCreateFromTelaahHandler : IRequestHandler<PenjualanCreateF
     private readonly IAptAuthorizationPolicy _auth;
     private readonly IFornasCheckPort _fornasCheckPort;
     private readonly IPasienRepo? _pasienRepo;
+    private readonly IPharmacyQueueMappingRepo? _mappingRepo;
+    private readonly IApotekQueueEntryRepo? _queueEntryRepo;
+    private readonly IPharmacyQueuePublisher? _publisher;
+    private readonly ITrackerPharmacyPort? _trackerPort;
+    private readonly IPharmacyServicePointRepo? _servicePointRepo;
 
     public PenjualanCreateFromTelaahHandler(
         IPenjualanRepo penjualanRepo,
@@ -167,7 +222,12 @@ public class PenjualanCreateFromTelaahHandler : IRequestHandler<PenjualanCreateF
         ITrkBillingChargePort billingChargePort,
         IAptAuthorizationPolicy auth,
         IFornasCheckPort? fornasCheckPort = null,
-        IPasienRepo? pasienRepo = null)
+        IPasienRepo? pasienRepo = null,
+        IPharmacyQueueMappingRepo? mappingRepo = null,
+        IApotekQueueEntryRepo? queueEntryRepo = null,
+        IPharmacyQueuePublisher? publisher = null,
+        ITrackerPharmacyPort? trackerPort = null,
+        IPharmacyServicePointRepo? servicePointRepo = null)
     {
         _penjualanRepo = penjualanRepo;
         _telaahRepo = telaahRepo;
@@ -178,9 +238,14 @@ public class PenjualanCreateFromTelaahHandler : IRequestHandler<PenjualanCreateF
         _auth = auth;
         _fornasCheckPort = fornasCheckPort ?? new DefaultFornasCheckPort();
         _pasienRepo = pasienRepo;
+        _mappingRepo = mappingRepo;
+        _queueEntryRepo = queueEntryRepo;
+        _publisher = publisher;
+        _trackerPort = trackerPort;
+        _servicePointRepo = servicePointRepo;
     }
 
-    public Task<IReadOnlyList<string>> Handle(PenjualanCreateFromTelaahCmd request, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<string>> Handle(PenjualanCreateFromTelaahCmd request, CancellationToken cancellationToken)
     {
         _auth.AssertCommandAllowed(nameof(PenjualanCreateFromTelaahCmd), request.UserId);
         Guard.Against.NullOrWhiteSpace(request.ResepId, nameof(request.ResepId));
@@ -191,7 +256,79 @@ public class PenjualanCreateFromTelaahHandler : IRequestHandler<PenjualanCreateF
             .ToList();
         if (existingSales.Count > 0)
         {
-            return Task.FromResult<IReadOnlyList<string>>(existingSales.Select(x => x.PenjualanId).ToList());
+            if (!string.IsNullOrWhiteSpace(request.AntrianId) && request.NoUrut > 0 && _queueEntryRepo != null)
+            {
+                var entryOpt = _queueEntryRepo.Get(request.AntrianId, request.NoUrut);
+                if (entryOpt.HasValue)
+                {
+                    var entry = entryOpt.Value;
+                    var now = DateTime.Now;
+
+                    if (_mappingRepo != null)
+                    {
+                        var existingMapping = _mappingRepo.GetByDemand(QueueDemandKindEnum.ResepKerja, request.ResepId);
+                        if (!existingMapping.HasValue)
+                            existingMapping = _mappingRepo.GetByDemand(QueueDemandKindEnum.Resep, request.ResepId);
+
+                        if (existingMapping.HasValue)
+                        {
+                            var m = existingMapping.Value;
+                            m.MarkPasienHadir(now);
+                            _mappingRepo.Save(m);
+                        }
+                        else
+                        {
+                            var m = QueueMappingModel.Create(
+                                demandKind: QueueDemandKindEnum.ResepKerja,
+                                demandId: request.ResepId,
+                                antrianId: request.AntrianId,
+                                noUrut: request.NoUrut,
+                                pasienTrackerId: "",
+                                mappingMethod: QueueMappingMethodEnum.Manual,
+                                mappedBy: request.UserId,
+                                mappedAt: now,
+                                pasienHadir: true,
+                                pasienHadirAt: now);
+                            m.MarkPasienHadir(now);
+                            _mappingRepo.Save(m);
+                        }
+                    }
+
+                    if (string.IsNullOrWhiteSpace(entry.RegId))
+                    {
+                        var resepOpt = _resepRepo.LoadEntity(ResepModel.Key(request.ResepId));
+                        if (resepOpt.HasValue)
+                        {
+                            var r = resepOpt.Value;
+                            var bRegId = r.Register?.RegId ?? "";
+                            var bPasienId = r.Register?.PasienId ?? "";
+                            if (!string.IsNullOrWhiteSpace(bRegId) || !string.IsNullOrWhiteSpace(bPasienId))
+                                entry.AssignRegistration(bRegId, bPasienId);
+                        }
+                    }
+
+                    if (entry.ApotekPhase is ApotekPhaseEnum.TAKEN or ApotekPhaseEnum.DILEWATI)
+                    {
+                        entry.StartServicePenerimaan(now);
+                        _trackerPort?.ServeOnce(entry.AntrianId, entry.NoUrut, "-", request.ResepId, now);
+                    }
+
+                    if (entry.ApotekPhase is ApotekPhaseEnum.TAKEN or ApotekPhaseEnum.PENERIMAAN or ApotekPhaseEnum.DILEWATI)
+                    {
+                        entry.TransitionToPenyiapan();
+                    }
+
+                    _queueEntryRepo.SaveChanges(entry);
+
+                    if (_publisher != null)
+                    {
+                        var spOpt = _servicePointRepo?.Get(entry.ServicePointId);
+                        var depoId = spOpt?.HasValue == true ? spOpt.Value.Value.LayananId : "";
+                        await _publisher.PublishWorklistRefresh(depoId, cancellationToken);
+                    }
+                }
+            }
+            return existingSales.Select(x => x.PenjualanId).ToList();
         }
 
         // 1. Memuat telaah resep
@@ -205,9 +342,10 @@ public class PenjualanCreateFromTelaahHandler : IRequestHandler<PenjualanCreateF
                 $"Resep '{request.ResepId}' tidak dapat diproses penjualan karena telaah belum Approved atau PartiallyApproved (Status saat ini: {telaah.TelaahStatus}).");
         }
 
-        // 3. Membaca AcceptedItems
+        // 3. Membaca AcceptedItems (hanya wajib bila client tidak mengirim override Items)
+        var hasCustomItems = request.Items is { Count: > 0 };
         var acceptedItems = telaah.AcceptedItems();
-        if (acceptedItems.Count == 0)
+        if (!hasCustomItems && acceptedItems.Count == 0)
         {
             throw new ApotekDomainException($"Resep '{request.ResepId}' tidak memiliki item obat yang disetujui (Accepted).");
         }
@@ -272,67 +410,430 @@ public class PenjualanCreateFromTelaahHandler : IRequestHandler<PenjualanCreateF
 
         // 5. Evaluasi Pemisahan Multi-Payer (Mixed-Payer Split)
         bool isBpjs = string.Equals(tipeJaminanId, "JKN00", StringComparison.OrdinalIgnoreCase);
-        var fornasItems = new List<TelaahResepItemModel>();
-        var nonFornasItems = new List<TelaahResepItemModel>();
-
-        if (isBpjs)
-        {
-            foreach (var item in acceptedItems)
-            {
-                bool isNonFornas = false;
-                if (request.NonFornasBrgIds != null && request.NonFornasBrgIds.Contains(item.AcceptedBrgId))
-                {
-                    isNonFornas = true;
-                }
-                else if (!_fornasCheckPort.IsFornas(regId, item.AcceptedBrgId))
-                {
-                    isNonFornas = true;
-                }
-
-                if (isNonFornas)
-                    nonFornasItems.Add(item);
-                else
-                    fornasItems.Add(item);
-            }
-        }
-
         var createdIds = new List<string>();
 
-        if (isBpjs && fornasItems.Count > 0 && nonFornasItems.Count > 0)
+        string depoIdToRefresh = string.Empty;
+        using var trans = TransHelper.NewScope();
+
+        if (hasCustomItems)
         {
-            // Pemisahan otomatis menjadi 2 DU dokumen terpisah
-            // 1. Dokumen DU BPJS (Fornas)
-            var bpjsModel = CreateDUFromItems(
-                request.ResepId, regId, pasienName, pasienAlamat, pasienAlamat2, pasienKota, sex,
-                dokterId, layananId, resep.Layanan.LayananId, "JKN00", kelasId, request.UserId, trsDate,
-                fornasItems, isBpjsDoc: true, resep, editLevel: 'A');
+            var customItems = request.Items!;
+            var fornasDirectItems = new List<PenjualanDirectItemInput>();
+            var nonFornasDirectItems = new List<PenjualanDirectItemInput>();
 
-            // 2. Dokumen DU Pasien Umum Mandiri (Non-Fornas)
-            var mandiriModel = CreateDUFromItems(
-                request.ResepId, regId, pasienName, pasienAlamat, pasienAlamat2, pasienKota, sex,
-                dokterId, layananId, resep.Layanan.LayananId, "00000", kelasId, request.UserId, trsDate,
-                nonFornasItems, isBpjsDoc: false, resep, editLevel: 'B');
+            if (isBpjs)
+            {
+                foreach (var item in customItems)
+                {
+                    if (IsDirectItemNonFornas(item, regId, request.NonFornasBrgIds))
+                        nonFornasDirectItems.Add(item);
+                    else
+                        fornasDirectItems.Add(item);
+                }
+            }
 
-            SaveAndCharge(bpjsModel, regId, layananId, kelasId, request.UserId, trsDate, isRanap, request.ResepId);
-            SaveAndCharge(mandiriModel, regId, layananId, kelasId, request.UserId, trsDate, isRanap, request.ResepId);
+            if (isBpjs && fornasDirectItems.Count > 0 && nonFornasDirectItems.Count > 0)
+            {
+                var bpjsModel = CreateDUFromDirectItems(
+                    request.ResepId, regId, pasienName, pasienAlamat, pasienAlamat2, pasienKota, sex,
+                    dokterId, layananId, resep.Layanan.LayananId, "JKN00", kelasId, request.UserId, trsDate,
+                    fornasDirectItems, isBpjsDoc: true, isRanap: isRanap,
+                    request.DiskonLain, request.BiayaLain, request.Pembulatan, editLevel: 'A');
 
-            createdIds.Add(bpjsModel.PenjualanId);
-            createdIds.Add(mandiriModel.PenjualanId);
+                var mandiriModel = CreateDUFromDirectItems(
+                    request.ResepId, regId, pasienName, pasienAlamat, pasienAlamat2, pasienKota, sex,
+                    dokterId, layananId, resep.Layanan.LayananId, "00000", kelasId, request.UserId, trsDate,
+                    nonFornasDirectItems, isBpjsDoc: false, isRanap: isRanap,
+                    0m, 0m, 0m, editLevel: 'B');
+
+                SaveAndCharge(bpjsModel, regId, layananId, kelasId, request.UserId, trsDate, isRanap, request.ResepId);
+                SaveAndCharge(mandiriModel, regId, layananId, kelasId, request.UserId, trsDate, isRanap, request.ResepId);
+
+                createdIds.Add(bpjsModel.PenjualanId);
+                createdIds.Add(mandiriModel.PenjualanId);
+            }
+            else
+            {
+                var targetTipeJaminan = isBpjs ? (fornasDirectItems.Count > 0 ? "JKN00" : "00000") : tipeJaminanId;
+                var isBpjsDoc = string.Equals(targetTipeJaminan, "JKN00", StringComparison.OrdinalIgnoreCase);
+                var model = CreateDUFromDirectItems(
+                    request.ResepId, regId, pasienName, pasienAlamat, pasienAlamat2, pasienKota, sex,
+                    dokterId, layananId, resep.Layanan.LayananId, targetTipeJaminan, kelasId, request.UserId, trsDate,
+                    customItems, isBpjsDoc: isBpjsDoc, isRanap: isRanap,
+                    request.DiskonLain, request.BiayaLain, request.Pembulatan, editLevel: 'A');
+
+                SaveAndCharge(model, regId, layananId, kelasId, request.UserId, trsDate, isRanap, request.ResepId);
+                createdIds.Add(model.PenjualanId);
+            }
         }
         else
         {
-            var targetTipeJaminan = isBpjs ? (fornasItems.Count > 0 ? "JKN00" : "00000") : tipeJaminanId;
-            var isBpjsDoc = string.Equals(targetTipeJaminan, "JKN00", StringComparison.OrdinalIgnoreCase);
-            var model = CreateDUFromItems(
-                request.ResepId, regId, pasienName, pasienAlamat, pasienAlamat2, pasienKota, sex,
-                dokterId, layananId, resep.Layanan.LayananId, targetTipeJaminan, kelasId, request.UserId, trsDate,
-                acceptedItems, isBpjsDoc: isBpjsDoc, resep, editLevel: 'A');
+            var fornasItems = new List<TelaahResepItemModel>();
+            var nonFornasItems = new List<TelaahResepItemModel>();
 
-            SaveAndCharge(model, regId, layananId, kelasId, request.UserId, trsDate, isRanap, request.ResepId);
-            createdIds.Add(model.PenjualanId);
+            if (isBpjs)
+            {
+                foreach (var item in acceptedItems)
+                {
+                    bool isNonFornas = false;
+                    if (request.NonFornasBrgIds != null && request.NonFornasBrgIds.Contains(item.AcceptedBrgId))
+                    {
+                        isNonFornas = true;
+                    }
+                    else if (!_fornasCheckPort.IsFornas(regId, item.AcceptedBrgId))
+                    {
+                        isNonFornas = true;
+                    }
+
+                    if (isNonFornas)
+                        nonFornasItems.Add(item);
+                    else
+                        fornasItems.Add(item);
+                }
+            }
+
+            if (isBpjs && fornasItems.Count > 0 && nonFornasItems.Count > 0)
+            {
+                // Pemisahan otomatis menjadi 2 DU dokumen terpisah
+                // 1. Dokumen DU BPJS (Fornas)
+                var bpjsModel = CreateDUFromItems(
+                    request.ResepId, regId, pasienName, pasienAlamat, pasienAlamat2, pasienKota, sex,
+                    dokterId, layananId, resep.Layanan.LayananId, "JKN00", kelasId, request.UserId, trsDate,
+                    fornasItems, isBpjsDoc: true, resep, editLevel: 'A');
+
+                // 2. Dokumen DU Pasien Umum Mandiri (Non-Fornas)
+                var mandiriModel = CreateDUFromItems(
+                    request.ResepId, regId, pasienName, pasienAlamat, pasienAlamat2, pasienKota, sex,
+                    dokterId, layananId, resep.Layanan.LayananId, "00000", kelasId, request.UserId, trsDate,
+                    nonFornasItems, isBpjsDoc: false, resep, editLevel: 'B');
+
+                SaveAndCharge(bpjsModel, regId, layananId, kelasId, request.UserId, trsDate, isRanap, request.ResepId);
+                SaveAndCharge(mandiriModel, regId, layananId, kelasId, request.UserId, trsDate, isRanap, request.ResepId);
+
+                createdIds.Add(bpjsModel.PenjualanId);
+                createdIds.Add(mandiriModel.PenjualanId);
+            }
+            else
+            {
+                var targetTipeJaminan = isBpjs ? (fornasItems.Count > 0 ? "JKN00" : "00000") : tipeJaminanId;
+                var isBpjsDoc = string.Equals(targetTipeJaminan, "JKN00", StringComparison.OrdinalIgnoreCase);
+                var model = CreateDUFromItems(
+                    request.ResepId, regId, pasienName, pasienAlamat, pasienAlamat2, pasienKota, sex,
+                    dokterId, layananId, resep.Layanan.LayananId, targetTipeJaminan, kelasId, request.UserId, trsDate,
+                    acceptedItems, isBpjsDoc: isBpjsDoc, resep, editLevel: 'A');
+
+                SaveAndCharge(model, regId, layananId, kelasId, request.UserId, trsDate, isRanap, request.ResepId);
+                createdIds.Add(model.PenjualanId);
+            }
         }
 
-        return Task.FromResult<IReadOnlyList<string>>(createdIds);
+        if (!string.IsNullOrWhiteSpace(request.AntrianId) && request.NoUrut > 0 && _queueEntryRepo != null)
+        {
+            var entryOpt = _queueEntryRepo.Get(request.AntrianId, request.NoUrut);
+            if (entryOpt.HasValue)
+            {
+                var entry = entryOpt.Value;
+                var now = trsDate;
+
+                if (_mappingRepo != null)
+                {
+                    var existingMapping = _mappingRepo.GetByDemand(QueueDemandKindEnum.ResepKerja, request.ResepId);
+                    if (!existingMapping.HasValue)
+                        existingMapping = _mappingRepo.GetByDemand(QueueDemandKindEnum.Resep, request.ResepId);
+
+                    if (existingMapping.HasValue)
+                    {
+                        var m = existingMapping.Value;
+                        m.MarkPasienHadir(now);
+                        _mappingRepo.Save(m);
+                    }
+                    else
+                    {
+                        var m = QueueMappingModel.Create(
+                            demandKind: QueueDemandKindEnum.ResepKerja,
+                            demandId: request.ResepId,
+                            antrianId: request.AntrianId,
+                            noUrut: request.NoUrut,
+                            pasienTrackerId: "",
+                            mappingMethod: QueueMappingMethodEnum.Manual,
+                            mappedBy: request.UserId,
+                            mappedAt: now,
+                            pasienHadir: true,
+                            pasienHadirAt: now);
+                        m.MarkPasienHadir(now);
+                        _mappingRepo.Save(m);
+                    }
+                }
+
+                if (string.IsNullOrWhiteSpace(entry.RegId))
+                {
+                    var bRegId = !string.IsNullOrWhiteSpace(resep.Register?.RegId) ? resep.Register.RegId : (reg?.RegId ?? "");
+                    var bPasienId = !string.IsNullOrWhiteSpace(resep.Register?.PasienId) ? resep.Register.PasienId : (reg?.Pasien?.PasienId ?? "");
+                    if (!string.IsNullOrWhiteSpace(bRegId) || !string.IsNullOrWhiteSpace(bPasienId))
+                    {
+                        entry.AssignRegistration(bRegId, bPasienId);
+                    }
+                }
+
+                if (entry.ApotekPhase is ApotekPhaseEnum.TAKEN or ApotekPhaseEnum.DILEWATI)
+                {
+                    entry.StartServicePenerimaan(now);
+                    _trackerPort?.ServeOnce(entry.AntrianId, entry.NoUrut, "-", request.ResepId, now);
+                }
+
+                if (entry.ApotekPhase is ApotekPhaseEnum.TAKEN or ApotekPhaseEnum.PENERIMAAN or ApotekPhaseEnum.DILEWATI)
+                {
+                    entry.TransitionToPenyiapan();
+                }
+
+                _queueEntryRepo.SaveChanges(entry);
+
+                var spOpt = _servicePointRepo?.Get(entry.ServicePointId);
+                if (spOpt?.HasValue == true)
+                    depoIdToRefresh = spOpt.Value.Value.LayananId;
+            }
+        }
+
+        trans.Complete();
+
+        if (_publisher != null && !string.IsNullOrWhiteSpace(request.AntrianId))
+        {
+            await _publisher.PublishWorklistRefresh(depoIdToRefresh, cancellationToken);
+        }
+
+        return createdIds;
+    }
+
+    private bool IsDirectItemNonFornas(
+        PenjualanDirectItemInput item,
+        string regId,
+        IReadOnlyList<string>? nonFornasBrgIds)
+    {
+        if (item.IsRacik && item.RacikComponents is { Count: > 0 })
+        {
+            return item.RacikComponents.Any(c =>
+                (nonFornasBrgIds != null && nonFornasBrgIds.Contains(c.BrgId))
+                || !_fornasCheckPort.IsFornas(regId, c.BrgId));
+        }
+
+        return (nonFornasBrgIds != null && nonFornasBrgIds.Contains(item.BrgId))
+            || !_fornasCheckPort.IsFornas(regId, item.BrgId);
+    }
+
+    private PenjualanModel CreateDUFromDirectItems(
+        string resepId,
+        string regId,
+        string pasienName,
+        string pasienAlamat,
+        string pasienAlamat2,
+        string pasienKota,
+        string sex,
+        string dokterId,
+        string layananId,
+        string layananResepId,
+        string tipeJaminanId,
+        string kelasId,
+        string petugasId,
+        DateTime trsDate,
+        IReadOnlyList<PenjualanDirectItemInput> items,
+        bool isBpjsDoc,
+        bool isRanap,
+        decimal diskonLain,
+        decimal biayaLain,
+        decimal pembulatan,
+        char editLevel = 'A')
+    {
+        var penjualanId = PenjualanModel.GenerateUniqueId(editLevel);
+        var domainItems = new List<PenjualanItemModel>();
+        int noUrut = 1;
+
+        foreach (var item in items)
+        {
+            if (item.IsRacik)
+            {
+                if (item.RacikComponents == null || item.RacikComponents.Count == 0)
+                    throw new ApotekDomainException("Item racikan wajib memiliki minimal satu komponen bahan.");
+
+                var parentBrgId = string.IsNullOrWhiteSpace(item.BrgId) ? "RACIK" : item.BrgId;
+                var parentItemId = $"{penjualanId}{noUrut:D3}";
+                var racikFee = _pricingPort.GetBiayaPerResepR(tipeJaminanId, isRanap);
+                var racikNilaiKlaim = isBpjsDoc ? racikFee : 0m;
+
+                domainItems.Add(PenjualanItemModel.Create(
+                    noUrut: noUrut++,
+                    penjualanItemId: parentItemId,
+                    brgId: parentBrgId,
+                    brgName: item.BrgName,
+                    satuanId: item.SatuanId,
+                    satuanName: item.SatuanName,
+                    qty: item.Qty,
+                    hargaSatuan: 0m,
+                    diskon: 0m,
+                    biaya: 0m,
+                    taxProsen: 0m,
+                    taxRupiah: 0m,
+                    fee: racikFee,
+                    etiket: item.Etiket,
+                    etiketQty: item.EtiketQty,
+                    etiketHari: item.EtiketHari,
+                    etiketKdPakai: item.EtiketKdPakai,
+                    etiketCatatan: item.EtiketCatatan,
+                    isRacik: true,
+                    isKomponen: false,
+                    racikId: "",
+                    isBeliBebas: false,
+                    nilaiKlaim: racikNilaiKlaim));
+
+                foreach (var comp in item.RacikComponents)
+                {
+                    var compItemId = $"{penjualanId}{noUrut:D3}";
+                    domainItems.Add(BuildServerPricedItem(
+                        noUrut: noUrut++,
+                        penjualanItemId: compItemId,
+                        brgId: comp.BrgId,
+                        brgName: comp.BrgName,
+                        satuanId: comp.SatuanId,
+                        satuanName: comp.SatuanName,
+                        qty: comp.Qty,
+                        tipeJaminanId: tipeJaminanId,
+                        trsDate: trsDate,
+                        isRanap: isRanap,
+                        isBpjsDoc: isBpjsDoc,
+                        fee: 0m,
+                        etiket: "",
+                        etiketQty: 0m,
+                        etiketHari: 0m,
+                        etiketKdPakai: "",
+                        etiketCatatan: comp.EtiketCatatan,
+                        isRacik: false,
+                        isKomponen: true,
+                        racikId: parentItemId));
+                }
+
+                continue;
+            }
+
+            var itemId = $"{penjualanId}{noUrut:D3}";
+            domainItems.Add(BuildServerPricedItem(
+                noUrut: noUrut++,
+                penjualanItemId: itemId,
+                brgId: item.BrgId,
+                brgName: item.BrgName,
+                satuanId: item.SatuanId,
+                satuanName: item.SatuanName,
+                qty: item.Qty,
+                tipeJaminanId: tipeJaminanId,
+                trsDate: trsDate,
+                isRanap: isRanap,
+                isBpjsDoc: isBpjsDoc,
+                fee: 0m,
+                etiket: item.Etiket,
+                etiketQty: item.EtiketQty,
+                etiketHari: item.EtiketHari,
+                etiketKdPakai: item.EtiketKdPakai,
+                etiketCatatan: item.EtiketCatatan,
+                isRacik: false,
+                isKomponen: item.IsKomponen,
+                racikId: item.RacikId));
+        }
+
+        if (pembulatan == 0)
+        {
+            var rounding = _pricingPort.CalculateRounding(domainItems.Sum(x => x.Total) - diskonLain + biayaLain);
+            pembulatan = rounding.RoundingDifference;
+        }
+
+        return PenjualanModel.CreateFromTelaah(
+            resepId: resepId,
+            regId: regId,
+            pasienName: pasienName,
+            dokterId: dokterId,
+            layananId: layananId,
+            layananResepId: layananResepId,
+            tipeJaminanId: tipeJaminanId,
+            kelasId: kelasId,
+            petugasId: petugasId,
+            penjualanDate: trsDate,
+            items: domainItems,
+            pasienAlamat: pasienAlamat,
+            pasienAlamat2: pasienAlamat2,
+            pasienKota: pasienKota,
+            sex: sex,
+            diskonLain: diskonLain,
+            biayaLain: biayaLain,
+            pembulatan: pembulatan,
+            penjualanId: penjualanId);
+    }
+
+    private PenjualanItemModel BuildServerPricedItem(
+        int noUrut,
+        string penjualanItemId,
+        string brgId,
+        string brgName,
+        string satuanId,
+        string satuanName,
+        decimal qty,
+        string tipeJaminanId,
+        DateTime trsDate,
+        bool isRanap,
+        bool isBpjsDoc,
+        decimal fee,
+        string etiket,
+        decimal etiketQty,
+        decimal etiketHari,
+        string etiketKdPakai,
+        string etiketCatatan,
+        bool isRacik,
+        bool isKomponen,
+        string racikId)
+    {
+        TrkTarifItemPricingResult pricing;
+        try
+        {
+            pricing = _pricingPort.CalculateItemPrice(new TrkTarifItemPricingRequest(
+                BrgId: brgId,
+                TipeJaminanId: tipeJaminanId,
+                TransactionDate: trsDate,
+                Qty: qty,
+                SatuanId: satuanId,
+                IsRanap: isRanap));
+        }
+        catch (Exception ex) when (ex is HnaNotFoundException or KeyNotFoundException)
+        {
+            throw new ApotekDomainException(
+                $"Harga jual tidak tersedia untuk barang '{brgId}' - {brgName}. " +
+                $"Tetapkan Harga Jual Fix atau terbitkan batch HNA terlebih dahulu.");
+        }
+
+        var hargaSatuan = pricing.HargaSatuan;
+        var diskon = Math.Round(qty * hargaSatuan * pricing.DiskonPersen / 100m, 2);
+        var biaya = pricing.BiayaPerObat_r;
+        var nilaiKlaim = isBpjsDoc ? (qty * hargaSatuan - diskon + biaya + fee) : 0m;
+
+        return PenjualanItemModel.Create(
+            noUrut: noUrut,
+            penjualanItemId: penjualanItemId,
+            brgId: brgId,
+            brgName: brgName,
+            satuanId: satuanId,
+            satuanName: satuanName,
+            qty: qty,
+            hargaSatuan: hargaSatuan,
+            diskon: diskon,
+            biaya: biaya,
+            taxProsen: 0m,
+            taxRupiah: 0m,
+            fee: fee,
+            etiket: etiket,
+            etiketQty: etiketQty,
+            etiketHari: etiketHari,
+            etiketKdPakai: etiketKdPakai,
+            etiketCatatan: etiketCatatan,
+            isRacik: isRacik,
+            isKomponen: isKomponen,
+            racikId: racikId,
+            isBeliBebas: false,
+            nilaiKlaim: nilaiKlaim);
     }
 
     private PenjualanModel CreateDUFromItems(
@@ -367,6 +868,9 @@ public class PenjualanCreateFromTelaahHandler : IRequestHandler<PenjualanCreateF
             var satuanId = origObat?.Satuan?.SatuanId ?? "TAB";
             var satuanName = origObat?.Satuan?.SatuanName ?? "Tablet";
             var isRacik = origObat?.IsRacik ?? false;
+            var listItemRacik = origObat?.ListItemRacik?.ToList();
+            if (isRacik && (listItemRacik == null || listItemRacik.Count == 0))
+                throw new ApotekDomainException("Item racikan wajib memiliki minimal satu komponen bahan.");
             var etiket = origObat?.Etiket?.Signa ?? "";
             var etiketCatatan = origObat?.Etiket?.Note ?? "";
 
@@ -414,9 +918,9 @@ public class PenjualanCreateFromTelaahHandler : IRequestHandler<PenjualanCreateF
             domainItems.Add(lineItem);
 
             // Komponen racikan jika ada
-            if (isRacik && origObat?.ListItemRacik != null)
+            if (isRacik && listItemRacik != null)
             {
-                foreach (var komp in origObat.ListItemRacik)
+                foreach (var komp in listItemRacik)
                 {
                     var kompPricing = _pricingPort.CalculateItemPrice(new TrkTarifItemPricingRequest(
                         BrgId: komp.Brg.BrgId,
@@ -528,6 +1032,12 @@ public class PenjualanCreateDirectHandler : IRequestHandler<PenjualanCreateDirec
     private readonly ITrkBillingChargePort _billingChargePort;
     private readonly IAptAuthorizationPolicy _auth;
     private readonly IPasienRepo? _pasienRepo;
+    private readonly IPharmacyQueueMappingRepo? _mappingRepo;
+    private readonly IApotekQueueEntryRepo? _queueEntryRepo;
+    private readonly IPharmacyQueuePublisher? _publisher;
+    private readonly ITrackerPharmacyPort? _trackerPort;
+    private readonly IPharmacyServicePointRepo? _servicePointRepo;
+    private readonly ITglJamProvider? _tglJamProvider;
 
     public PenjualanCreateDirectHandler(
         IPenjualanRepo penjualanRepo,
@@ -535,7 +1045,13 @@ public class PenjualanCreateDirectHandler : IRequestHandler<PenjualanCreateDirec
         ITrkTarifPricingPort pricingPort,
         ITrkBillingChargePort billingChargePort,
         IAptAuthorizationPolicy auth,
-        IPasienRepo? pasienRepo = null)
+        IPasienRepo? pasienRepo = null,
+        IPharmacyQueueMappingRepo? mappingRepo = null,
+        IApotekQueueEntryRepo? queueEntryRepo = null,
+        IPharmacyQueuePublisher? publisher = null,
+        ITrackerPharmacyPort? trackerPort = null,
+        IPharmacyServicePointRepo? servicePointRepo = null,
+        ITglJamProvider? tglJamProvider = null)
     {
         _penjualanRepo = penjualanRepo;
         _regRepo = regRepo;
@@ -543,9 +1059,15 @@ public class PenjualanCreateDirectHandler : IRequestHandler<PenjualanCreateDirec
         _billingChargePort = billingChargePort;
         _auth = auth;
         _pasienRepo = pasienRepo;
+        _mappingRepo = mappingRepo;
+        _queueEntryRepo = queueEntryRepo;
+        _publisher = publisher;
+        _trackerPort = trackerPort;
+        _servicePointRepo = servicePointRepo;
+        _tglJamProvider = tglJamProvider;
     }
 
-    public Task<string> Handle(PenjualanCreateDirectCmd request, CancellationToken cancellationToken)
+    public async Task<string> Handle(PenjualanCreateDirectCmd request, CancellationToken cancellationToken)
     {
         _auth.AssertCommandAllowed(nameof(PenjualanCreateDirectCmd), request.UserId);
         Guard.Against.NullOrWhiteSpace(request.RegId, nameof(request.RegId));
@@ -596,7 +1118,8 @@ public class PenjualanCreateDirectHandler : IRequestHandler<PenjualanCreateDirec
             }
         }
 
-        var trsDate = request.TransactionDate ?? DateTime.Now;
+        var trsDate = request.TransactionDate ?? _tglJamProvider?.Now ?? DateTime.Now;
+        var isRanap = request.IsRanap ?? (reg.JenisReg == JenisRegEnum.RegInap);
         var penjualanId = !string.IsNullOrWhiteSpace(request.PenjualanId)
             ? request.PenjualanId
             : PenjualanModel.GenerateUniqueId();
@@ -606,21 +1129,77 @@ public class PenjualanCreateDirectHandler : IRequestHandler<PenjualanCreateDirec
 
         foreach (var item in request.Items)
         {
-            var pricing = _pricingPort.CalculateItemPrice(new TrkTarifItemPricingRequest(
-                BrgId: item.BrgId,
-                TipeJaminanId: tipeJaminanId,
-                TransactionDate: trsDate,
-                Qty: item.Qty,
-                SatuanId: item.SatuanId));
+            if (item.IsRacik)
+            {
+                if (item.RacikComponents == null || item.RacikComponents.Count == 0)
+                    throw new ApotekDomainException("Item racikan wajib memiliki minimal satu komponen bahan.");
 
-            var hargaSatuan = item.CustomHargaSatuan ?? pricing.HargaSatuan;
-            var diskon = item.CustomDiskon ?? Math.Round(item.Qty * hargaSatuan * pricing.DiskonPersen / 100m, 2);
-            var biaya = item.CustomBiaya ?? pricing.BiayaPerObat_r;
-            var fee = item.CustomFee ?? (item.IsRacik ? pricing.BiayaPerResep_R : 0m);
-            var taxProsen = item.CustomTaxProsen ?? 0m;
+                var parentBrgId = string.IsNullOrWhiteSpace(item.BrgId) ? "RACIK" : item.BrgId;
+                var parentItemId = $"{penjualanId}{noUrut:D3}";
+                var racikFee = item.CustomFee ?? _pricingPort.GetBiayaPerResepR(tipeJaminanId, isRanap);
+                var racikNilaiKlaim = string.Equals(tipeJaminanId, "JKN00", StringComparison.OrdinalIgnoreCase)
+                    ? racikFee
+                    : 0m;
+
+                domainItems.Add(PenjualanItemModel.Create(
+                    noUrut: noUrut++,
+                    penjualanItemId: parentItemId,
+                    brgId: parentBrgId,
+                    brgName: item.BrgName,
+                    satuanId: item.SatuanId,
+                    satuanName: item.SatuanName,
+                    qty: item.Qty,
+                    hargaSatuan: 0m,
+                    diskon: 0m,
+                    biaya: 0m,
+                    taxProsen: item.CustomTaxProsen ?? 0m,
+                    taxRupiah: 0m,
+                    fee: racikFee,
+                    etiket: item.Etiket,
+                    etiketQty: item.EtiketQty,
+                    etiketHari: item.EtiketHari,
+                    etiketKdPakai: item.EtiketKdPakai,
+                    etiketCatatan: item.EtiketCatatan,
+                    isRacik: true,
+                    isKomponen: false,
+                    racikId: "",
+                    isBeliBebas: false,
+                    nilaiKlaim: racikNilaiKlaim));
+
+                foreach (var comp in item.RacikComponents)
+                {
+                    var compItemId = $"{penjualanId}{noUrut:D3}";
+                    domainItems.Add(BuildPricedLineItem(
+                        noUrut: noUrut++,
+                        penjualanItemId: compItemId,
+                        brgId: comp.BrgId,
+                        brgName: comp.BrgName,
+                        satuanId: comp.SatuanId,
+                        satuanName: comp.SatuanName,
+                        qty: comp.Qty,
+                        tipeJaminanId: tipeJaminanId,
+                        trsDate: trsDate,
+                        isRanap: isRanap,
+                        customHargaSatuan: comp.CustomHargaSatuan,
+                        customDiskon: comp.CustomDiskon,
+                        customBiaya: comp.CustomBiaya,
+                        customTaxProsen: comp.CustomTaxProsen,
+                        fee: 0m,
+                        etiket: "",
+                        etiketQty: 0m,
+                        etiketHari: 0m,
+                        etiketKdPakai: "",
+                        etiketCatatan: comp.EtiketCatatan,
+                        isRacik: false,
+                        isKomponen: true,
+                        racikId: parentItemId));
+                }
+
+                continue;
+            }
 
             var itemId = $"{penjualanId}{noUrut:D3}";
-            var lineItem = PenjualanItemModel.Create(
+            domainItems.Add(BuildPricedLineItem(
                 noUrut: noUrut++,
                 penjualanItemId: itemId,
                 brgId: item.BrgId,
@@ -628,24 +1207,22 @@ public class PenjualanCreateDirectHandler : IRequestHandler<PenjualanCreateDirec
                 satuanId: item.SatuanId,
                 satuanName: item.SatuanName,
                 qty: item.Qty,
-                hargaSatuan: hargaSatuan,
-                diskon: diskon,
-                biaya: biaya,
-                taxProsen: taxProsen,
-                taxRupiah: 0m,
-                fee: fee,
+                tipeJaminanId: tipeJaminanId,
+                trsDate: trsDate,
+                isRanap: isRanap,
+                customHargaSatuan: item.CustomHargaSatuan,
+                customDiskon: item.CustomDiskon,
+                customBiaya: item.CustomBiaya,
+                customTaxProsen: item.CustomTaxProsen,
+                fee: item.CustomFee ?? 0m,
                 etiket: item.Etiket,
                 etiketQty: item.EtiketQty,
                 etiketHari: item.EtiketHari,
                 etiketKdPakai: item.EtiketKdPakai,
                 etiketCatatan: item.EtiketCatatan,
-                isRacik: item.IsRacik,
+                isRacik: false,
                 isKomponen: item.IsKomponen,
-                racikId: item.RacikId,
-                isBeliBebas: false,
-                nilaiKlaim: string.Equals(tipeJaminanId, "JKN00", StringComparison.OrdinalIgnoreCase) ? (item.Qty * hargaSatuan - diskon + biaya + fee) : 0m);
-
-            domainItems.Add(lineItem);
+                racikId: item.RacikId));
         }
 
         var pembulatan = request.Pembulatan;
@@ -675,7 +1252,8 @@ public class PenjualanCreateDirectHandler : IRequestHandler<PenjualanCreateDirec
             pembulatan: pembulatan,
             penjualanId: penjualanId);
 
-        var isRanap = request.IsRanap ?? (reg.JenisReg == JenisRegEnum.RegInap);
+        using var trans = TransHelper.NewScope();
+
         if (isRanap)
         {
             var chargeReq = new TrkBillingChargeRequest(
@@ -697,7 +1275,173 @@ public class PenjualanCreateDirectHandler : IRequestHandler<PenjualanCreateDirec
         }
 
         _penjualanRepo.SaveChanges(model);
-        return Task.FromResult(model.PenjualanId);
+
+        string depoIdToRefresh = string.Empty;
+        if (!string.IsNullOrWhiteSpace(request.AntrianId) && request.NoUrut > 0 && _queueEntryRepo != null)
+        {
+            var entryOpt = _queueEntryRepo.Get(request.AntrianId, request.NoUrut);
+            if (entryOpt.HasValue)
+            {
+                var entry = entryOpt.Value;
+                var now = trsDate;
+
+                if (_mappingRepo != null)
+                {
+                    var existingMapping = _mappingRepo.GetByDemand(QueueDemandKindEnum.JualBebas, model.PenjualanId);
+                    if (existingMapping.HasValue)
+                    {
+                        var m = existingMapping.Value;
+                        m.MarkPasienHadir(now);
+                        _mappingRepo.Save(m);
+                    }
+                    else
+                    {
+                        var m = QueueMappingModel.Create(
+                            demandKind: QueueDemandKindEnum.JualBebas,
+                            demandId: model.PenjualanId,
+                            antrianId: request.AntrianId,
+                            noUrut: request.NoUrut,
+                            pasienTrackerId: "",
+                            mappingMethod: QueueMappingMethodEnum.Manual,
+                            mappedBy: request.UserId,
+                            mappedAt: now,
+                            pasienHadir: true,
+                            pasienHadirAt: now);
+                        m.MarkPasienHadir(now);
+                        _mappingRepo.Save(m);
+                    }
+                }
+
+                if (string.IsNullOrWhiteSpace(entry.RegId))
+                {
+                    var bRegId = request.RegId ?? reg.RegId ?? "";
+                    var bPasienId = reg.Pasien?.PasienId ?? "";
+                    if (!string.IsNullOrWhiteSpace(bRegId) || !string.IsNullOrWhiteSpace(bPasienId))
+                    {
+                        entry.AssignRegistration(bRegId, bPasienId);
+                    }
+                }
+
+                if (entry.ApotekPhase is ApotekPhaseEnum.TAKEN or ApotekPhaseEnum.DILEWATI)
+                {
+                    entry.StartServicePenerimaan(now);
+                    _trackerPort?.ServeOnce(entry.AntrianId, entry.NoUrut, "-", model.PenjualanId, now);
+                }
+
+                if (entry.ApotekPhase is ApotekPhaseEnum.TAKEN or ApotekPhaseEnum.PENERIMAAN or ApotekPhaseEnum.DILEWATI)
+                {
+                    entry.TransitionToPenyiapan();
+                }
+
+                _queueEntryRepo.SaveChanges(entry);
+
+                var spOpt = _servicePointRepo?.Get(entry.ServicePointId);
+                if (spOpt?.HasValue == true)
+                    depoIdToRefresh = spOpt.Value.Value.LayananId;
+            }
+        }
+
+        trans.Complete();
+
+        if (_publisher != null && !string.IsNullOrWhiteSpace(request.AntrianId))
+        {
+            await _publisher.PublishWorklistRefresh(depoIdToRefresh, cancellationToken);
+        }
+
+        return model.PenjualanId;
+    }
+
+    private PenjualanItemModel BuildPricedLineItem(
+        int noUrut,
+        string penjualanItemId,
+        string brgId,
+        string brgName,
+        string satuanId,
+        string satuanName,
+        decimal qty,
+        string tipeJaminanId,
+        DateTime trsDate,
+        bool isRanap,
+        decimal? customHargaSatuan,
+        decimal? customDiskon,
+        decimal? customBiaya,
+        decimal? customTaxProsen,
+        decimal fee,
+        string etiket,
+        decimal etiketQty,
+        decimal etiketHari,
+        string etiketKdPakai,
+        string etiketCatatan,
+        bool isRacik,
+        bool isKomponen,
+        string racikId)
+    {
+        TrkTarifItemPricingResult pricing;
+        try
+        {
+            pricing = _pricingPort.CalculateItemPrice(new TrkTarifItemPricingRequest(
+                BrgId: brgId,
+                TipeJaminanId: tipeJaminanId,
+                TransactionDate: trsDate,
+                Qty: qty,
+                SatuanId: satuanId,
+                IsRanap: isRanap));
+        }
+        catch (Exception ex) when (ex is HnaNotFoundException or KeyNotFoundException)
+        {
+            if (customHargaSatuan == null)
+            {
+                throw new ApotekDomainException(
+                    $"Harga jual tidak tersedia untuk barang '{brgId}' - {brgName}. " +
+                    $"Tetapkan Harga Jual Fix atau terbitkan batch HNA terlebih dahulu.");
+            }
+
+            pricing = new TrkTarifItemPricingResult(
+                BrgId: brgId,
+                TipeHargaId: tipeJaminanId,
+                HargaSatuan: customHargaSatuan.Value,
+                DiskonPersen: 0m,
+                BiayaPerObat_r: 0m,
+                BiayaPerResep_R: 0m,
+                HnaApplied: 0m,
+                MarginPersenApplied: 0m,
+                IsFixedPriceApplied: false,
+                IsHetCapped: false,
+                HetNominal: 0m);
+        }
+
+        var hargaSatuan = customHargaSatuan ?? pricing.HargaSatuan;
+        var diskon = customDiskon ?? Math.Round(qty * hargaSatuan * pricing.DiskonPersen / 100m, 2);
+        var biaya = customBiaya ?? pricing.BiayaPerObat_r;
+        var taxProsen = customTaxProsen ?? 0m;
+        var nilaiKlaim = string.Equals(tipeJaminanId, "JKN00", StringComparison.OrdinalIgnoreCase)
+            ? (qty * hargaSatuan - diskon + biaya + fee)
+            : 0m;
+
+        return PenjualanItemModel.Create(
+            noUrut: noUrut,
+            penjualanItemId: penjualanItemId,
+            brgId: brgId,
+            brgName: brgName,
+            satuanId: satuanId,
+            satuanName: satuanName,
+            qty: qty,
+            hargaSatuan: hargaSatuan,
+            diskon: diskon,
+            biaya: biaya,
+            taxProsen: taxProsen,
+            taxRupiah: 0m,
+            fee: fee,
+            etiket: etiket,
+            etiketQty: etiketQty,
+            etiketHari: etiketHari,
+            etiketKdPakai: etiketKdPakai,
+            etiketCatatan: etiketCatatan,
+            isRacik: isRacik,
+            isKomponen: isKomponen,
+            racikId: racikId,
+            isBeliBebas: false,
+            nilaiKlaim: nilaiKlaim);
     }
 }
 
@@ -709,18 +1453,33 @@ public class PenjualanCreateWalkInHandler : IRequestHandler<PenjualanCreateWalkI
     private readonly IPenjualanRepo _penjualanRepo;
     private readonly ITrkTarifPricingPort _pricingPort;
     private readonly IAptAuthorizationPolicy _auth;
+    private readonly IPharmacyQueueMappingRepo? _mappingRepo;
+    private readonly IApotekQueueEntryRepo? _queueEntryRepo;
+    private readonly IPharmacyQueuePublisher? _publisher;
+    private readonly ITrackerPharmacyPort? _trackerPort;
+    private readonly IPharmacyServicePointRepo? _servicePointRepo;
 
     public PenjualanCreateWalkInHandler(
         IPenjualanRepo penjualanRepo,
         ITrkTarifPricingPort pricingPort,
-        IAptAuthorizationPolicy auth)
+        IAptAuthorizationPolicy auth,
+        IPharmacyQueueMappingRepo? mappingRepo = null,
+        IApotekQueueEntryRepo? queueEntryRepo = null,
+        IPharmacyQueuePublisher? publisher = null,
+        ITrackerPharmacyPort? trackerPort = null,
+        IPharmacyServicePointRepo? servicePointRepo = null)
     {
         _penjualanRepo = penjualanRepo;
         _pricingPort = pricingPort;
         _auth = auth;
+        _mappingRepo = mappingRepo;
+        _queueEntryRepo = queueEntryRepo;
+        _publisher = publisher;
+        _trackerPort = trackerPort;
+        _servicePointRepo = servicePointRepo;
     }
 
-    public Task<string> Handle(PenjualanCreateWalkInCmd request, CancellationToken cancellationToken)
+    public async Task<string> Handle(PenjualanCreateWalkInCmd request, CancellationToken cancellationToken)
     {
         _auth.AssertCommandAllowed(nameof(PenjualanCreateWalkInCmd), request.UserId);
         Guard.Against.NullOrWhiteSpace(request.PembeliName, nameof(request.PembeliName));
@@ -739,6 +1498,83 @@ public class PenjualanCreateWalkInHandler : IRequestHandler<PenjualanCreateWalkI
 
         foreach (var item in request.Items)
         {
+            if (item.IsRacik)
+            {
+                if (item.RacikComponents == null || item.RacikComponents.Count == 0)
+                    throw new ApotekDomainException("Item racikan wajib memiliki minimal satu komponen bahan.");
+                var parentBrgId = string.IsNullOrWhiteSpace(item.BrgId) ? "RACIK" : item.BrgId;
+                var parentItemId = $"{penjualanId}{noUrut:D3}";
+                var racikFee = item.CustomFee ?? _pricingPort.GetBiayaPerResepR("00000", false);
+
+                domainItems.Add(PenjualanItemModel.Create(
+                    noUrut: noUrut++,
+                    penjualanItemId: parentItemId,
+                    brgId: parentBrgId,
+                    brgName: item.BrgName,
+                    satuanId: item.SatuanId,
+                    satuanName: item.SatuanName,
+                    qty: item.Qty,
+                    hargaSatuan: 0m,
+                    diskon: 0m,
+                    biaya: 0m,
+                    taxProsen: item.CustomTaxProsen ?? 0m,
+                    taxRupiah: 0m,
+                    fee: racikFee,
+                    etiket: item.Etiket,
+                    etiketQty: item.EtiketQty,
+                    etiketHari: item.EtiketHari,
+                    etiketKdPakai: item.EtiketKdPakai,
+                    etiketCatatan: item.EtiketCatatan,
+                    isRacik: true,
+                    isKomponen: false,
+                    racikId: "",
+                    isBeliBebas: true,
+                    nilaiKlaim: 0m));
+
+                foreach (var comp in item.RacikComponents)
+                {
+                    var compPricing = _pricingPort.CalculateItemPrice(new TrkTarifItemPricingRequest(
+                        BrgId: comp.BrgId,
+                        TipeJaminanId: "00000",
+                        TransactionDate: trsDate,
+                        Qty: comp.Qty,
+                        SatuanId: comp.SatuanId));
+
+                    var compHarga = comp.CustomHargaSatuan ?? compPricing.HargaSatuan;
+                    var compDiskon = comp.CustomDiskon ?? Math.Round(comp.Qty * compHarga * compPricing.DiskonPersen / 100m, 2);
+                    var compBiaya = comp.CustomBiaya ?? compPricing.BiayaPerObat_r;
+                    var compTaxProsen = comp.CustomTaxProsen ?? 0m;
+                    var compItemId = $"{penjualanId}{noUrut:D3}";
+
+                    domainItems.Add(PenjualanItemModel.Create(
+                        noUrut: noUrut++,
+                        penjualanItemId: compItemId,
+                        brgId: comp.BrgId,
+                        brgName: comp.BrgName,
+                        satuanId: comp.SatuanId,
+                        satuanName: comp.SatuanName,
+                        qty: comp.Qty,
+                        hargaSatuan: compHarga,
+                        diskon: compDiskon,
+                        biaya: compBiaya,
+                        taxProsen: compTaxProsen,
+                        taxRupiah: 0m,
+                        fee: 0m,
+                        etiket: "",
+                        etiketQty: 0m,
+                        etiketHari: 0m,
+                        etiketKdPakai: "",
+                        etiketCatatan: comp.EtiketCatatan,
+                        isRacik: false,
+                        isKomponen: true,
+                        racikId: parentItemId,
+                        isBeliBebas: true,
+                        nilaiKlaim: 0m));
+                }
+
+                continue;
+            }
+
             var pricing = _pricingPort.CalculateItemPrice(new TrkTarifItemPricingRequest(
                 BrgId: item.BrgId,
                 TipeJaminanId: "00000",
@@ -802,8 +1638,73 @@ public class PenjualanCreateWalkInHandler : IRequestHandler<PenjualanCreateWalkI
             pembulatan: pembulatan,
             penjualanId: penjualanId);
 
+        using var trans = TransHelper.NewScope();
+
         _penjualanRepo.SaveChanges(model);
-        return Task.FromResult(model.PenjualanId);
+
+        string depoIdToRefresh = string.Empty;
+        if (!string.IsNullOrWhiteSpace(request.AntrianId) && request.NoUrut > 0 && _queueEntryRepo != null)
+        {
+            var entryOpt = _queueEntryRepo.Get(request.AntrianId, request.NoUrut);
+            if (entryOpt.HasValue)
+            {
+                var entry = entryOpt.Value;
+                var now = trsDate;
+
+                if (_mappingRepo != null)
+                {
+                    var existingMapping = _mappingRepo.GetByDemand(QueueDemandKindEnum.JualBebas, model.PenjualanId);
+                    if (existingMapping.HasValue)
+                    {
+                        var m = existingMapping.Value;
+                        m.MarkPasienHadir(now);
+                        _mappingRepo.Save(m);
+                    }
+                    else
+                    {
+                        var m = QueueMappingModel.Create(
+                            demandKind: QueueDemandKindEnum.JualBebas,
+                            demandId: model.PenjualanId,
+                            antrianId: request.AntrianId,
+                            noUrut: request.NoUrut,
+                            pasienTrackerId: "",
+                            mappingMethod: QueueMappingMethodEnum.Manual,
+                            mappedBy: request.UserId,
+                            mappedAt: now,
+                            pasienHadir: true,
+                            pasienHadirAt: now);
+                        m.MarkPasienHadir(now);
+                        _mappingRepo.Save(m);
+                    }
+                }
+
+                if (entry.ApotekPhase is ApotekPhaseEnum.TAKEN or ApotekPhaseEnum.DILEWATI)
+                {
+                    entry.StartServicePenerimaan(now);
+                    _trackerPort?.ServeOnce(entry.AntrianId, entry.NoUrut, "-", model.PenjualanId, now);
+                }
+
+                if (entry.ApotekPhase is ApotekPhaseEnum.TAKEN or ApotekPhaseEnum.PENERIMAAN or ApotekPhaseEnum.DILEWATI)
+                {
+                    entry.TransitionToPenyiapan();
+                }
+
+                _queueEntryRepo.SaveChanges(entry);
+
+                var spOpt = _servicePointRepo?.Get(entry.ServicePointId);
+                if (spOpt?.HasValue == true)
+                    depoIdToRefresh = spOpt.Value.Value.LayananId;
+            }
+        }
+
+        trans.Complete();
+
+        if (_publisher != null && !string.IsNullOrWhiteSpace(request.AntrianId))
+        {
+            await _publisher.PublishWorklistRefresh(depoIdToRefresh, cancellationToken);
+        }
+
+        return model.PenjualanId;
     }
 }
 
@@ -816,17 +1717,20 @@ public class PenjualanVoidHandler : IRequestHandler<PenjualanVoidCmd, Unit>
     private readonly ITataRekeningInvoicePermissionPort _permissionPort;
     private readonly ITrkBillingChargePort _billingChargePort;
     private readonly IAptAuthorizationPolicy _auth;
+    private readonly IRegistrasiStatusPort? _registrasiStatusPort;
 
     public PenjualanVoidHandler(
         IPenjualanRepo penjualanRepo,
         ITataRekeningInvoicePermissionPort permissionPort,
         ITrkBillingChargePort billingChargePort,
-        IAptAuthorizationPolicy auth)
+        IAptAuthorizationPolicy auth,
+        IRegistrasiStatusPort? registrasiStatusPort = null)
     {
         _penjualanRepo = penjualanRepo;
         _permissionPort = permissionPort;
         _billingChargePort = billingChargePort;
         _auth = auth;
+        _registrasiStatusPort = registrasiStatusPort;
     }
 
     public Task<Unit> Handle(PenjualanVoidCmd request, CancellationToken cancellationToken)
@@ -841,10 +1745,16 @@ public class PenjualanVoidHandler : IRequestHandler<PenjualanVoidCmd, Unit>
 
         var model = modelOpt.Value;
         var allowsVoid = _permissionPort.AllowsVoid(model);
+        var isRegKeluar = !string.IsNullOrWhiteSpace(model.RegId)
+            && (_registrasiStatusPort?.IsRegKeluar(model.RegId) ?? false);
         var voidAt = request.VoidAt ?? DateTime.Now;
 
-        // Domain method memeriksa allowsVoid dan menerapkan soft-void pada header & detail
-        model.Void(request.UserId, voidAt, request.Reason, allowsVoid);
+        // Domain method memeriksa TglSerah, allowsVoid & isRegKeluar dan menerapkan soft-void pada header & detail
+        model.Void(request.UserId, voidAt, request.Reason, allowsVoid, isRegKeluar);
+
+        using var scope = new TransactionScope(
+            TransactionScopeOption.Required,
+            TransactionScopeAsyncFlowOption.Enabled);
 
         // Jika terdapat link pembebanan billing rawat inap, picu pembatalan di Tata Rekening
         if (!string.IsNullOrWhiteSpace(model.TrsChargeId))
@@ -853,6 +1763,8 @@ public class PenjualanVoidHandler : IRequestHandler<PenjualanVoidCmd, Unit>
         }
 
         _penjualanRepo.SaveChanges(model);
+        scope.Complete();
+
         return Task.FromResult(Unit.Value);
     }
 }
@@ -889,6 +1801,309 @@ public class PenjualanUpdateHandoverInfoHandler : IRequestHandler<PenjualanUpdat
 
         _penjualanRepo.SaveChanges(model);
         return Task.FromResult(Unit.Value);
+    }
+}
+
+/// <summary>
+/// Handler pembaruan in-place transaksi penjualan farmasi dengan validasi mutabilitas,
+/// pelestarian harga snapshot pada item eksisting, dan sinkronisasi ta_trs_billing.
+/// </summary>
+public class PenjualanUpdateHandler : IRequestHandler<PenjualanUpdateCmd, PenjualanDetailResponse>
+{
+    private readonly IPenjualanRepo _penjualanRepo;
+    private readonly ITataRekeningInvoicePermissionPort _permissionPort;
+    private readonly ITrkTarifPricingPort _pricingPort;
+    private readonly ITrkBillingChargePort _billingChargePort;
+    private readonly IAptAuthorizationPolicy _auth;
+    private readonly IRegRepo? _regRepo;
+    private readonly ITglJamProvider? _tglJamProvider;
+    private readonly IRegistrasiStatusPort? _registrasiStatusPort;
+
+    public PenjualanUpdateHandler(
+        IPenjualanRepo penjualanRepo,
+        ITataRekeningInvoicePermissionPort permissionPort,
+        ITrkTarifPricingPort pricingPort,
+        ITrkBillingChargePort billingChargePort,
+        IAptAuthorizationPolicy auth,
+        IRegRepo? regRepo = null,
+        ITglJamProvider? tglJamProvider = null,
+        IRegistrasiStatusPort? registrasiStatusPort = null)
+    {
+        _penjualanRepo = penjualanRepo;
+        _permissionPort = permissionPort;
+        _pricingPort = pricingPort;
+        _billingChargePort = billingChargePort;
+        _auth = auth;
+        _regRepo = regRepo;
+        _tglJamProvider = tglJamProvider;
+        _registrasiStatusPort = registrasiStatusPort;
+    }
+
+    public async Task<PenjualanDetailResponse> Handle(PenjualanUpdateCmd request, CancellationToken cancellationToken)
+    {
+        _auth.AssertCommandAllowed(nameof(PenjualanUpdateCmd), request.UserId);
+        Guard.Against.NullOrWhiteSpace(request.PenjualanId, nameof(request.PenjualanId));
+
+        if (request.Items == null || request.Items.Count == 0)
+            throw new ApotekDomainException("Transaksi penjualan wajib memiliki minimal satu baris item.");
+
+        var modelOpt = _penjualanRepo.LoadEntity(new PenjualanKey(request.PenjualanId));
+        if (!modelOpt.HasValue)
+            throw new KeyNotFoundException($"Transaksi penjualan '{request.PenjualanId}' tidak ditemukan.");
+
+        var model = modelOpt.Value;
+        var allowsModification = _permissionPort.AllowsModification(model.TrsChargeId);
+        var isRegKeluar = !string.IsNullOrWhiteSpace(model.RegId)
+            && (_registrasiStatusPort?.IsRegKeluar(model.RegId) ?? false);
+
+        if (!model.CanBeModified(allowsModification, isRegKeluar))
+        {
+            model.Update(Array.Empty<PenjualanItemModel>(), allowsModification, isRegKeluar: isRegKeluar);
+        }
+
+        var isRanap = !string.IsNullOrWhiteSpace(model.TrsChargeId);
+        if (!isRanap && _regRepo != null && !string.IsNullOrWhiteSpace(model.RegId))
+        {
+            var regOpt = _regRepo.LoadEntity(RegModel.Key(model.RegId));
+            if (regOpt.HasValue)
+                isRanap = regOpt.Value.JenisReg == JenisRegEnum.RegInap;
+        }
+
+        var tipeJaminanId = string.IsNullOrWhiteSpace(model.TipeJaminanId) ? "00000" : model.TipeJaminanId;
+        var pricingDate = _tglJamProvider?.Now ?? model.PenjualanDate;
+        var domainItems = new List<PenjualanItemModel>();
+        int noUrut = 1;
+
+        foreach (var item in request.Items)
+        {
+            if (item.IsRacik)
+            {
+                if (item.RacikComponents == null || item.RacikComponents.Count == 0)
+                    throw new ApotekDomainException("Item racikan wajib memiliki minimal satu komponen bahan.");
+
+                var parentBrgId = string.IsNullOrWhiteSpace(item.BrgId) ? "RACIK" : item.BrgId;
+                var parentItemId = $"{model.PenjualanId}{noUrut:D3}";
+                var racikFee = item.CustomFee ?? _pricingPort.GetBiayaPerResepR(tipeJaminanId, isRanap);
+                var racikNilaiKlaim = string.Equals(tipeJaminanId, "JKN00", StringComparison.OrdinalIgnoreCase)
+                    ? racikFee
+                    : 0m;
+
+                domainItems.Add(PenjualanItemModel.Create(
+                    noUrut: noUrut++,
+                    penjualanItemId: parentItemId,
+                    brgId: parentBrgId,
+                    brgName: item.BrgName,
+                    satuanId: item.SatuanId,
+                    satuanName: item.SatuanName,
+                    qty: item.Qty,
+                    hargaSatuan: 0m,
+                    diskon: 0m,
+                    biaya: 0m,
+                    taxProsen: item.CustomTaxProsen ?? 0m,
+                    taxRupiah: 0m,
+                    fee: racikFee,
+                    etiket: item.Etiket,
+                    etiketQty: item.EtiketQty,
+                    etiketHari: item.EtiketHari,
+                    etiketKdPakai: item.EtiketKdPakai,
+                    etiketCatatan: item.EtiketCatatan,
+                    isRacik: true,
+                    isKomponen: false,
+                    racikId: "",
+                    isBeliBebas: model.JenisPenjualan == JenisPenjualanEnum.WalkInOTC,
+                    nilaiKlaim: racikNilaiKlaim));
+
+                foreach (var comp in item.RacikComponents)
+                {
+                    var compItemId = $"{model.PenjualanId}{noUrut:D3}";
+                    domainItems.Add(BuildUpdatedLineItem(
+                        noUrut: noUrut++,
+                        penjualanItemId: compItemId,
+                        brgId: comp.BrgId,
+                        brgName: comp.BrgName,
+                        satuanId: comp.SatuanId,
+                        satuanName: comp.SatuanName,
+                        qty: comp.Qty,
+                        tipeJaminanId: tipeJaminanId,
+                        pricingDate: pricingDate,
+                        isRanap: isRanap,
+                        customHargaSatuan: comp.CustomHargaSatuan,
+                        customDiskon: comp.CustomDiskon,
+                        customBiaya: comp.CustomBiaya,
+                        customTaxProsen: comp.CustomTaxProsen,
+                        fee: 0m,
+                        etiket: "",
+                        etiketQty: 0m,
+                        etiketHari: 0m,
+                        etiketKdPakai: "",
+                        etiketCatatan: comp.EtiketCatatan,
+                        isRacik: false,
+                        isKomponen: true,
+                        racikId: parentItemId,
+                        isBeliBebas: model.JenisPenjualan == JenisPenjualanEnum.WalkInOTC));
+                }
+
+                continue;
+            }
+
+            var itemId = $"{model.PenjualanId}{noUrut:D3}";
+            domainItems.Add(BuildUpdatedLineItem(
+                noUrut: noUrut++,
+                penjualanItemId: itemId,
+                brgId: item.BrgId,
+                brgName: item.BrgName,
+                satuanId: item.SatuanId,
+                satuanName: item.SatuanName,
+                qty: item.Qty,
+                tipeJaminanId: tipeJaminanId,
+                pricingDate: pricingDate,
+                isRanap: isRanap,
+                customHargaSatuan: item.CustomHargaSatuan,
+                customDiskon: item.CustomDiskon,
+                customBiaya: item.CustomBiaya,
+                customTaxProsen: item.CustomTaxProsen,
+                fee: item.CustomFee ?? 0m,
+                etiket: item.Etiket,
+                etiketQty: item.EtiketQty,
+                etiketHari: item.EtiketHari,
+                etiketKdPakai: item.EtiketKdPakai,
+                etiketCatatan: item.EtiketCatatan,
+                isRacik: false,
+                isKomponen: item.IsKomponen,
+                racikId: item.RacikId,
+                isBeliBebas: model.JenisPenjualan == JenisPenjualanEnum.WalkInOTC));
+        }
+
+        model.Update(
+            items: domainItems,
+            tataRekeningAllows: allowsModification,
+            dokterId: request.DokterId,
+            pasienName: request.PasienName,
+            pasienAlamat: request.PasienAlamat,
+            pasienKota: request.PasienKota,
+            sex: request.Sex,
+            diskonLain: request.DiskonLain,
+            biayaLain: request.BiayaLain,
+            pembulatan: request.Pembulatan,
+            isRegKeluar: isRegKeluar);
+
+        using var trans = TransHelper.NewScope();
+        _penjualanRepo.SaveChanges(model);
+
+        if (!string.IsNullOrWhiteSpace(model.TrsChargeId))
+        {
+            var chargeReq = new TrkBillingChargeRequest(
+                PenjualanId: model.PenjualanId,
+                RegId: model.RegId,
+                LayananId: model.LayananId,
+                KelasId: model.KelasId,
+                PetugasId: request.UserId,
+                TransactionDate: pricingDate,
+                SubTotal: model.SumSubTotal,
+                Diskon: model.DiskonLain,
+                Biaya: model.BiayaLain + model.SumBiaya,
+                Tax: model.SumTaxRupiah,
+                Total: model.GrandTotal,
+                Keterangan: $"Penjualan Farmasi ({model.PenjualanId})");
+
+            await _billingChargePort.UpdateBillingChargeAsync(model.TrsChargeId, chargeReq, cancellationToken);
+        }
+
+        trans.Complete();
+
+        return PenjualanDetailResponse.FromModel(model, isBillingClosed: false, isRegKeluar: false);
+    }
+
+    private PenjualanItemModel BuildUpdatedLineItem(
+        int noUrut,
+        string penjualanItemId,
+        string brgId,
+        string brgName,
+        string satuanId,
+        string satuanName,
+        decimal qty,
+        string tipeJaminanId,
+        DateTime pricingDate,
+        bool isRanap,
+        decimal? customHargaSatuan,
+        decimal? customDiskon,
+        decimal? customBiaya,
+        decimal? customTaxProsen,
+        decimal fee,
+        string etiket,
+        decimal etiketQty,
+        decimal etiketHari,
+        string etiketKdPakai,
+        string etiketCatatan,
+        bool isRacik,
+        bool isKomponen,
+        string racikId,
+        bool isBeliBebas)
+    {
+        decimal hargaSatuan;
+        decimal diskon;
+        decimal biaya;
+
+        if (customHargaSatuan.HasValue)
+        {
+            hargaSatuan = customHargaSatuan.Value;
+            diskon = customDiskon ?? 0m;
+            biaya = customBiaya ?? 0m;
+        }
+        else
+        {
+            TrkTarifItemPricingResult pricing;
+            try
+            {
+                pricing = _pricingPort.CalculateItemPrice(new TrkTarifItemPricingRequest(
+                    BrgId: brgId,
+                    TipeJaminanId: tipeJaminanId,
+                    TransactionDate: pricingDate,
+                    Qty: qty,
+                    SatuanId: satuanId,
+                    IsRanap: isRanap));
+            }
+            catch (Exception ex) when (ex is HnaNotFoundException or KeyNotFoundException)
+            {
+                throw new ApotekDomainException(
+                    $"Harga jual tidak tersedia untuk barang '{brgId}' - {brgName}. " +
+                    $"Tetapkan Harga Jual Fix atau terbitkan batch HNA terlebih dahulu.");
+            }
+
+            hargaSatuan = pricing.HargaSatuan;
+            diskon = customDiskon ?? Math.Round(qty * hargaSatuan * pricing.DiskonPersen / 100m, 2);
+            biaya = customBiaya ?? pricing.BiayaPerObat_r;
+        }
+
+        var taxProsen = customTaxProsen ?? 0m;
+        var nilaiKlaim = string.Equals(tipeJaminanId, "JKN00", StringComparison.OrdinalIgnoreCase)
+            ? (qty * hargaSatuan - diskon + biaya + fee)
+            : 0m;
+
+        return PenjualanItemModel.Create(
+            noUrut: noUrut,
+            penjualanItemId: penjualanItemId,
+            brgId: brgId,
+            brgName: brgName,
+            satuanId: satuanId,
+            satuanName: satuanName,
+            qty: qty,
+            hargaSatuan: hargaSatuan,
+            diskon: diskon,
+            biaya: biaya,
+            taxProsen: taxProsen,
+            taxRupiah: 0m,
+            fee: fee,
+            etiket: etiket,
+            etiketQty: etiketQty,
+            etiketHari: etiketHari,
+            etiketKdPakai: etiketKdPakai,
+            etiketCatatan: etiketCatatan,
+            isRacik: isRacik,
+            isKomponen: isKomponen,
+            racikId: racikId,
+            isBeliBebas: isBeliBebas,
+            nilaiKlaim: nilaiKlaim);
     }
 }
 

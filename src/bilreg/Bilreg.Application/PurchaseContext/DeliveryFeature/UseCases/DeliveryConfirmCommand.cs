@@ -86,6 +86,16 @@ public class DeliveryConfirmHandler : IRequestHandler<DeliveryConfirmCommand, De
         if (!model.ListItem.Any())
             throw new InvalidOperationException("Tidak dapat mengonfirmasi dokumen yang tidak memiliki item.");
 
+        foreach (var item in model.ListItem.Where(x => x.Inspection.QtyDiterima > 0))
+        {
+            var trimmedBatch = (item.NoBatch ?? string.Empty).Trim();
+            if (trimmedBatch.Length > 15)
+            {
+                throw new InvalidOperationException(
+                    $"Nomor batch '{trimmedBatch}' untuk barang '{item.Brg.BrgId}' melebihi batas maksimal 15 karakter ({trimmedBatch.Length} karakter). Perbarui draf terlebih dahulu sebelum konfirmasi.");
+            }
+        }
+
         // 4. Validate Surat Jalan Uniqueness (TD-06)
         var isUnique = _deliveryValidationDal.IsSuratJalanUnique(model.Supplier.PartnerId, model.SuratJalanNo, model.DeliveryOrderId);
         if (!isUnique)
@@ -162,6 +172,7 @@ public class DeliveryConfirmHandler : IRequestHandler<DeliveryConfirmCommand, De
         using var trans = TransHelper.NewScope();
 
         // 6a. Post Goods Receipt Consequence (UC-STL-001) for each item with QtyDiterima > 0
+        var sentStockKeys = new HashSet<(string BrgId, DateTime TglEd, string NoBatch, decimal Hpp)>();
         foreach (var item in model.ListItem)
         {
             if (item.Inspection.QtyDiterima > 0)
@@ -171,7 +182,7 @@ public class DeliveryConfirmHandler : IRequestHandler<DeliveryConfirmCommand, De
                     ? 0m
                     : (item.Harga - item.Diskon) / konversi;
                 var qtyPersediaan = item.Inspection.QtyDiterima * konversi;
-                var itemPoId = !string.IsNullOrWhiteSpace(item.Inspection.PoId) ? item.Inspection.PoId : poId;
+                var itemPoId = poId;
 
                 var matchedQuota = (item.Inspection.PoNoUrut > 0
                     ? poQuotas.FirstOrDefault(q => q.NoUrut == item.Inspection.PoNoUrut)
@@ -180,6 +191,9 @@ public class DeliveryConfirmHandler : IRequestHandler<DeliveryConfirmCommand, De
                 var satuanPersediaan = konversi > 1
                     ? (!string.IsNullOrWhiteSpace(matchedQuota?.SatuanKecilId) ? matchedQuota.SatuanKecilId : item.Satuan.SatuanId)
                     : item.Satuan.SatuanId;
+
+                var normalizedBatch = (item.NoBatch ?? string.Empty).Trim().ToUpperInvariant();
+                var allowAdditiveLine = !sentStockKeys.Add((item.Brg.BrgId, item.TglEd, normalizedBatch, hpp));
 
                 var stockCmd = new PostGoodsReceiptConsequenceCommand(
                     BrgId: item.Brg.BrgId,
@@ -193,7 +207,8 @@ public class DeliveryConfirmHandler : IRequestHandler<DeliveryConfirmCommand, De
                     TglEd: item.TglEd,
                     PoReffId: string.IsNullOrWhiteSpace(itemPoId) ? null : itemPoId,
                     NoBatch: item.NoBatch,
-                    SatuanId: satuanPersediaan);
+                    SatuanId: satuanPersediaan,
+                    AllowAdditiveLine: allowAdditiveLine);
 
                 var stockResult = await _mediator.Send(stockCmd, cancellationToken);
                 if (stockResult == null || stockResult.Outcome == PostGoodsReceiptOutcomeEnum.AbortedInconsistent)
@@ -214,7 +229,7 @@ public class DeliveryConfirmHandler : IRequestHandler<DeliveryConfirmCommand, De
             var lineGroups = nonBonusItems
                 .GroupBy(x =>
                 {
-                    var targetPoId = !string.IsNullOrWhiteSpace(x.Inspection.PoId) ? x.Inspection.PoId : poId;
+                    var targetPoId = poId;
                     var noUrut = x.Inspection.PoNoUrut;
                     if (noUrut <= 0)
                     {

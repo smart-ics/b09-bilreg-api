@@ -22,7 +22,12 @@ public record OrderTdkDto(
     string LayananName,
     string TarifId,
     string TarifName,
+    int Qty,
     string FreeTextOrder,
+    string ChartId,
+    string ChartOrderId,
+    string ReffId,
+    int NoUrut,
     int StatusOrder,
     string CrtUser, DateTime CrtDate, string UpdUser,
     DateTime UpdDate, string VodUser, DateTime VodDate,
@@ -39,7 +44,13 @@ public record OrderTdkDto(
             
             model.DokterOrder.PpaId, model.DokterOrder.PpaName, 
             model.Layanan.LayananId, model.Layanan.LayananName,
-            model.Tarif.TarifId, model.Tarif.TarifName, model.FreeTextOrder,
+            model.Tarif.TarifId, model.Tarif.TarifName,
+            model.Qty,
+            model.FreeTextOrder,
+            model.ChartId,
+            model.ChartOrderId,
+            model.ReffId,
+            model.NoUrut,
             (int)model.StatusOrder,
             //      audit-trail
             model.AuditTrail.Created.UserId, model.AuditTrail.Created.Timestamp,
@@ -58,15 +69,19 @@ public record OrderTdkDto(
         var vod = new AuditInfoType(VodUser, VodDate);
         var auditTrail = new AuditTrailType(crt, upd, vod);
 
-        var pasien = new PasienReff(PasienId, PasienName, DateOnly.Parse(TglLahir), Gender);
-        var reg = new RegReff(RegId, PasienId, PasienName);
-        var ppa = new PpaReff(PpaId, PpaName);
-        var layanan = new LayananReff(LayananId, LayananName);
-        var tarif = new TarifReff(TarifId, TarifName);
+        var tglLahir = DateOnly.TryParse(TglLahir, out var parsedDate) ? parsedDate : DateOnly.MinValue;
+        var pasien = new PasienReff(PasienId ?? string.Empty, PasienName ?? string.Empty, tglLahir, Gender ?? string.Empty);
+        var reg = new RegReff(RegId ?? string.Empty, PasienId ?? string.Empty, PasienName ?? string.Empty);
+        var ppa = new PpaReff(PpaId ?? string.Empty, PpaName ?? string.Empty);
+        var layanan = new LayananReff(LayananId ?? string.Empty, LayananName ?? string.Empty);
+        var tarif = new TarifReff(TarifId ?? string.Empty, TarifName ?? string.Empty);
         
-        var result = new OrderTdkModel(OrderTdkId, OrderTdkDate, 
+        var result = new OrderTdkModel(
+            OrderTdkId, OrderTdkDate, 
             pasien, reg, ppa, layanan, 
-            tarif, FreeTextOrder, (StatusOrderEnum)StatusOrder, auditTrail);
+            tarif, Qty, FreeTextOrder,
+            ChartId, ChartOrderId, ReffId, NoUrut,
+            (StatusOrderEnum)StatusOrder, auditTrail);
         return result;
     }
 }

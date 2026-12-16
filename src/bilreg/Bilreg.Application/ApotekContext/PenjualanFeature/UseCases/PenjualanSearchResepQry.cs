@@ -1,8 +1,12 @@
 using Ardalis.GuardClauses;
+using Bilreg.Application.AdmisiContext.RegFeature;
 using Bilreg.Application.ApotekContext.QueueFeature;
 using Bilreg.Application.ApotekContext.TelaahResepFeature;
 using Bilreg.Application.SalesContext.ResepFeature;
+using Bilreg.Application.SalesContext.ResepFeature.UseCases;
+using Bilreg.Domain.AdmisiContext.RegFeature;
 using Bilreg.Domain.ApotekContext.PenjualanFeature;
+using Nuna.Lib.ValidationHelper;
 using Bilreg.Domain.ApotekContext.QueueFeature;
 using Bilreg.Domain.ApotekContext.TelaahResepFeature;
 using Bilreg.Domain.SalesContext.ResepFeature;
@@ -13,7 +17,7 @@ namespace Bilreg.Application.ApotekContext.PenjualanFeature.UseCases;
 #region Query DTOs
 
 /// <summary>
-/// Query pencarian universal e-resep aktif hari ini yang belum tertagih (TD-05).
+/// Query pencarian universal e-resep aktif hari ini (termasuk status tertagih/belum tertagih) (TD-05).
 /// Mendukung multi-parameter: No RM, No Registrasi, Nama Pasien, No Resep.
 /// </summary>
 public record PenjualanSearchResepQry(
@@ -22,7 +26,7 @@ public record PenjualanSearchResepQry(
 ) : IRequest<IReadOnlyList<PenjualanSearchResepResponse>>;
 
 /// <summary>
-/// Respons detail data resep e-resep beserta status telaah klinis terkini dan info antrean.
+/// Respons detail data resep e-resep beserta status telaah klinis terkini, info antrean, dan status penagihan.
 /// </summary>
 public record PenjualanSearchResepResponse(
     string ResepId,
@@ -57,8 +61,17 @@ public record PenjualanSearchResepResponse(
     int NoUrut,
     bool PasienHadir,
     DateTime? PasienHadirAt,
+    // Status Penagihan
+    bool IsBilled,
     // Daftar Rincian Obat
-    IReadOnlyList<PenjualanSearchResepItemResponse> Items
+    IReadOnlyList<PenjualanSearchResepItemResponse> Items,
+    // Konteks Registrasi & Depo Stok (I0312)
+    string TipeJaminanId = "00000",
+    string TipeJaminanName = "Umum",
+    string KelasId = "3",
+    bool IsRanap = false,
+    string LayananStokId = "",
+    string LayananStokName = ""
 );
 
 /// <summary>
@@ -78,7 +91,8 @@ public record PenjualanSearchResepItemResponse(
     string AcceptedBrgId,
     string AcceptedBrgName,
     decimal AcceptedQty,
-    string Reason
+    string Reason,
+    IReadOnlyList<ResepGetListItemRacikResponse> ListItemRacik
 );
 
 #endregion
@@ -86,7 +100,7 @@ public record PenjualanSearchResepItemResponse(
 #region Query Handler
 
 /// <summary>
-/// Handler untuk query pencarian universal e-resep aktif belum tertagih.
+/// Handler untuk query pencarian universal e-resep aktif beserta status penagihan.
 /// </summary>
 public class PenjualanSearchResepHandler : IRequestHandler<PenjualanSearchResepQry, IReadOnlyList<PenjualanSearchResepResponse>>
 {
@@ -94,40 +108,72 @@ public class PenjualanSearchResepHandler : IRequestHandler<PenjualanSearchResepQ
     private readonly IPenjualanRepo _penjualanRepo;
     private readonly ITelaahResepRepo _telaahRepo;
     private readonly IPharmacyQueueMappingRepo _mappingRepo;
+    private readonly ITglJamProvider _tglJamProvider;
+    private readonly IRegRepo? _regRepo;
 
     public PenjualanSearchResepHandler(
         IResepRepo resepRepo,
         IPenjualanRepo penjualanRepo,
         ITelaahResepRepo telaahRepo,
-        IPharmacyQueueMappingRepo mappingRepo)
+        IPharmacyQueueMappingRepo mappingRepo,
+        ITglJamProvider tglJamProvider,
+        IRegRepo? regRepo = null)
     {
         _resepRepo = resepRepo;
         _penjualanRepo = penjualanRepo;
         _telaahRepo = telaahRepo;
         _mappingRepo = mappingRepo;
+        _tglJamProvider = tglJamProvider;
+        _regRepo = regRepo;
     }
 
     public Task<IReadOnlyList<PenjualanSearchResepResponse>> Handle(PenjualanSearchResepQry request, CancellationToken cancellationToken)
     {
-        var targetDate = request.Date ?? DateOnly.FromDateTime(DateTime.Today);
-        var reseps = _resepRepo.SearchActiveUnbilled(request.Query ?? string.Empty, targetDate);
-
-        var result = new List<PenjualanSearchResepResponse>();
-
-        foreach (var resep in reseps)
+        var targetDate = request.Date;
+        if (string.IsNullOrWhiteSpace(request.Query) && !targetDate.HasValue)
         {
-            if (resep.IsVoid)
-                continue;
+            targetDate = DateOnly.FromDateTime(_tglJamProvider.Now);
+        }
+        var activeReseps = _resepRepo.SearchActive(request.Query ?? string.Empty, targetDate)
+            .Where(x => !x.IsVoid)
+            .ToList();
 
-            // Pastikan belum tertagih pada tb_trs_dobill_umum
-            var existingSales = _penjualanRepo.ListByResep(resep.ResepId)
-                .Where(x => !x.IsVoid)
-                .ToList();
-            if (existingSales.Count > 0)
-                continue;
+        if (activeReseps.Count == 0)
+            return Task.FromResult<IReadOnlyList<PenjualanSearchResepResponse>>([]);
+
+        var resepIds = activeReseps.Select(x => x.ResepId).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var billedSet = _penjualanRepo.ListBilledResepIds(resepIds);
+        var telaahMap = _telaahRepo.LoadByReseps(resepIds);
+        var mappingMap = _mappingRepo.ListByDemands(
+            [QueueDemandKindEnum.Resep, QueueDemandKindEnum.ResepKerja],
+            resepIds);
+
+        var regMap = new Dictionary<string, RegModel>(StringComparer.OrdinalIgnoreCase);
+        if (_regRepo is not null)
+        {
+            var distinctRegIds = activeReseps
+                .Select(x => x.Register.RegId)
+                .Where(id => !string.IsNullOrWhiteSpace(id) && id != "-")
+                .Distinct(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var regId in distinctRegIds)
+            {
+                var regOpt = _regRepo.LoadEntity(RegModel.Key(regId));
+                if (regOpt.HasValue)
+                    regMap[regId] = regOpt.Value;
+            }
+        }
+
+        var result = new List<PenjualanSearchResepResponse>(activeReseps.Count);
+
+        foreach (var resep in activeReseps)
+        {
+            // Cek status penagihan pada tb_trs_dobill_umum (non-void)
+            bool isBilled = billedSet is not null
+                ? billedSet.Contains(resep.ResepId)
+                : _penjualanRepo.ListByResep(resep.ResepId).Any(x => !x.IsVoid);
 
             // Pemuatan status telaah klinis terkini
-            var telaahOpt = _telaahRepo.LoadByResep(resep.ResepId);
             string telaahResepId = "";
             int? telaahStatus = null;
             string telaahStatusDesc = "Belum Ditelaah";
@@ -137,9 +183,19 @@ public class PenjualanSearchResepHandler : IRequestHandler<PenjualanSearchResepQ
             bool canEstablishSalesOrder = false;
             TelaahResepModel? telaahModel = null;
 
-            if (telaahOpt.HasValue)
+            if (telaahMap is not null)
             {
-                telaahModel = telaahOpt.Value;
+                telaahMap.TryGetValue(resep.ResepId, out telaahModel);
+            }
+            else
+            {
+                var telaahOpt = _telaahRepo.LoadByResep(resep.ResepId);
+                if (telaahOpt.HasValue)
+                    telaahModel = telaahOpt.Value;
+            }
+
+            if (telaahModel is not null)
+            {
                 telaahResepId = telaahModel.TelaahResepId;
                 telaahStatus = (int)telaahModel.TelaahStatus;
                 pharmacistId = telaahModel.PharmacistId;
@@ -159,18 +215,27 @@ public class PenjualanSearchResepHandler : IRequestHandler<PenjualanSearchResepQ
             }
 
             // Pemuatan info kaitan antrean fisik
-            var mappingOpt = _mappingRepo.GetByDemand(QueueDemandKindEnum.Resep, resep.ResepId);
-            if (!mappingOpt.HasValue)
-                mappingOpt = _mappingRepo.GetByDemand(QueueDemandKindEnum.ResepKerja, resep.ResepId);
-
             string antrianId = "";
             int noUrut = 0;
             bool pasienHadir = false;
             DateTime? pasienHadirAt = null;
 
-            if (mappingOpt.HasValue)
+            QueueMappingModel? mapping = null;
+            if (mappingMap is not null)
             {
-                var mapping = mappingOpt.Value;
+                mappingMap.TryGetValue(resep.ResepId, out mapping);
+            }
+            else
+            {
+                var mappingOpt = _mappingRepo.GetByDemand(QueueDemandKindEnum.Resep, resep.ResepId);
+                if (!mappingOpt.HasValue)
+                    mappingOpt = _mappingRepo.GetByDemand(QueueDemandKindEnum.ResepKerja, resep.ResepId);
+                if (mappingOpt.HasValue)
+                    mapping = mappingOpt.Value;
+            }
+
+            if (mapping is not null)
+            {
                 antrianId = mapping.AntrianId;
                 noUrut = mapping.NoUrut;
                 pasienHadir = mapping.PasienHadir;
@@ -213,6 +278,25 @@ public class PenjualanSearchResepHandler : IRequestHandler<PenjualanSearchResepQ
                     }
                 }
 
+                // Map ListItemRacik to ResepGetListItemRacikResponse
+                IReadOnlyList<ResepGetListItemRacikResponse> listItemRacik = Array.Empty<ResepGetListItemRacikResponse>();
+                if (obat.IsRacik)
+                {
+                    listItemRacik = obat.ListItemRacik
+                        .OrderBy(x => x.NoUrut)
+                        .Select(itemRacik => new ResepGetListItemRacikResponse(
+                            itemRacik.NoUrut,
+                            itemRacik.Brg.BrgId,
+                            itemRacik.Brg.BrgName,
+                            itemRacik.Satuan.SatuanId,
+                            itemRacik.Satuan.SatuanName,
+                            itemRacik.Qty,
+                            itemRacik.Dosis,
+                            itemRacik.DosisTxt
+                        ))
+                        .ToList();
+                }
+
                 items.Add(new PenjualanSearchResepItemResponse(
                     NoUrut: obat.NoUrut,
                     BrgId: obat.Brg.BrgId,
@@ -227,9 +311,24 @@ public class PenjualanSearchResepHandler : IRequestHandler<PenjualanSearchResepQ
                     AcceptedBrgId: acceptedBrgId,
                     AcceptedBrgName: acceptedBrgName,
                     AcceptedQty: acceptedQty,
-                    Reason: reason
+                    Reason: reason,
+                    ListItemRacik: listItemRacik
                 ));
             }
+
+            regMap.TryGetValue(resep.Register.RegId, out var regModel);
+            var tipeJaminanId = !string.IsNullOrWhiteSpace(regModel?.TipeJaminan?.TipeJaminanId)
+                ? regModel.TipeJaminan.TipeJaminanId
+                : "00000";
+            var tipeJaminanName = !string.IsNullOrWhiteSpace(regModel?.TipeJaminan?.TipeJaminanName)
+                ? regModel.TipeJaminan.TipeJaminanName
+                : "Umum";
+            var kelasId = !string.IsNullOrWhiteSpace(regModel?.Kelas?.KelasId)
+                ? regModel.Kelas.KelasId
+                : "3";
+            var isRanap = regModel != null && regModel.JenisReg == JenisRegEnum.RegInap;
+            var layananStokId = resep.LayananStok?.LayananId ?? "";
+            var layananStokName = resep.LayananStok?.LayananName ?? "";
 
             result.Add(new PenjualanSearchResepResponse(
                 ResepId: resep.ResepId,
@@ -262,7 +361,14 @@ public class PenjualanSearchResepHandler : IRequestHandler<PenjualanSearchResepQ
                 NoUrut: noUrut,
                 PasienHadir: pasienHadir,
                 PasienHadirAt: pasienHadirAt,
-                Items: items
+                IsBilled: isBilled,
+                Items: items,
+                TipeJaminanId: tipeJaminanId,
+                TipeJaminanName: tipeJaminanName,
+                KelasId: kelasId,
+                IsRanap: isRanap,
+                LayananStokId: layananStokId,
+                LayananStokName: layananStokName
             ));
         }
 

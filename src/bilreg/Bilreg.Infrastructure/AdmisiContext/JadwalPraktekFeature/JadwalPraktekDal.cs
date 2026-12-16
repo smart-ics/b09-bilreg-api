@@ -24,10 +24,10 @@ public class JadwalPraktekDal
         const string sql = """
             INSERT INTO BILRG_JadwalPraktek(
                 JadwalPraktekId, DokterId, LayananId, RuangId, 
-                Hari, JamMulai, JamSelesai, MaxPasien, AntrianPattern)
+                Hari, JamMulai, JamSelesai, MaxPasien, AntrianPattern, JadwalCode)
             VALUES (
                 @JadwalPraktekId, @DokterId, @LayananId, @RuangId, 
-                @Hari, @JamMulai, @JamSelesai, @MaxPasien, @AntrianPattern)
+                @Hari, @JamMulai, @JamSelesai, @MaxPasien, @AntrianPattern, @JadwalCode)
             """;
 
         var dp = new DynamicParameters();
@@ -40,6 +40,7 @@ public class JadwalPraktekDal
         dp.AddParam("@JamSelesai", dto.JamSelesai, SqlDbType.VarChar);
         dp.AddParam("@MaxPasien", dto.MaxPasien, SqlDbType.Int);
         dp.AddParam("@AntrianPattern", dto.AntrianPattern, SqlDbType.VarChar);
+        dp.AddParam("@JadwalCode", dto.JadwalCode ?? string.Empty, SqlDbType.VarChar);
 
         using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
         conn.Execute(sql, dp);
@@ -105,7 +106,10 @@ public class JadwalPraktekDal
         const string sql = """
             SELECT
                aa.JadwalPraktekId, aa.DokterId, aa.LayananId, aa.RuangId,
-               aa.Hari, aa.JamMulai, aa.JamSelesai, aa.MaxPasien, aa.AntrianPattern,
+               aa.Hari,
+               LEFT(CONVERT(VARCHAR(8), aa.JamMulai, 108), 5) AS JamMulai,
+               LEFT(CONVERT(VARCHAR(8), aa.JamSelesai, 108), 5) AS JamSelesai,
+               aa.MaxPasien, aa.AntrianPattern,
                ISNULL(bb.fs_nm_peg, '-') AS DokterName,
                ISNULL(cc.fs_nm_layanan, '-') AS LayananName,
                ISNULL(cc.fs_kd_layanan_dk,'') AS LayananDkId,
@@ -113,7 +117,8 @@ public class JadwalPraktekDal
                ISNULL(ee.GroupSpesialisId,'') AS GroupSpesialisId,
                ISNULL(ff.GroupSpesialisName,'') AS GroupSpesialisName,
                ISNULL(gg.RuangName,'') AS RuangName, 
-               ISNULL(gg.PrefixAntrian,'') AS PrefixAntrian
+               ISNULL(gg.PrefixAntrian,'') AS PrefixAntrian,
+               aa.JadwalCode
             FROM 
                BILRG_JadwalPraktek aa
                LEFT JOIN td_peg bb ON aa.DokterId = bb.fs_kd_peg
@@ -138,7 +143,10 @@ public class JadwalPraktekDal
         const string sql = """
             SELECT
                aa.JadwalPraktekId, aa.DokterId, aa.LayananId, aa.RuangId,
-               aa.Hari, aa.JamMulai, aa.JamSelesai, aa.MaxPasien, aa.AntrianPattern,
+               aa.Hari,
+               LEFT(CONVERT(VARCHAR(8), aa.JamMulai, 108), 5) AS JamMulai,
+               LEFT(CONVERT(VARCHAR(8), aa.JamSelesai, 108), 5) AS JamSelesai,
+               aa.MaxPasien, aa.AntrianPattern,
                ISNULL(bb.fs_nm_peg, '-') AS DokterName,
                ISNULL(cc.fs_nm_layanan, '-') AS LayananName,
                ISNULL(cc.fs_kd_layanan_dk,'') AS LayananDkId,
@@ -146,7 +154,8 @@ public class JadwalPraktekDal
                ISNULL(ee.GroupSpesialisId,'') AS GroupSpesialisId,
                ISNULL(ff.GroupSpesialisName,'') AS GroupSpesialisName,
                ISNULL(gg.RuangName,'') AS RuangName, 
-               ISNULL(gg.PrefixAntrian,'') AS PrefixAntrian
+               ISNULL(gg.PrefixAntrian,'') AS PrefixAntrian,
+               aa.JadwalCode
             FROM 
                BILRG_JadwalPraktek aa
                LEFT JOIN td_peg bb ON aa.DokterId = bb.fs_kd_peg
@@ -172,7 +181,10 @@ public class JadwalPraktekDal
         const string sql = """
             SELECT
                aa.JadwalPraktekId, aa.DokterId, aa.LayananId, aa.RuangId,
-               aa.Hari, aa.JamMulai, aa.JamSelesai, aa.MaxPasien, aa.AntrianPattern,
+               aa.Hari,
+               LEFT(CONVERT(VARCHAR(8), aa.JamMulai, 108), 5) AS JamMulai,
+               LEFT(CONVERT(VARCHAR(8), aa.JamSelesai, 108), 5) AS JamSelesai,
+               aa.MaxPasien, aa.AntrianPattern,
                ISNULL(bb.fs_nm_peg, '-') AS DokterName,
                ISNULL(cc.fs_nm_layanan, '-') AS LayananName,
                ISNULL(cc.fs_kd_layanan_dk,'') AS LayananDkId,
@@ -180,7 +192,8 @@ public class JadwalPraktekDal
                ISNULL(ee.GroupSpesialisId,'') AS GroupSpesialisId,
                ISNULL(ff.GroupSpesialisName,'') AS GroupSpesialisName,
                ISNULL(gg.RuangName,'') AS RuangName, 
-               ISNULL(gg.PrefixAntrian,'') AS PrefixAntrian
+               ISNULL(gg.PrefixAntrian,'') AS PrefixAntrian,
+               aa.JadwalCode
             FROM 
                BILRG_JadwalPraktek aa
                LEFT JOIN td_peg bb ON aa.DokterId = bb.fs_kd_peg
@@ -206,7 +219,10 @@ public class JadwalPraktekDal
         const string sql = """
             SELECT
                aa.JadwalPraktekId, aa.DokterId, aa.LayananId, aa.RuangId,
-               aa.Hari, aa.JamMulai, aa.JamSelesai, aa.MaxPasien, aa.AntrianPattern,
+               aa.Hari,
+               LEFT(CONVERT(VARCHAR(8), aa.JamMulai, 108), 5) AS JamMulai,
+               LEFT(CONVERT(VARCHAR(8), aa.JamSelesai, 108), 5) AS JamSelesai,
+               aa.MaxPasien, aa.AntrianPattern,
                ISNULL(bb.fs_nm_peg, '-') AS DokterName,
                ISNULL(cc.fs_nm_layanan, '-') AS LayananName,
                ISNULL(cc.fs_kd_layanan_dk,'') AS LayananDkId,
@@ -214,7 +230,8 @@ public class JadwalPraktekDal
                ISNULL(ee.GroupSpesialisId,'') AS GroupSpesialisId,
                ISNULL(ff.GroupSpesialisName,'') AS GroupSpesialisName,
                ISNULL(gg.RuangName,'') AS RuangName, 
-               ISNULL(gg.PrefixAntrian,'') AS PrefixAntrian
+               ISNULL(gg.PrefixAntrian,'') AS PrefixAntrian,
+               aa.JadwalCode
             FROM 
                BILRG_JadwalPraktek aa
                LEFT JOIN td_peg bb ON aa.DokterId = bb.fs_kd_peg
@@ -236,7 +253,10 @@ public class JadwalPraktekDal
         const string sql = """
             SELECT
                aa.JadwalPraktekId, aa.DokterId, aa.LayananId, aa.RuangId,
-               aa.Hari, aa.JamMulai, aa.JamSelesai, aa.MaxPasien, aa.AntrianPattern,
+               aa.Hari,
+               LEFT(CONVERT(VARCHAR(8), aa.JamMulai, 108), 5) AS JamMulai,
+               LEFT(CONVERT(VARCHAR(8), aa.JamSelesai, 108), 5) AS JamSelesai,
+               aa.MaxPasien, aa.AntrianPattern,
                ISNULL(bb.fs_nm_peg, '-') AS DokterName,
                ISNULL(cc.fs_nm_layanan, '-') AS LayananName,
                ISNULL(cc.fs_kd_layanan_dk,'') AS LayananDkId,
@@ -244,7 +264,8 @@ public class JadwalPraktekDal
                ISNULL(ee.GroupSpesialisId,'') AS GroupSpesialisId,
                ISNULL(ff.GroupSpesialisName,'') AS GroupSpesialisName,
                ISNULL(gg.RuangName,'') AS RuangName, 
-               ISNULL(gg.PrefixAntrian,'') AS PrefixAntrian
+               ISNULL(gg.PrefixAntrian,'') AS PrefixAntrian,
+               aa.JadwalCode
             FROM 
                BILRG_JadwalPraktek aa
                LEFT JOIN td_peg bb ON aa.DokterId = bb.fs_kd_peg
@@ -270,7 +291,10 @@ public class JadwalPraktekDal
         const string sql = """
             SELECT
                aa.JadwalPraktekId, aa.DokterId, aa.LayananId, aa.RuangId,
-               aa.Hari, aa.JamMulai, aa.JamSelesai, aa.MaxPasien, aa.AntrianPattern,
+               aa.Hari,
+               LEFT(CONVERT(VARCHAR(8), aa.JamMulai, 108), 5) AS JamMulai,
+               LEFT(CONVERT(VARCHAR(8), aa.JamSelesai, 108), 5) AS JamSelesai,
+               aa.MaxPasien, aa.AntrianPattern,
                ISNULL(bb.fs_nm_peg, '-') AS DokterName,
                ISNULL(cc.fs_nm_layanan, '-') AS LayananName,
                ISNULL(cc.fs_kd_layanan_dk,'') AS LayananDkId,
@@ -278,7 +302,8 @@ public class JadwalPraktekDal
                ISNULL(ee.GroupSpesialisId,'') AS GroupSpesialisId,
                ISNULL(ff.GroupSpesialisName,'') AS GroupSpesialisName,
                ISNULL(gg.RuangName,'') AS RuangName, 
-               ISNULL(gg.PrefixAntrian,'') AS PrefixAntrian
+               ISNULL(gg.PrefixAntrian,'') AS PrefixAntrian,
+               aa.JadwalCode
             FROM 
                BILRG_JadwalPraktek aa
                LEFT JOIN td_peg bb ON aa.DokterId = bb.fs_kd_peg

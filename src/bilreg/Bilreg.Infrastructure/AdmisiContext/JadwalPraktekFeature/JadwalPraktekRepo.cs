@@ -88,7 +88,8 @@ public class JadwalPraktekRepo : IJadwalPraktekRepo
             x.JadwalPraktekId, x.DokterId, x.LayananId, x.RuangId, (int)x.Hari, x.JamMulai, x.JamSelesai, 
             (int)x.MaxPasien, x.AntrianPattern, 
             x.DokterName, x.LayananName, x.LayananDkId, x.LayananDkName, 
-            x.GroupSpesialisId, x.GroupSpesialisName, x.RuangName, x.PrefixAntrian))?.ToList()??[];
+            x.GroupSpesialisId, x.GroupSpesialisName, x.RuangName, x.PrefixAntrian,
+            x.JadwalCode))?.ToList()??[];
         listDto.ForEach(x => _dal.Insert(x));
     }
 }
