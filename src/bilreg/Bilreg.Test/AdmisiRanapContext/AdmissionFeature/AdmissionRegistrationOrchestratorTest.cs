@@ -1245,7 +1245,7 @@ public class AdmissionRegistrationOrchestratorTest
 
         response.RegId.Should().NotBeNullOrWhiteSpace();
         harness.EmrOpnameGateway.Verify(
-            x => x.RealizeAsync("OPN-EMR-001", response.RegId, CancellationToken.None),
+            x => x.RealizeAsync(harness.Order.InpatientOrderId, response.RegId, CancellationToken.None),
             Times.Once);
     }
 
@@ -1262,7 +1262,7 @@ public class AdmissionRegistrationOrchestratorTest
 
         response.RegId.Should().NotBeNullOrWhiteSpace();
         harness.EmrOpnameGateway.Verify(
-            x => x.RealizeAsync("OPN-EMR-002", response.RegId, CancellationToken.None),
+            x => x.RealizeAsync(harness.Order.InpatientOrderId, response.RegId, CancellationToken.None),
             Times.Once);
     }
 
@@ -1280,7 +1280,7 @@ public class AdmissionRegistrationOrchestratorTest
 
         response.RegId.Should().NotBeNullOrWhiteSpace();
         harness.EmrOpnameGateway.Verify(
-            x => x.RealizeAsync("OPN-EMR-003", response.RegId, CancellationToken.None),
+            x => x.RealizeAsync(harness.Order.InpatientOrderId, response.RegId, CancellationToken.None),
             Times.Once);
     }
 
@@ -1326,7 +1326,7 @@ public class AdmissionRegistrationOrchestratorTest
         harness.SavedOrder.Should().NotBeNull();
         harness.SavedOrder!.FulfilledRegId.Should().Be(response.RegId);
         harness.EmrOpnameGateway.Verify(
-            x => x.RealizeAsync("OPN-EMR-005", response.RegId, CancellationToken.None),
+            x => x.RealizeAsync(harness.Order.InpatientOrderId, response.RegId, CancellationToken.None),
             Times.Once);
     }
 

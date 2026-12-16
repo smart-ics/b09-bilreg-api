@@ -486,7 +486,7 @@ public class AdmissionRegistrationOrchestrator : IAdmissionRegistrationOrchestra
 
         try
         {
-            await _emrOpnameGateway.RealizeAsync(order.ExternalReferenceId, regId, cancellationToken);
+            await _emrOpnameGateway.RealizeAsync(order.InpatientOrderId, regId, cancellationToken);
         }
         catch (Exception ex)
         {
