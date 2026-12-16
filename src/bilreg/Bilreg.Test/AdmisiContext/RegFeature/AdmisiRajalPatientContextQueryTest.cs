@@ -843,4 +843,62 @@ public class AdmisiRajalPatientContextQueryTest
             AuditTrailType.Default,
             ExtAppReffType.Default,
             CoverageInfoType.Default);
+
+    [Fact]
+    public async Task PatientAndBooking_WithMultiLineAddress_NormalizesLocalityWithoutPlaceholders()
+    {
+        var patient = PatientView() with
+        {
+            Person = PatientView().Person with
+            {
+                Alamat = new AlamatType(
+                    ["  Jl. Merdeka No. 10 ", "-", "  ", "RT 01/RW 02  "],
+                    "BANDUNG",
+                    "40111")
+            }
+        };
+        var booking = Booking("BO1", "ANI", "0812") with
+        {
+            Person = Booking("BO1", "ANI", "0812").Person with
+            {
+                Alamat = new AlamatType(
+                    ["Jl. Sudirman No. 5", " - ", "", "Kec. Coblong"],
+                    "BANDUNG",
+                    "40132")
+            }
+        };
+        var pasienRepo = new Mock<IPasienRepo>();
+        pasienRepo.Setup(x => x.SearchPasien("ANI")).Returns([patient]);
+        pasienRepo.Setup(x => x.SearchPasienByPhone(It.IsAny<string>())).Returns([]);
+        var bookingRepo = new Mock<IBookingRepo>();
+        bookingRepo.Setup(x => x.ListDataTglBerobat(It.IsAny<Periode>())).Returns([booking]);
+        var sut = Handler(bookingRepo: bookingRepo, pasienRepo: pasienRepo);
+
+        var result = await sut.Handle(
+            new AdmisiRajalPatientContextSearchQuery("ANI", "2026-07-25"),
+            default);
+
+        result.Patients.Items.Single().Locality.Should().Be("Jl. Merdeka No. 10 RT 01/RW 02");
+        result.Bookings.Items.Single().Locality.Should().Be("Jl. Sudirman No. 5 Kec. Coblong");
+    }
+
+    [Fact]
+    public async Task PatientAndBooking_WithDefaultAlamat_ReturnsNullLocality()
+    {
+        var patient = PatientView();
+        var booking = Booking("BO1", "ANI", "0812");
+        var pasienRepo = new Mock<IPasienRepo>();
+        pasienRepo.Setup(x => x.SearchPasien("ANI")).Returns([patient]);
+        pasienRepo.Setup(x => x.SearchPasienByPhone(It.IsAny<string>())).Returns([]);
+        var bookingRepo = new Mock<IBookingRepo>();
+        bookingRepo.Setup(x => x.ListDataTglBerobat(It.IsAny<Periode>())).Returns([booking]);
+        var sut = Handler(bookingRepo: bookingRepo, pasienRepo: pasienRepo);
+
+        var result = await sut.Handle(
+            new AdmisiRajalPatientContextSearchQuery("ANI", "2026-07-25"),
+            default);
+
+        result.Patients.Items.Single().Locality.Should().BeNull();
+        result.Bookings.Items.Single().Locality.Should().BeNull();
+    }
 }
