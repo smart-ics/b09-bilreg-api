@@ -66,6 +66,12 @@ public interface ITrkTarifPricingPort
     /// tanpa memerlukan <c>BrgId</c> master barang.
     /// </summary>
     decimal GetBiayaPerResepR(string tipeJaminanId, bool isRanap = false);
+
+    /// <summary>
+    /// Mengambil persentase pajak penjualan (<c>TaxPersen</c>) dari master <c>TipeHarga</c>
+    /// berdasarkan tipe jaminan dan status rawat inap.
+    /// </summary>
+    decimal GetTaxPersen(string tipeJaminanId, bool isRanap = false);
 }
 
 /// <summary>
@@ -84,6 +90,9 @@ public class FailClosedTrkTarifPricingPort : ITrkTarifPricingPort
 
     public decimal GetBiayaPerResepR(string tipeJaminanId, bool isRanap = false)
         => throw new InvalidOperationException($"ITrkTarifPricingPort adapter is not configured. Unable to resolve BiayaPerResep_R for TipeJaminanId '{tipeJaminanId}'.");
+
+    public decimal GetTaxPersen(string tipeJaminanId, bool isRanap = false)
+        => throw new InvalidOperationException($"ITrkTarifPricingPort adapter is not configured. Unable to resolve TaxPersen for TipeJaminanId '{tipeJaminanId}'.");
 
     public TrkTarifRoundingResult CalculateRounding(
         decimal totalBeforeRounding,
