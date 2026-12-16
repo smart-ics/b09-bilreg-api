@@ -73,4 +73,51 @@ public class KasirReceiptContextDal : IKasirReceiptContextDal
         var result = conn.ExecuteScalar<string?>(sql, dp);
         return string.IsNullOrWhiteSpace(result) ? "UMUM/MANDIRI" : result.Trim();
     }
+
+    public IReadOnlyDictionary<string, KasirRegContextDto> GetRegContexts(IEnumerable<string> regIds)
+    {
+        const int batchSize = 500;
+
+        var distinctRegIds = (regIds ?? Enumerable.Empty<string>())
+            .Where(id => !string.IsNullOrWhiteSpace(id))
+            .Select(id => id.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        var result = new Dictionary<string, KasirRegContextDto>(StringComparer.OrdinalIgnoreCase);
+        if (distinctRegIds.Count == 0)
+            return result;
+
+        const string sql = """
+            SELECT
+                RTRIM(reg.fs_kd_reg) AS RegId,
+                ISNULL(RTRIM(lay.fs_nm_layanan), '') AS LayananName,
+                ISNULL(NULLIF(RTRIM(tj.fs_nm_tipe_jaminan), ''), 'UMUM/MANDIRI') AS TipeJaminanName
+            FROM ta_registrasi reg WITH (NOLOCK)
+            LEFT JOIN ta_layanan lay WITH (NOLOCK) ON reg.fs_kd_layanan = lay.fs_kd_layanan
+            LEFT JOIN ta_tipe_jaminan tj WITH (NOLOCK) ON reg.fs_kd_tipe_jaminan = tj.fs_kd_tipe_jaminan
+            WHERE reg.fs_kd_reg IN @RegIds
+            """;
+
+        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
+        foreach (var chunk in distinctRegIds.Chunk(batchSize))
+        {
+            var rows = conn.Query<KasirRegContextDto>(sql, new { RegIds = chunk });
+            foreach (var row in rows)
+            {
+                if (string.IsNullOrWhiteSpace(row.RegId))
+                    continue;
+
+                var regId = row.RegId.Trim();
+                result[regId] = new KasirRegContextDto(
+                    RegId: regId,
+                    LayananName: row.LayananName?.Trim() ?? string.Empty,
+                    TipeJaminanName: string.IsNullOrWhiteSpace(row.TipeJaminanName)
+                        ? "UMUM/MANDIRI"
+                        : row.TipeJaminanName.Trim());
+            }
+        }
+
+        return result;
+    }
 }

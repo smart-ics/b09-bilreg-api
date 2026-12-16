@@ -84,6 +84,14 @@ public class GetKasirShiftClosingReportQueryTest
         _trsKasirRepoMock.Setup(x => x.ListByShift(shift.ShiftId)).Returns(new[] { trsTunai, trsKeluarTunai, trsQris, trsVoid });
         _receiptContextDalMock.Setup(x => x.GetNamaLoket("LOKET-01")).Returns("Loket Rawat Jalan");
         _receiptContextDalMock.Setup(x => x.GetNamaShift("1")).Returns("Shift Pagi");
+        _receiptContextDalMock.Setup(x => x.GetRegContexts(It.IsAny<IEnumerable<string>>()))
+            .Returns(new Dictionary<string, KasirRegContextDto>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["REG01"] = new("REG01", "Poli Umum", "UMUM/MANDIRI"),
+                ["REG02"] = new("REG02", "Poli Gigi", "BPJS KESEHATAN"),
+                ["REG03"] = new("REG03", "IGD", "ASURANSI"),
+                ["REG04"] = new("REG04", "Poli Anak", "UMUM/MANDIRI"),
+            });
 
         // Act
         var response = await _sut.Handle(new GetKasirShiftClosingReportQuery(shift.ShiftId), CancellationToken.None);
@@ -120,10 +128,20 @@ public class GetKasirShiftClosingReportQueryTest
             .Should().Be(new KasirPaymentMethodSummaryDto(KasirConst.MetodeBayarDebit, 0m, 0, 0m, 0));
 
         response.DaftarTransaksi.Should().HaveCount(4);
-        response.DaftarTransaksi[0].TrsKasirId.Should().Be(trsVoid.TrsKasirId);
-        response.DaftarTransaksi[1].TrsKasirId.Should().Be(trsQris.TrsKasirId);
-        response.DaftarTransaksi[2].TrsKasirId.Should().Be(trsKeluarTunai.TrsKasirId);
-        response.DaftarTransaksi[3].TrsKasirId.Should().Be(trsTunai.TrsKasirId);
+        response.DaftarTransaksi[0].TrsKasirId.Should().Be(trsTunai.TrsKasirId);
+        response.DaftarTransaksi[0].LayananName.Should().Be("Poli Umum");
+        response.DaftarTransaksi[0].TipeJaminanName.Should().Be("UMUM/MANDIRI");
+        response.DaftarTransaksi[1].TrsKasirId.Should().Be(trsKeluarTunai.TrsKasirId);
+        response.DaftarTransaksi[1].LayananName.Should().Be("IGD");
+        response.DaftarTransaksi[1].TipeJaminanName.Should().Be("ASURANSI");
+        response.DaftarTransaksi[2].TrsKasirId.Should().Be(trsQris.TrsKasirId);
+        response.DaftarTransaksi[2].LayananName.Should().Be("Poli Gigi");
+        response.DaftarTransaksi[2].TipeJaminanName.Should().Be("BPJS KESEHATAN");
+        response.DaftarTransaksi[3].TrsKasirId.Should().Be(trsVoid.TrsKasirId);
+        response.DaftarTransaksi[3].LayananName.Should().Be("Poli Anak");
+        response.DaftarTransaksi[3].TipeJaminanName.Should().Be("UMUM/MANDIRI");
+
+        _receiptContextDalMock.Verify(x => x.GetRegContexts(It.IsAny<IEnumerable<string>>()), Times.Once);
     }
 
     [Fact]
@@ -168,6 +186,94 @@ public class GetKasirShiftClosingReportQueryTest
         response.NamaKasir.Should().Be("KASIR-99");
         response.NamaLoket.Should().BeEmpty();
         response.NamaShift.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task GivenTransactionsWithRegContexts_WhenHandle_ThenEnrichesInSingleBatchWithFallbacks()
+    {
+        // Arrange
+        var shift = KasirShiftModel.OpenShift("1", "KASIR-01", "LOKET-01", 100_000m, OpenTime);
+        var trs1 = TrsKasirModel.CreateTerimaKas(
+            shift.ShiftId, "KASIR-01", "REG01", "P01", "Pasien A", "ORD01", "Bayar 1", 50_000m,
+            new[] { TrsKasirPaymentType.Create(KasirConst.MetodeBayarTunai, 50_000m, 0m) }, OpenTime.AddMinutes(10));
+        var trs2 = TrsKasirModel.CreateTerimaKas(
+            shift.ShiftId, "KASIR-01", "REG01", "P01", "Pasien A", "ORD02", "Bayar 2", 25_000m,
+            new[] { TrsKasirPaymentType.Create(KasirConst.MetodeBayarTunai, 25_000m, 0m) }, OpenTime.AddMinutes(20));
+        var trsMissingReg = TrsKasirModel.CreateTerimaKas(
+            shift.ShiftId, "KASIR-01", "REG_NOT_FOUND", "P02", "Pasien B", "ORD03", "Bayar 3", 30_000m,
+            new[] { TrsKasirPaymentType.Create(KasirConst.MetodeBayarTunai, 30_000m, 0m) }, OpenTime.AddMinutes(30));
+        var trsEmptyReg = TrsKasirModel.CreateTerimaKas(
+            shift.ShiftId, "KASIR-01", "   ", "P03", "Pasien C", "ORD04", "Bayar 4", 15_000m,
+            new[] { TrsKasirPaymentType.Create(KasirConst.MetodeBayarTunai, 15_000m, 0m) }, OpenTime.AddMinutes(40));
+
+        IEnumerable<string>? capturedRegIds = null;
+        _kasirShiftRepoMock.Setup(x => x.GetKey(shift.ShiftId)).Returns(shift);
+        _trsKasirRepoMock.Setup(x => x.ListByShift(shift.ShiftId))
+            .Returns(new[] { trsEmptyReg, trs2, trsMissingReg, trs1 });
+        _receiptContextDalMock
+            .Setup(x => x.GetRegContexts(It.IsAny<IEnumerable<string>>()))
+            .Callback<IEnumerable<string>>(ids => capturedRegIds = ids.ToList())
+            .Returns(new Dictionary<string, KasirRegContextDto>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["REG01"] = new("REG01", "Poli Penyakit Dalam", "BPJS KESEHATAN")
+            });
+
+        // Act
+        var response = await _sut.Handle(new GetKasirShiftClosingReportQuery(shift.ShiftId), CancellationToken.None);
+
+        // Assert
+        capturedRegIds.Should().BeEquivalentTo(new[] { "REG01", "REG_NOT_FOUND" });
+        _receiptContextDalMock.Verify(x => x.GetRegContexts(It.IsAny<IEnumerable<string>>()), Times.Once);
+
+        response.DaftarTransaksi.Should().HaveCount(4);
+        response.DaftarTransaksi[0].TrsKasirId.Should().Be(trs1.TrsKasirId);
+        response.DaftarTransaksi[0].LayananName.Should().Be("Poli Penyakit Dalam");
+        response.DaftarTransaksi[0].TipeJaminanName.Should().Be("BPJS KESEHATAN");
+
+        response.DaftarTransaksi[1].TrsKasirId.Should().Be(trs2.TrsKasirId);
+        response.DaftarTransaksi[1].LayananName.Should().Be("Poli Penyakit Dalam");
+        response.DaftarTransaksi[1].TipeJaminanName.Should().Be("BPJS KESEHATAN");
+
+        response.DaftarTransaksi[2].TrsKasirId.Should().Be(trsMissingReg.TrsKasirId);
+        response.DaftarTransaksi[2].LayananName.Should().BeEmpty();
+        response.DaftarTransaksi[2].TipeJaminanName.Should().BeEmpty();
+
+        response.DaftarTransaksi[3].TrsKasirId.Should().Be(trsEmptyReg.TrsKasirId);
+        response.DaftarTransaksi[3].LayananName.Should().BeEmpty();
+        response.DaftarTransaksi[3].TipeJaminanName.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task GivenSameTimestampAndNullReceiptContextDal_WhenHandle_ThenOrdersByTrsKasirIdAscWithEmptyContext()
+    {
+        // Arrange
+        var shift = KasirShiftModel.OpenShift("1", "KASIR-01", "LOKET-01", 100_000m, OpenTime);
+        var sameTime = OpenTime.AddHours(1);
+        var trsA = TrsKasirModel.CreateTerimaKas(
+            shift.ShiftId, "KASIR-01", "REG01", "P01", "Pasien A", "ORD01", "Bayar A", 10_000m,
+            new[] { TrsKasirPaymentType.Create(KasirConst.MetodeBayarTunai, 10_000m, 0m) }, sameTime);
+        var trsB = TrsKasirModel.CreateTerimaKas(
+            shift.ShiftId, "KASIR-01", "REG02", "P02", "Pasien B", "ORD02", "Bayar B", 20_000m,
+            new[] { TrsKasirPaymentType.Create(KasirConst.MetodeBayarTunai, 20_000m, 0m) }, sameTime);
+
+        var expectedFirstId = string.CompareOrdinal(trsA.TrsKasirId, trsB.TrsKasirId) <= 0 ? trsA.TrsKasirId : trsB.TrsKasirId;
+        var expectedSecondId = expectedFirstId == trsA.TrsKasirId ? trsB.TrsKasirId : trsA.TrsKasirId;
+
+        _kasirShiftRepoMock.Setup(x => x.GetKey(shift.ShiftId)).Returns(shift);
+        _trsKasirRepoMock.Setup(x => x.ListByShift(shift.ShiftId)).Returns(new[] { trsB, trsA });
+
+        var sutWithoutDal = new GetKasirShiftClosingReportHandler(
+            _kasirShiftRepoMock.Object,
+            _trsKasirRepoMock.Object);
+
+        // Act
+        var response = await sutWithoutDal.Handle(new GetKasirShiftClosingReportQuery(shift.ShiftId), CancellationToken.None);
+
+        // Assert
+        response.DaftarTransaksi.Should().HaveCount(2);
+        response.DaftarTransaksi[0].TrsKasirId.Should().Be(expectedFirstId);
+        response.DaftarTransaksi[1].TrsKasirId.Should().Be(expectedSecondId);
+        response.DaftarTransaksi.Should().OnlyContain(x => x.LayananName == "" && x.TipeJaminanName == "");
     }
 
     [Fact]

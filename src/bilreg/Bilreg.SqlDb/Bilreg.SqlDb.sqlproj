@@ -144,6 +144,7 @@
     <Folder Include="RadContext\RadOwareFeature\" />
     <Folder Include="PurchaseContext\" />
     <Folder Include="PurchaseContext\DeliveryFeature\" />
+    <Folder Include="PurchaseContext\ReturBeliFeature\" />
   </ItemGroup>
   <ItemGroup>
     <None Include="BedUsageContext\KamarOperasiFeature\BILRG_OpCase.sql" />
@@ -510,5 +511,7 @@
     <Build Include="InventoryContext\ConfigFeature\BILRG_GudangFarConfig.sql" />
     <None Include="InventoryContext\ConfigFeature\BILRG_GudangFarConfig_Create_Idempotent.sql" />
     <Build Include="PurchaseContext\DeliveryFeature\BILRG_DoInspeksi.sql" />
+    <Build Include="PurchaseContext\ReturBeliFeature\BILRG_ReturBeli.sql" />
+    <Build Include="PurchaseContext\ReturBeliFeature\BILRG_ReturBeliItem.sql" />
   </ItemGroup>
 </Project>

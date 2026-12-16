@@ -19,9 +19,17 @@ public record TransaksiKasirSummaryDto(
     string Keterangan,
     decimal TotalNilai,
     string StatusTrs,
-    bool IsVoid)
+    bool IsVoid,
+    string LayananName = "",
+    string TipeJaminanName = "")
 {
-    public static TransaksiKasirSummaryDto FromModel(TrsKasirModel model) => new(
+    public static TransaksiKasirSummaryDto FromModel(TrsKasirModel model)
+        => FromModel(model, string.Empty, string.Empty);
+
+    public static TransaksiKasirSummaryDto FromModel(
+        TrsKasirModel model,
+        string layananName,
+        string tipeJaminanName) => new(
         TrsKasirId: model.TrsKasirId,
         TglTrs: model.TglTrs,
         JamTrs: model.JamTrs,
@@ -34,7 +42,9 @@ public record TransaksiKasirSummaryDto(
         Keterangan: model.Keterangan,
         TotalNilai: model.TotalNilai,
         StatusTrs: model.StatusTrs,
-        IsVoid: model.IsVoid);
+        IsVoid: model.IsVoid,
+        LayananName: layananName ?? string.Empty,
+        TipeJaminanName: tipeJaminanName ?? string.Empty);
 }
 
 public class GetTransaksiKasirByShiftHandler : IRequestHandler<GetTransaksiKasirByShiftQuery, IEnumerable<TransaksiKasirSummaryDto>>
