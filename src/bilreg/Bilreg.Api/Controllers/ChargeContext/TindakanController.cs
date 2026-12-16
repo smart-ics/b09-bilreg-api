@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using Bilreg.Api.Helpers;
 using Bilreg.Application.BedUsageContext.BhpRanapFeature.UseCases;
 using Bilreg.Application.ChargeContext.TindakanFeature.UseCases;
@@ -91,6 +92,45 @@ public class TindakanController : Controller
     [NonAction]
     public Task<IActionResult> ListTindakanJual(string regId) => ListTdkJual(regId);
     
+    [HttpPost("create-by-order")]
+    public async Task<IActionResult> CreateByOrder([FromBody] TdkCreateTindakanByOrderReq req)
+    {
+        var uid = ResolveUserId(req.UserId);
+
+        var cmd = req with { UserId = uid };
+        var result = await _mediator.Send(cmd);
+        return Ok(new JSendOk(result));
+    }
+
+    [HttpGet("order/list/{regId}")]
+    public async Task<IActionResult> ListOrder(string regId, [FromQuery] string? layananId = null)
+    {
+        var query = new OrderTdkListQuery(regId, layananId ?? "");
+        var result = await _mediator.Send(query);
+        return Ok(new JSendOk(result));
+    }
+
+    private string ResolveUserId(string? requestedUserId)
+    {
+        if (!string.IsNullOrWhiteSpace(requestedUserId))
+            return requestedUserId.Trim();
+
+        var candidates = new[]
+        {
+            User?.FindFirstValue("pegId"),
+            User?.FindFirstValue(ClaimTypes.NameIdentifier),
+            User?.Identity?.Name
+        };
+
+        foreach (var candidate in candidates)
+        {
+            if (!string.IsNullOrWhiteSpace(candidate))
+                return candidate.Trim();
+        }
+
+        return "admin";
+    }
+
     [HttpPatch("batal")]
     public async Task<IActionResult> Batal([FromBody] TindakanVoidRequest req)
     {

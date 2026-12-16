@@ -837,6 +837,46 @@ public class TdkSaveTindakanHandlerTest
             Times.Once);
     }
 
+    [Fact]
+    public async Task GivenManualTindakanUpdated_WhenSave_ThenPublishesTimelineRefreshHint()
+    {
+        // Arrange
+        SetupBasicMasterData();
+        const string existingTdkId = "TDK-SAVE-HINT";
+        var existing = CreateTindakan(existingTdkId, "REG-01");
+        _tindakanRepoMock.Setup(x => x.LoadEntity(It.Is<ITindakanKey>(k => k.TindakanId == existingTdkId)))
+            .Returns(MayBe.From(existing));
+
+        var publisherMock = new Mock<ITindakanTimelineRefreshPublisher>();
+        var sutWithPublisher = new TdkSaveTindakanHandler(
+            _tindakanRepoMock.Object,
+            _regRepoMock.Object,
+            _layananRepoMock.Object,
+            _nilaiTarifRepoMock.Object,
+            _komponenRepoMock.Object,
+            _ppaRepoMock.Object,
+            _tarifRepoMock.Object,
+            _jaminanRepoMock.Object,
+            _addBillAppServiceMock.Object,
+            _mapJaminanJkRepoMock.Object,
+            _jurnalRepoMock.Object,
+            _tglJamProviderMock.Object,
+            new NullBillingLockValidationService(),
+            timelineRefreshPublisher: publisherMock.Object);
+
+        var cmd = new TdkSaveTindakanCmd(
+            existingTdkId, "REG-01", "LYN-01", "NT-01", "USER-01",
+            [new TdkSaveTindakanPpaCmd("KOMP-01", "PPA-01")], 1);
+
+        // Act
+        await sutWithPublisher.Handle(cmd, CancellationToken.None);
+
+        // Assert
+        publisherMock.Verify(
+            x => x.PublishRefreshHint("REG-01", "LYN-01", "TindakanUpdated", It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
     private static TindakanModel CreateTindakan(string tindakanId, string regId, int qty = 1) =>
         new(
             tindakanId,

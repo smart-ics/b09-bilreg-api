@@ -17,6 +17,7 @@ public interface ITindakanDal :
     IListData<TindakanDto, IRegKey>
 {
     IEnumerable<TindakanJualDto> ListTdkJual(IRegKey regKey);
+    IEnumerable<string> ListPriorOrderItemIds(string regId);
 }
 
 public class TindakanDal : ITindakanDal
@@ -397,5 +398,24 @@ public class TindakanDal : ITindakanDal
 
         using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
         return conn.Read<TindakanJualDto>(sql, dp) ?? [];
+    }
+
+    public IEnumerable<string> ListPriorOrderItemIds(string regId)
+    {
+        const string sql = """
+            SELECT DISTINCT
+                LTRIM(RTRIM(OrderTdkId))
+            FROM
+                BILRG_Tindakan
+            WHERE
+                RegId = @RegId
+                AND LTRIM(RTRIM(ISNULL(OrderTdkId, ''))) <> ''
+            """;
+
+        var dp = new DynamicParameters();
+        dp.AddParam("@RegId", regId, SqlDbType.VarChar);
+
+        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
+        return conn.Read<string>(sql, dp) ?? [];
     }
 }

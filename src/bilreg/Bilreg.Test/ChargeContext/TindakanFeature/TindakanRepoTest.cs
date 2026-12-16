@@ -134,4 +134,19 @@ public class TindakanRepoTest
         list[0].Qty.Should().Be(3);
         list[0].PakaiBedId.Should().Be("BED-01");
     }
+
+    [Fact]
+    public void ListPriorOrderItemIds_ReturnsDistinctTrimmedNonEmptyOrderItemIds()
+    {
+        // Arrange
+        _tindakanDalMock.Setup(x => x.ListPriorOrderItemIds("REG01"))
+            .Returns([" COI-01 ", "COI-02", "coi-01", "", "   "]);
+
+        // Act
+        var result = _sut.ListPriorOrderItemIds("REG01").ToList();
+
+        // Assert
+        result.Should().HaveCount(2);
+        result.Should().Contain(["COI-01", "COI-02"]);
+    }
 }

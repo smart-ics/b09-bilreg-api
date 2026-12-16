@@ -76,6 +76,7 @@ public class TdkSaveTindakanHandler : IRequestHandler<TdkSaveTindakanCmd, TdkSav
     private readonly IEmrLabelOutboundEnqueueService? _emrLabelEnqueueService;
     private readonly ITindakanEmrLabelPayloadBuilder? _emrLabelPayloadBuilder;
     private readonly ICurrentUserContext? _currentUserContext;
+    private readonly ITindakanTimelineRefreshPublisher? _timelineRefreshPublisher;
 
     public TdkSaveTindakanHandler(ITindakanRepo tindakanRepo,
         IRegRepo regRepo, ILayananRepo layananRepo, INilaiTarifRepo nilaiTarifRepo,
@@ -94,7 +95,8 @@ public class TdkSaveTindakanHandler : IRequestHandler<TdkSaveTindakanCmd, TdkSav
         IGroupRekRepo? groupRekRepo = null,
         IEmrLabelOutboundEnqueueService? emrLabelEnqueueService = null,
         ITindakanEmrLabelPayloadBuilder? emrLabelPayloadBuilder = null,
-        ICurrentUserContext? currentUserContext = null)
+        ICurrentUserContext? currentUserContext = null,
+        ITindakanTimelineRefreshPublisher? timelineRefreshPublisher = null)
     {
         _tindakanRepo = tindakanRepo;
         _regRepo = regRepo;
@@ -118,6 +120,7 @@ public class TdkSaveTindakanHandler : IRequestHandler<TdkSaveTindakanCmd, TdkSav
         _emrLabelEnqueueService = emrLabelEnqueueService;
         _emrLabelPayloadBuilder = emrLabelPayloadBuilder;
         _currentUserContext = currentUserContext;
+        _timelineRefreshPublisher = timelineRefreshPublisher;
     }
 
     public TdkSaveTindakanHandler(ITindakanRepo tindakanRepo,
@@ -199,7 +202,8 @@ public class TdkSaveTindakanHandler : IRequestHandler<TdkSaveTindakanCmd, TdkSav
         var tdk = CreateOrEdit(tindakan, reg, layanan, nilaiTarif, listPpa, request.UserId, occurredAt, request.PakaiBedId, qty, request.IsDiskonDokter, diskonMap);
 
         //  WRITE
-        using var trans = TransHelper.NewScope();
+        using (var trans = TransHelper.NewScope())
+        {
 
         // 1. Reversal of old BOM effects (if any)
         if (_tindakanBarangRepo != null)
@@ -328,6 +332,16 @@ public class TdkSaveTindakanHandler : IRequestHandler<TdkSaveTindakanCmd, TdkSav
         }
 
         trans.Complete();
+        }
+
+        if (_timelineRefreshPublisher != null)
+        {
+            await _timelineRefreshPublisher.PublishRefreshHint(
+                tdk.Reg.RegId,
+                tdk.Layanan.LayananId,
+                "TindakanUpdated",
+                cancellationToken);
+        }
 
         //  RESPONSE
         return new TdkSaveTindakanRespose(tdk.TindakanId);

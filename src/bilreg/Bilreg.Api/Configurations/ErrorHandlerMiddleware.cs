@@ -65,6 +65,18 @@ public class ErrorHandlerMiddleware
                 }
             }
 
+            if (context.Response.HasStarted)
+            {
+                _logger.LogError(
+                    error,
+                    "Response has already started; cannot handle exception for {Method} {Path} | {ExceptionType}: {ExceptionMessage}",
+                    context.Request.Method,
+                    context.Request.Path.Value,
+                    error.GetType().FullName,
+                    error.Message);
+                throw;
+            }
+
             var response = context.Response;
             response.ContentType = "application/json";
 

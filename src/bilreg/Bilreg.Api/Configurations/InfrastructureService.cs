@@ -33,6 +33,8 @@ using Bilreg.Application.ApotekContext.StockPlanningFeature;
 using Bilreg.Application.ApotekContext.TelaahResepFeature;
 using Bilreg.Application.ApotekContext.WorklistFeature;
 using Bilreg.Api.Hubs;
+using Bilreg.Application.Shared.EmrOrderImpleFeature;
+using Bilreg.Infrastructure.Shared.EmrOrderImpleFeature;
 using Bilreg.Infrastructure.ApotekContext.ConfigFeature;
 using Bilreg.Infrastructure.ApotekContext.QueueFeature;
 using Bilreg.Infrastructure.ApotekContext.TelaahResepFeature;
@@ -242,6 +244,11 @@ public static class InfrastructureService
             .AddScoped<IEmrLabelOutboundEnqueueService, EmrLabelOutboundEnqueueService>()
             .AddScoped<IEmrLabelOutboundGateway, EmrLabelOutboundGateway>()
             .AddScoped<EmrLabelQueueProcessor>()
+            .AddScoped<IEmrOrderTdkGateway, EmrOrderTdkGateway>()
+            .AddScoped<IEmrOrderImpleOutboundQueueDal, EmrOrderImpleOutboundQueueDal>()
+            .AddScoped<IEmrOrderImpleOutboundQueueRepo, EmrOrderImpleOutboundQueueRepo>()
+            .AddScoped<IEmrOrderImpleOutboundEnqueueService, EmrOrderImpleOutboundEnqueueService>()
+            .AddScoped<EmrOrderImpleQueueProcessor>()
             .AddScoped<ITindakanEmrLabelUpdater, TindakanEmrLabelUpdater>()
             .AddScoped<ITindakanIgdEmrLabelUpdater, TindakanIgdEmrLabelUpdater>()
             .AddScoped<ILabResultEmrLabelUpdater, LabResultEmrLabelUpdater>()
@@ -273,6 +280,8 @@ public static class InfrastructureService
             .AddScoped<ITransferReceivableService, TransferReceivableService>()
             .AddScoped<IUsmanGetTokenService,  UsmanGetTokenService>()
             .AddScoped<IUsmanGetUserService, UsmanGetUserService>()
+            .AddScoped<IUsmanConsumerDal, UsmanConsumerDal>()
+            .AddScoped<IUsmanConsumerValidator, UsmanConsumerValidator>()
             .AddScoped<ISmassTokenService, SmassTokenService>()
             .AddScoped<ISmassAssessmentGateway, SmassAssessmentGateway>()
             .AddScoped<IEmrLabelGateway, EmrLabelGateway>()
@@ -323,6 +332,7 @@ public static class InfrastructureService
 
         services.AddHostedService<LabOwareOutboundWorker>();
         services.AddHostedService<EmrLabelOutboundWorker>();
+        services.AddHostedService<EmrOrderImpleOutboundWorker>();
 
         services
             .Configure<DatabaseOptions>(configuration.GetSection(DatabaseOptions.SECTION_NAME))
@@ -349,6 +359,7 @@ public static class InfrastructureService
             .Configure<IgdVisitOptions>(configuration.GetSection(IgdVisitOptions.SECTION_NAME))
             .Configure<OwareOptions>(configuration.GetSection(OwareOptions.SECTION_NAME))
             .Configure<GenericEmrLabelOutboundOptions>(configuration.GetSection(GenericEmrLabelOutboundOptions.SECTION_NAME))
+            .Configure<EmrOrderImpleOutboundOptions>(configuration.GetSection(EmrOrderImpleOutboundOptions.SECTION_NAME))
             .Configure<LabOptions>(configuration.GetSection(LabOptions.SECTION_NAME))
             .Configure<StockLedgerCoexistenceOptions>(
                 configuration.GetSection(StockLedgerCoexistenceOptions.SectionName));

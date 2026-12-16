@@ -11,6 +11,7 @@ public interface ITindakanRepo :
     IListData<TindakanView, IRegKey>
 {
     IEnumerable<TindakanJualView> ListDataTdkJual(IRegKey regKey);
+    IEnumerable<string> ListPriorOrderItemIds(string regId);
     void UpdatePetugas(string tindakanId, string ppaId, string userId);
     string GetPetugasName(string ppaId);
 }
