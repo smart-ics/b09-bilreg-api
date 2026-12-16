@@ -509,17 +509,145 @@ public class KasirOrderInboxDalTest
         }
     }
 
-    private static void InsertActiveRjRegistration(SqlConnection conn, string regId, string testDate)
+    [Fact]
+    public async Task ListOrderInbox_WhenActiveRjHasCaraBayarDk1_IncludesInSection4()
+    {
+        // Arrange
+        var testDate = "2026-11-11";
+        var regId = "RG" + Guid.NewGuid().ToString("N")[..8];
+        var billId = "BL" + Guid.NewGuid().ToString("N")[..8];
+
+        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
+
+        try
+        {
+            InsertActiveRjRegistration(conn, regId, testDate, tipeJaminanReg: "00000", tipeJaminanRegAktif: "00000");
+            InsertBillingItem(conn, billId, regId, testDate, 75000m, "Konsultasi RJ Umum");
+
+            // Act
+            var inbox = (await _sut.ListOrderInboxAsync(testDate)).ToList();
+
+            // Assert
+            var item = inbox.FirstOrDefault(x => x.RegId == regId);
+            item.Should().NotBeNull();
+            item!.Type.Should().Be("PENERIMAAN");
+            item.Subtype.Should().Be("Tagihan Layanan RJ/IGD");
+            item.TotalNilai.Should().Be(75000m);
+            item.Status.Should().Be("MENUNGGU_BAYAR");
+            item.UnitName.Should().Be("POLI UMUM");
+        }
+        finally
+        {
+            CleanupPartialPaymentTestData(conn, regId, string.Empty, [billId]);
+        }
+    }
+
+    [Theory]
+    [InlineData("JKN00", "JKN00")]
+    [InlineData("JKN00", "00000")]
+    public async Task ListOrderInbox_WhenActiveRjHasNonSelfPayJaminan_ExcludesFromSection4(
+        string regTipeJaminan, string regAktifTipeJaminan)
+    {
+        // Arrange
+        var testDate = "2026-11-11";
+        var regId = "RG" + Guid.NewGuid().ToString("N")[..8];
+        var billId = "BL" + Guid.NewGuid().ToString("N")[..8];
+
+        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
+
+        try
+        {
+            InsertActiveRjRegistration(
+                conn,
+                regId,
+                testDate,
+                tipeJaminanReg: regTipeJaminan,
+                tipeJaminanRegAktif: regAktifTipeJaminan);
+            InsertBillingItem(conn, billId, regId, testDate, 75000m, "Konsultasi RJ JKN");
+
+            // Act
+            var inbox = (await _sut.ListOrderInboxAsync(testDate)).ToList();
+
+            // Assert: Non-self-pay (fs_kd_cara_bayar_dk != '1') must NOT appear in Section 4
+            inbox.FirstOrDefault(x => x.RegId == regId && x.Subtype == "Tagihan Layanan RJ/IGD")
+                .Should().BeNull();
+        }
+        finally
+        {
+            CleanupPartialPaymentTestData(conn, regId, string.Empty, [billId]);
+        }
+    }
+
+    [Fact]
+    public async Task ListOrderInbox_WhenActiveRjNonSelfPayHasPendingDeposit_IncludesInSection2()
+    {
+        // Arrange
+        var testDate = "2026-11-11";
+        var regId = "RG" + Guid.NewGuid().ToString("N")[..8];
+        var depId = "DP" + Guid.NewGuid().ToString("N")[..8];
+
+        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
+
+        try
+        {
+            InsertActiveRjRegistration(
+                conn,
+                regId,
+                testDate,
+                tipeJaminanReg: "JKN00",
+                tipeJaminanRegAktif: "JKN00");
+
+            conn.Execute("""
+                INSERT INTO ta_trs_deposit (
+                    fs_kd_trs, fd_tgl_trs, fs_jam_trs, fs_kd_reg, fs_kd_layanan,
+                    fs_kd_petugas, fn_nilai_deposit, fn_total_bayar,
+                    fs_kd_petugas_kasir, fs_kd_trs_deposit_khusus, fd_tgl_void,
+                    crttgl, crtjam, crtusr
+                ) VALUES (
+                    @DepId, @TargetDate, '09:30:00', @RegId, '2RJ01',
+                    '', 300000, 0,
+                    '', '', '3000-01-01',
+                    @TargetDate, '09:30:00', 'TEST'
+                )
+                """, new { DepId = depId, RegId = regId, TargetDate = testDate });
+
+            // Act
+            var inbox = (await _sut.ListOrderInboxAsync(testDate)).ToList();
+
+            // Assert: Unpaid deposit on active RJ/IGD appears in Section 2
+            var item = inbox.FirstOrDefault(x => x.OrderId == depId);
+            item.Should().NotBeNull();
+            item!.Type.Should().Be("PENERIMAAN");
+            item.Subtype.Should().Be("Order Pembayaran Deposit");
+            item.TotalNilai.Should().Be(300000m);
+            item.Status.Should().Be("MENUNGGU_BAYAR");
+            item.RegId.Should().Be(regId);
+            item.UnitName.Should().Be("POLI UMUM");
+        }
+        finally
+        {
+            conn.Execute("DELETE FROM ta_trs_deposit WHERE fs_kd_trs = @DepId", new { DepId = depId });
+            conn.Execute("DELETE FROM BILRG_RegAktif WHERE RegId = @RegId", new { RegId = regId });
+            conn.Execute("DELETE FROM ta_registrasi WHERE fs_kd_reg = @RegId", new { RegId = regId });
+        }
+    }
+
+    private static void InsertActiveRjRegistration(
+        SqlConnection conn,
+        string regId,
+        string testDate,
+        string tipeJaminanReg = "",
+        string tipeJaminanRegAktif = "")
     {
         conn.Execute("""
-            INSERT INTO ta_registrasi (fs_kd_reg, fs_mr, fs_kd_layanan, fd_tgl_masuk, fd_tgl_keluar, fd_tgl_void)
-            VALUES (@RegId, '', '2RJ01', @TargetDate, '', '3000-01-01')
-            """, new { RegId = regId, TargetDate = testDate });
+            INSERT INTO ta_registrasi (fs_kd_reg, fs_mr, fs_kd_layanan, fs_kd_tipe_jaminan, fd_tgl_masuk, fd_tgl_keluar, fd_tgl_void)
+            VALUES (@RegId, '', '2RJ01', @TipeJaminanReg, @TargetDate, '', '3000-01-01')
+            """, new { RegId = regId, TipeJaminanReg = tipeJaminanReg, TargetDate = testDate });
 
         conn.Execute("""
             INSERT INTO BILRG_RegAktif (RegId, RegDate, PasienId, JenisReg, LayananId, DokterId, TipeJaminanId)
-            VALUES (@RegId, @TargetDate, '', '0', '2RJ01', '', '')
-            """, new { RegId = regId, TargetDate = testDate });
+            VALUES (@RegId, @TargetDate, '', '0', '2RJ01', '', @TipeJaminanRegAktif)
+            """, new { RegId = regId, TargetDate = testDate, TipeJaminanRegAktif = tipeJaminanRegAktif });
     }
 
     private static void InsertBillingItem(
