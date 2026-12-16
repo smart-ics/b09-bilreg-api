@@ -241,6 +241,35 @@ public class LabOrderDalTest
     }
 
     [Fact]
+    public void ItemDal_InsertAndListData_RoundTripsTerminologySnapshot()
+    {
+        using var trans = TransHelper.NewScope();
+        const string orderId = "LBO000000097";
+        _sut.Insert(FakerHeader(orderId));
+
+        var item = FakerItem(orderId) with
+        {
+            SpecimenId = "SPM-WB",
+            SnomedSpecimenCode = "119297000"
+        };
+
+        _itemDal.Insert([item]);
+        var items = _itemDal.ListData(LabOrderModel.Key(orderId)).ToList();
+        items.Should().HaveCount(1);
+        items[0].SpecimenId.Should().Be("SPM-WB");
+        items[0].SnomedSpecimenCode.Should().Be("119297000");
+
+        var compDal = new LabOrderItemComponentDal(Microsoft.Extensions.Options.Options.Create(new Bilreg.Infrastructure.Shared.Helpers.DatabaseOptions { ServerName = "dev.smart-ics.com", DbName = "HOSPITAL_PKL" }));
+        var comp = new LabOrderItemComponentDto(
+            orderId, 1, 1, "MLC0001", "HB", "Hemoglobin", 1, "g/dL", "12-16", 1, true, "718-7", "Quantitative");
+        compDal.Insert([comp]);
+        var comps = compDal.ListData(LabOrderModel.Key(orderId)).ToList();
+        comps.Should().HaveCount(1);
+        comps[0].LoincCode.Should().Be("718-7");
+        comps[0].LoincScale.Should().Be("Quantitative");
+    }
+
+    [Fact]
     public void Delete_RemovesHeader()
     {
         using var trans = TransHelper.NewScope();
