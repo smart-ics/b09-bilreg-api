@@ -969,6 +969,74 @@ public class PenjualanCommandTest
         child2.BrgId.Should().Be("BRG02");
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CreateWalkIn_throws_when_racik_has_no_components(bool useEmptyList)
+    {
+        // Arrange
+        var sut = new PenjualanCreateWalkInHandler(_penjualanRepo, _pricingPort, _auth);
+
+        var items = new List<PenjualanWalkInItemInput>
+        {
+            new(
+                BrgId: "",
+                BrgName: "Puyer Kosong",
+                SatuanId: "BKS",
+                SatuanName: "Bungkus",
+                Qty: 10m,
+                IsRacik: true,
+                RacikComponents: useEmptyList ? Array.Empty<PenjualanDirectRacikComponentInput>() : null)
+        };
+
+        var cmd = new PenjualanCreateWalkInCmd(
+            UserId: "KASIR01",
+            PembeliName: "Tn. Andi",
+            LayananId: "APT_OTC",
+            Items: items);
+
+        // Act & Assert
+        var act = () => sut.Handle(cmd, default);
+        await act.Should().ThrowAsync<ApotekDomainException>()
+            .WithMessage("*wajib memiliki minimal satu komponen bahan*");
+    }
+
+    [Fact]
+    public async Task CreateFromTelaah_throws_when_racik_has_no_components()
+    {
+        // Arrange
+        var reg = SeedReg("REG_RCK_EMPTY", "00000", isRanap: false);
+        var brg = BrgObatType.Default with { BrgId = "RACIK", BrgName = "Puyer Kosong" };
+        var etiket = EtiketType.Default with { Signa = "3x1", Instruction = "Sesudah makan", Note = "" };
+        var emptyRacikObat = ResepObatType.CreateRacik(1, brg, SatuanType.Default, 10m, 0, etiket);
+        var resep = new ResepModel(
+            "RSP_RCK_EMPTY",
+            reg.ToReff(),
+            BodyMetricType.Default(),
+            new DokterReff(reg.Dokter.PpaId, reg.Dokter.PpaName),
+            new LayananReff(reg.Layanan.LayananId, reg.Layanan.LayananName),
+            UrgenitasType.Default,
+            TipeBrgType.Default.ToReff(),
+            0,
+            "Resep Racik Kosong",
+            AuditTrailType.Default,
+            [emptyRacikObat]);
+        _resepRepo.SaveChanges(resep);
+
+        SeedTelaah("RSP_RCK_EMPTY", "REG_RCK_EMPTY", TelaahStatusEnum.Approved,
+            ("RACIK", "Puyer Kosong", 10m, TelaahDispositionEnum.AcceptedAsPrescribed));
+
+        var sut = new PenjualanCreateFromTelaahHandler(
+            _penjualanRepo, _telaahRepo, _resepRepo, _regRepo, _pricingPort, _billingChargePort, _auth, _fornasCheckPort);
+
+        var cmd = new PenjualanCreateFromTelaahCmd("USER01", "RSP_RCK_EMPTY");
+
+        // Act & Assert
+        var act = () => sut.Handle(cmd, default);
+        await act.Should().ThrowAsync<ApotekDomainException>()
+            .WithMessage("*wajib memiliki minimal satu komponen bahan*");
+    }
+
     #endregion
 
     #region 4. PenjualanVoidCmd Tests
