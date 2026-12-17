@@ -38,6 +38,7 @@ public sealed class TataRekeningApiTestHarness
     public Mock<IDownstreamSettlementInspector> SettlementInspector { get; } = new();
     public Mock<IRegAktifRepo> RegAktifRepo { get; } = new();
     public Mock<IBilrgTataRekeningDal> BilrgTataRekeningDal { get; } = new();
+    public Mock<IJurnalRoService> JurnalRoService { get; } = new();
 
     public TataRekeningApiTestHarness()
     {
@@ -63,6 +64,7 @@ public sealed class TataRekeningApiTestHarness
         SettlementInspector.Reset();
         RegAktifRepo.Reset();
         BilrgTataRekeningDal.Reset();
+        JurnalRoService.Reset();
         UnitOfWork.Setup(u => u.Begin()).Returns(UnitOfWorkScope.Object);
         RegBiayaRepo.Setup(r => r.ListData(It.IsAny<IRegKey>())).Returns([]);
     }
@@ -85,6 +87,7 @@ public sealed class TataRekeningApiTestHarness
         RemoveAndRegister(services, () => harness.SettlementInspector.Object);
         RemoveAndRegister(services, () => harness.RegAktifRepo.Object);
         RemoveAndRegister(services, () => harness.BilrgTataRekeningDal.Object);
+        RemoveAndRegister(services, () => harness.JurnalRoService.Object);
         RemoveAndRegister(services, () => (ICurrentUserContext)new FixedCurrentUserContext(
             TestAuthHandler.UserId, TataRekeningSupervisorRole.VerifikatorSupervisor));
         RemoveAndRegister(services, () => (IRegRelationPolicy)TataRekeningDomainTestHelper.PermissiveRegRelationPolicy);

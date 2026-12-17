@@ -42,6 +42,7 @@ public class AllocateFinalizeHandler
     private readonly IRegAktifRepo? _regAktifRepo;
     private readonly ITipeJaminanRepo? _tipeJaminanRepo;
     private readonly IJaminanRepo? _jaminanRepo;
+    private readonly IJurnalRoService? _jurnalRoService;
 
     public AllocateFinalizeHandler(
         ITataRekeningRepo tataRekeningRepo,
@@ -56,7 +57,8 @@ public class AllocateFinalizeHandler
         IJurnalDal jurnalDal,
         IRegAktifRepo? regAktifRepo = null,
         ITipeJaminanRepo? tipeJaminanRepo = null,
-        IJaminanRepo? jaminanRepo = null)
+        IJaminanRepo? jaminanRepo = null,
+        IJurnalRoService? jurnalRoService = null)
     {
         _tataRekeningRepo = tataRekeningRepo;
         _trsBillingRepo = trsBillingRepo;
@@ -71,6 +73,7 @@ public class AllocateFinalizeHandler
         _regAktifRepo = regAktifRepo;
         _tipeJaminanRepo = tipeJaminanRepo;
         _jaminanRepo = jaminanRepo;
+        _jurnalRoService = jurnalRoService;
     }
 
     public AllocateFinalizeHandler(
@@ -112,6 +115,9 @@ public class AllocateFinalizeHandler
 
         var tataRekening = _tataRekeningRepo.LoadEntity(request)
             .GetValueOrThrow($"Tata Rekening '{request.RegId}' tidak ditemukan.");
+
+        if (tataRekening.Status == TataRekeningStatusEnum.Finalized)
+            throw new InvalidOperationException("TataRekening sudah berstatus FINALIZED.");
 
         if (tataRekening.Status != TataRekeningStatusEnum.Closed)
             throw new InvalidOperationException("Operasi ini hanya diizinkan saat TataRekening berstatus CLOSED.");
@@ -204,6 +210,8 @@ public class AllocateFinalizeHandler
         reg.SetKeluar(petugasVerif, occurredAt);
         _regRepo.SaveChanges(reg);
         _regAktifRepo?.Delete(request);
+
+        _jurnalRoService?.Generate(request.RegId, petugasVerif);
 
         scope.Complete();
 

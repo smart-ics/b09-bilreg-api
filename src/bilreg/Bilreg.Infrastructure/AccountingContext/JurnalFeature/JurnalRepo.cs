@@ -17,15 +17,23 @@ public class JurnalRepo : IJurnalRepo
 
     public void SaveChanges(JurnalType model)
     {
+        // Siapkan DTO detail jurnal2, eliminasi baris dengan NilaiD == 0 && NilaiK == 0
+        var listJurnal2Dto = model.ListJurnal2
+            .Where(x => !(x.NilaiJurnal.NilaiD == 0m && x.NilaiJurnal.NilaiK == 0m))
+            .Select(x => Jurnal2Dto.FromModel(x, model.JurnalId))
+            .ToList();
+
+        if (listJurnal2Dto.Count == 0)
+        {
+            DeleteEntity(model);
+            return;
+        }
+
         // Simpan header jurnal (insert/update)
         LoadEntity(model)
             .Match(
                 onSome: _ => _jurnalDal.Update(JurnalDto.FromModel(model)),
                 onNone: () => _jurnalDal.Insert(JurnalDto.FromModel(model)));
-
-        // Siapkan DTO detail jurnal2
-        var listJurnal2Dto = model.ListJurnal2
-            .Select(x => Jurnal2Dto.FromModel(x, model.JurnalId));
 
         // Hapus semua detail lama, lalu insert baru (replace strategy)
         _jurnal2Dal.Delete(model);

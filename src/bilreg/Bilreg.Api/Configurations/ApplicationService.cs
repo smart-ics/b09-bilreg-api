@@ -1,5 +1,6 @@
 using Bilreg.Api.SignalR;
 using Bilreg.Application;
+using Bilreg.Application.AccountingContext.JurnalFeature;
 using Bilreg.Application.AdmisiContext.AntrianFeature;
 using Bilreg.Application.AdmisiRanapContext;
 using Bilreg.Application.AdmisiRanapContext.AdmissionFeature;
@@ -61,7 +62,8 @@ public static class ApplicationService
             .AddScoped<IEmrLabelDeliveredHandler, LabOrderChargeEmrLabelDeliveredHandler>()
             .AddScoped<ILabOrderBomProcessor, LabOrderBomProcessor>()
             .AddScoped<IIgdBillingPostingOrchestrator, IgdBillingPostingOrchestrator>()
-            .AddScoped<IIgdStockService, IgdStockService>();
+            .AddScoped<IIgdStockService, IgdStockService>()
+            .AddScoped<IJurnalRoService, JurnalRoService>();
         
         services.AddScoped<IAdmissionQueueRefreshPublisher>(sp =>
         {

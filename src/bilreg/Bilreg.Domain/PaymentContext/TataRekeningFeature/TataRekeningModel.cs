@@ -287,6 +287,12 @@ public record TataRekeningModel : IRegKey
     public bool HasCashierSettlement(IDownstreamSettlementInspector settlementInspector) =>
         settlementInspector.HasCashierSettlement(RegId);
 
+    /// <summary>
+    /// True bila Buku Pembantu Piutang hasil RO telah diproses hilir oleh Keuangan untuk registrasi ini.
+    /// </summary>
+    public bool HasFinanceDownstreamProcessing(IDownstreamSettlementInspector settlementInspector) =>
+        settlementInspector.HasFinanceDownstreamProcessing(RegId);
+
     public void EnsureCanCreateTrsBill() => EnsureOpenForBillMutation();
 
     public void EnsureCanDeleteBill() => EnsureOpenForBillMutation();
@@ -492,6 +498,11 @@ public record TataRekeningModel : IRegKey
             throw new InvalidOperationException(
                 "Pembatalan status Final ditolak: Alokasi Pembayaran atau Transaksi Kasir telah diproses. " +
                 "Batalkan transaksi kasir/alokasi pembayaran terlebih dahulu sebelum membuka kunci tagihan.");
+
+        if (HasFinanceDownstreamProcessing(settlementInspector))
+            throw new InvalidOperationException(
+                "Pembatalan status Final ditolak: Buku Pembantu Piutang hasil Jurnal Registrasi Keluar (RO) telah diproses oleh bagian Keuangan/Penagihan. " +
+                "Batalkan proses hilir piutang di Keuangan terlebih dahulu sebelum membuka kunci tagihan.");
     }
 
     private void EnsureCanAllocate()

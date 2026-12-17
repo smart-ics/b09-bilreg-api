@@ -45,6 +45,7 @@ public class CancelFinalizationHandler : IRequestHandler<CancelFinalizationComma
     private readonly ITrsDirectDal? _trsDirectDal;
     private readonly IJurnalDal? _jurnalDal;
     private readonly IRegAktifRepo? _regAktifRepo;
+    private readonly IJurnalRoService? _jurnalRoService;
 
     public CancelFinalizationHandler(
         ITataRekeningRepo tataRekeningRepo,
@@ -59,7 +60,8 @@ public class CancelFinalizationHandler : IRequestHandler<CancelFinalizationComma
         IRegBiayaRepo regBiayaRepo,
         ITrsDirectDal trsDirectDal,
         IJurnalDal jurnalDal,
-        IRegAktifRepo? regAktifRepo = null)
+        IRegAktifRepo? regAktifRepo = null,
+        IJurnalRoService? jurnalRoService = null)
     {
         _tataRekeningRepo = tataRekeningRepo;
         _trsBillingRepo = trsBillingRepo;
@@ -74,6 +76,7 @@ public class CancelFinalizationHandler : IRequestHandler<CancelFinalizationComma
         _trsDirectDal = trsDirectDal;
         _jurnalDal = jurnalDal;
         _regAktifRepo = regAktifRepo;
+        _jurnalRoService = jurnalRoService;
     }
 
     public CancelFinalizationHandler(
@@ -202,6 +205,8 @@ public class CancelFinalizationHandler : IRequestHandler<CancelFinalizationComma
             correlationId: request.RegId,
             clientIpAddress: clientIpAddress);
         _auditRepo.SaveChanges(audit);
+
+        _jurnalRoService?.Cancel(request.RegId);
 
         scope.Complete();
 
