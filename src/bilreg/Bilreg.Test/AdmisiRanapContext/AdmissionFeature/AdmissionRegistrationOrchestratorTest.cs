@@ -1560,6 +1560,108 @@ public class AdmissionRegistrationOrchestratorTest
 
     #endregion
 
+    #region EMR Opname Request Realize Tests
+
+    [Fact]
+    public async Task GivenEmrInpatientOrder_WhenProcessInpatientOrder_ThenCallsEmrOpnameGateway()
+    {
+        var harness = CreateInpatientOrderHarness(
+            externalReferenceId: "OPN-EMR-001",
+            externalSystemSource: "EMR_RJ");
+        var command = new AdmProcessInpatientOrderCmd(
+            harness.Order.InpatientOrderId, "1", "B1", "user2", RegistrationData());
+
+        var response = await harness.Sut.ProcessInpatientOrder(command, CancellationToken.None);
+
+        response.RegId.Should().NotBeNullOrWhiteSpace();
+        harness.EmrOpnameGateway.Verify(
+            x => x.RealizeAsync(harness.Order.InpatientOrderId, response.RegId, CancellationToken.None),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task GivenEmrInpatientOrder_WhenProcessOpnameRequest_ThenCallsEmrOpnameGateway()
+    {
+        var harness = CreateInpatientOrderHarness(
+            externalReferenceId: "OPN-EMR-002",
+            externalSystemSource: "emr_igd");
+        var command = new AdmProcessOpnameRequestCmd(
+            harness.Order.InpatientOrderId, "1", "B1", "user2", RegistrationData());
+
+        var response = await harness.Sut.ProcessOpnameRequest(command, CancellationToken.None);
+
+        response.RegId.Should().NotBeNullOrWhiteSpace();
+        harness.EmrOpnameGateway.Verify(
+            x => x.RealizeAsync(harness.Order.InpatientOrderId, response.RegId, CancellationToken.None),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task GivenEmrInpatientOrder_WhenProcessReservation_ThenCallsEmrOpnameGateway()
+    {
+        var harness = CreateInpatientOrderHarness(
+            status: InpatientOrderStatusEnum.Maintained,
+            externalReferenceId: "OPN-EMR-003",
+            externalSystemSource: "EMR_RANAP");
+        var command = new AdmProcessReservationCmd(
+            harness.Order.InpatientOrderId, "1", "B1", "user2", RegistrationData());
+
+        var response = await harness.Sut.ProcessReservation(command, CancellationToken.None);
+
+        response.RegId.Should().NotBeNullOrWhiteSpace();
+        harness.EmrOpnameGateway.Verify(
+            x => x.RealizeAsync(harness.Order.InpatientOrderId, response.RegId, CancellationToken.None),
+            Times.Once);
+    }
+
+    [Theory]
+    [InlineData("", "OPN-EMR-004")]
+    [InlineData("ADMISI", "OPN-EMR-004")]
+    [InlineData("EMR_RJ", "-")]
+    [InlineData("EMR_RJ", "")]
+    [InlineData("EMR_RJ", "   ")]
+    public async Task GivenNonEmrOrMissingExternalReferenceId_WhenProcessInpatientOrder_ThenDoesNotCallEmrOpnameGateway(
+        string externalSystemSource, string externalReferenceId)
+    {
+        var harness = CreateInpatientOrderHarness(
+            externalReferenceId: externalReferenceId,
+            externalSystemSource: externalSystemSource);
+        var command = new AdmProcessInpatientOrderCmd(
+            harness.Order.InpatientOrderId, "1", "B1", "user2", RegistrationData());
+
+        var response = await harness.Sut.ProcessInpatientOrder(command, CancellationToken.None);
+
+        response.RegId.Should().NotBeNullOrWhiteSpace();
+        harness.EmrOpnameGateway.Verify(
+            x => x.RealizeAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    [Fact]
+    public async Task GivenEmrOpnameGatewayThrows_WhenProcessInpatientOrder_ThenAdmissionSucceedsGracefully()
+    {
+        var harness = CreateInpatientOrderHarness(
+            externalReferenceId: "OPN-EMR-005",
+            externalSystemSource: "EMR_RJ");
+        harness.EmrOpnameGateway
+            .Setup(x => x.RealizeAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new HttpRequestException("EMR unavailable"));
+        var command = new AdmProcessInpatientOrderCmd(
+            harness.Order.InpatientOrderId, "1", "B1", "user2", RegistrationData());
+
+        var response = await harness.Sut.ProcessInpatientOrder(command, CancellationToken.None);
+
+        response.RegId.Should().NotBeNullOrWhiteSpace();
+        harness.SavedAdmission.Should().NotBeNull();
+        harness.SavedOrder.Should().NotBeNull();
+        harness.SavedOrder!.FulfilledRegId.Should().Be(response.RegId);
+        harness.EmrOpnameGateway.Verify(
+            x => x.RealizeAsync(harness.Order.InpatientOrderId, response.RegId, CancellationToken.None),
+            Times.Once);
+    }
+
+    #endregion
+
     private static OpnameHarness CreateOpnameHarness(
         IAdmisiEventPublisher? customPublisher = null,
         Mock<IPasienTrackerInpatientCoordinator>? customTrackerCoordinator = null)
@@ -1942,7 +2044,9 @@ public class AdmissionRegistrationOrchestratorTest
 
     private static InpatientOrderHarness CreateInpatientOrderHarness(
         OrderSourceEnum source = OrderSourceEnum.EmrRawatJalan,
-        InpatientOrderStatusEnum status = InpatientOrderStatusEnum.Requested)
+        InpatientOrderStatusEnum status = InpatientOrderStatusEnum.Requested,
+        string externalReferenceId = "-",
+        string externalSystemSource = "")
     {
         var order = InpatientOrderModel.Create(
             source,
@@ -1952,7 +2056,9 @@ public class AdmissionRegistrationOrchestratorTest
             "Clinical notes",
             "user1",
             new KelasReff("K1", "Kelas 1"),
-            new BangsalReff("B1", "Bangsal 1"));
+            new BangsalReff("B1", "Bangsal 1"),
+            externalReferenceId: externalReferenceId,
+            externalSystemSource: externalSystemSource);
 
         if (status == InpatientOrderStatusEnum.Maintained)
         {
@@ -2034,6 +2140,7 @@ public class AdmissionRegistrationOrchestratorTest
         var publisher = new Mock<IAdmisiEventPublisher>();
         var trackerCoordinator = new Mock<IPasienTrackerInpatientCoordinator>();
         var wardCockpitPublisher = new Mock<IWardCockpitEventPublisher>();
+        var emrOpnameGateway = new Mock<IEmrOpnameRequestGateway>();
 
         var sut = new AdmissionRegistrationOrchestrator(
             admissionRepo.Object, opnameRepo.Object, reservationRepo.Object, ward.Object,
@@ -2042,11 +2149,12 @@ public class AdmissionRegistrationOrchestratorTest
             prosedurRepo.Object, factory, regRepo.Object, regInapRepo.Object,
             regAktifRepo.Object, auditRepo.Object, TestTglJamProvider.Instance,
             publisher.Object, waitingListRepo.Object, trackerCoordinator.Object,
-            regDal.Object, null, inpatientOrderRepo.Object, wardCockpitPublisher.Object);
+            regDal.Object, null, inpatientOrderRepo.Object, wardCockpitPublisher.Object,
+            emrOpnameGateway.Object);
 
         return new InpatientOrderHarness(
             sut, order, publisher, admissionRepo, inpatientOrderRepo, regRepo, regInapRepo, regAktifRepo,
-            trackerCoordinator, wardCockpitPublisher, () => savedAdmission, () => savedReg, () => savedRegInap, () => savedRegAktif,
+            trackerCoordinator, wardCockpitPublisher, emrOpnameGateway, () => savedAdmission, () => savedReg, () => savedRegInap, () => savedRegAktif,
             () => savedOrder, () => savedWaitingList);
     }
 
@@ -2061,6 +2169,7 @@ public class AdmissionRegistrationOrchestratorTest
         Mock<IRegAktifRepo> regAktifRepo,
         Mock<IPasienTrackerInpatientCoordinator> trackerCoordinator,
         Mock<IWardCockpitEventPublisher> wardCockpitPublisher,
+        Mock<IEmrOpnameRequestGateway> emrOpnameGateway,
         Func<AdmissionModel?> savedAdmission,
         Func<RegModel?> savedReg,
         Func<RegInapModel?> savedRegInap,
@@ -2078,6 +2187,7 @@ public class AdmissionRegistrationOrchestratorTest
         public Mock<IRegAktifRepo> RegAktifRepo { get; } = regAktifRepo;
         public Mock<IPasienTrackerInpatientCoordinator> TrackerCoordinator { get; } = trackerCoordinator;
         public Mock<IWardCockpitEventPublisher> WardCockpitPublisher { get; } = wardCockpitPublisher;
+        public Mock<IEmrOpnameRequestGateway> EmrOpnameGateway { get; } = emrOpnameGateway;
         public AdmissionModel? SavedAdmission => savedAdmission();
         public RegModel? SavedReg => savedReg();
         public RegInapModel? SavedRegInap => savedRegInap();

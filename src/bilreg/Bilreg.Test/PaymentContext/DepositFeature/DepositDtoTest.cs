@@ -262,4 +262,31 @@ public class DepositDtoTest
         dto.TotalTerpakai.Should().Be(500_000m);
         dto.SaldoAktif.Should().Be(2_500_000m);
     }
+
+    [Fact]
+    public void FromModel_CreatedWithAuditTimestamp_MapsBusinessDateConsistently()
+    {
+        // Arrange
+        var simulatedBusinessDate = new DateTime(2024, 6, 6, 10, 15, 30);
+        var audit = AuditTrailType.Create("USER01", simulatedBusinessDate);
+        var reg = new RegReff("REG001", "MR001", "PASIEN 1");
+        var layanan = LayananType.Default with
+        {
+            LayananId = "LAY01",
+            LayananName = "RAWAT INAP"
+        };
+
+        var model = DepositModel.Create(reg, layanan, "Deposit Tanggal Bisnis", 500_000m, audit);
+
+        // Act
+        var dto = DepositDto.FromModel(model);
+
+        // Assert
+        model.DepositDate.Should().Be(simulatedBusinessDate);
+        dto.fd_tgl_trs.Should().Be("2024-06-06");
+        dto.fs_jam_trs.Should().Be("10:15:30");
+        dto.fd_tgl_jam_trs.Should().Be("2024-06-06 10:15:30");
+        dto.crttgl.Should().Be("2024-06-06");
+        dto.crtjam.Should().Be("10:15:30");
+    }
 }

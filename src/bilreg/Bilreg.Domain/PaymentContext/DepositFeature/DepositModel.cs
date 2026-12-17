@@ -41,7 +41,7 @@ public class DepositModel : IDepositId
     public static DepositModel Create(RegReff reg, LayananType layanan, string keterangan, decimal nilaiDeposit, AuditTrailType audit)
     {
         var newId = NunaId.NewLegacy("DP", 'A');
-        return new DepositModel(newId, DateTime.Now, reg, layanan.ToReff(), keterangan, nilaiDeposit, audit);
+        return new DepositModel(newId, audit.Created.Timestamp, reg, layanan.ToReff(), keterangan, nilaiDeposit, audit);
     }
 
     public static DepositModel Create(RegModel reg, LayananType layanan, string keterangan, decimal nilaiDeposit, AuditTrailType audit)

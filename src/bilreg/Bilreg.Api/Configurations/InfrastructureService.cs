@@ -234,6 +234,7 @@ public static class InfrastructureService
             .AddScoped<IDoctorServiceGateway, DoctorServiceGateway>()
             .AddScoped<IPatientAdministrationGateway, PatientAdministrationGateway>()
             .AddScoped<IWardAccommodationGateway, WardAccommodationGateway>()
+            .AddScoped<IEmrOpnameRequestGateway, EmrOpnameRequestGateway>()
             .AddScoped<IBangsalByKelasDkDal, BangsalByKelasDkDal>()
             .AddScoped<IAdmisiRanapRolloutDal, AdmisiRanapRolloutDal>()
             .AddScoped<IAdmissionQueueRolloutDal, AdmissionQueueRolloutDal>()
@@ -441,6 +442,9 @@ public static class InfrastructureService
         services.AddScoped<Bilreg.Application.PaymentContext.TrsBillingFeature.ITrsDirectDal, TrsDirectDal>();
         services.AddScoped<IJurnalDal, JurnalDal>();
         services.AddScoped<Bilreg.Application.AccountingContext.JurnalFeature.IJurnalDal, JurnalDal>();
+        services.AddScoped<Bilreg.Application.AccountingContext.JurnalFeature.IJurnalRoReadDal, JurnalRoReadDal>();
+        services.AddScoped<Bilreg.Application.AccountingContext.JurnalFeature.IPelunasanPiutangRoDal, PelunasanPiutangRoDal>();
+        services.AddScoped<Bilreg.Application.AccountingContext.JurnalFeature.IBukuPembantuPiutangDal, BukuPembantuPiutangDal>();
         services.AddScoped<Bilreg.Application.PaymentContext.RegOutFeature.RegOutAgg.IRegBiayaRepo, Bilreg.Infrastructure.PaymentContext.RegOutFeature.RegBiayaRepo>();
         services.AddScoped<Bilreg.Infrastructure.PaymentContext.RegOutFeature.IRegBiayaDal, Bilreg.Infrastructure.PaymentContext.RegOutFeature.RegBiayaDal>();
 

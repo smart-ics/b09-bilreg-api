@@ -901,4 +901,154 @@ public class AdmisiRajalPatientContextQueryTest
         result.Patients.Items.Single().Locality.Should().BeNull();
         result.Bookings.Items.Single().Locality.Should().BeNull();
     }
+
+    [Theory]
+    [InlineData("ANI")]
+    [InlineData("BO-UNRES")]
+    [InlineData("081234567890")]
+    public async Task BookingSearch_UnresolvedPatientId_ReturnsNeedsResolvePasienWithWarning(string keyword)
+    {
+        var booking = Booking("BO-UNRES", "ANI", "081234567890") with
+        {
+            Reg = new RegReff("-", "-", "ANI")
+        };
+        var bookingRepo = new Mock<IBookingRepo>();
+        bookingRepo.Setup(x => x.ListDataTglBerobat(It.IsAny<Periode>()))
+            .Returns([booking]);
+        var sut = Handler(bookingRepo: bookingRepo);
+
+        var result = await sut.Handle(
+            new AdmisiRajalPatientContextSearchQuery(keyword, "2026-07-25"),
+            default);
+
+        var item = result.Bookings.Items.Should().ContainSingle().Subject;
+        item.BookingId.Should().Be("BO-UNRES");
+        item.PatientId.Should().BeNull();
+        item.State.Should().Be("NeedsResolvePasien");
+        item.Warnings.Should().ContainSingle()
+            .Which.Should().Be("Booking belum memiliki PasienId (RM). Perlu ResolvePasien sebelum registrasi.");
+    }
+
+    [Fact]
+    public async Task GetBooking_UnresolvedPatientId_ReturnsNeedsResolvePasienInsteadOfNotFound()
+    {
+        var booking = new BookingModel(
+            "BO-UNRES",
+            new DateTime(2026, 7, 24),
+            PatientView().Person,
+            "-",
+            new RegReff("-", "-", "ANI"),
+            new DateOnly(2026, 7, 25),
+            new TimeOnly(8, 0),
+            new LayananReff("LY1", "Poli"),
+            new PpaReff("DR1", "Dokter"),
+            1,
+            AuditTrailType.Default,
+            ExtAppReffType.Default,
+            CoverageInfoType.Default);
+        var bookingRepo = new Mock<IBookingRepo>();
+        bookingRepo.Setup(x => x.LoadEntity(It.Is<IBookingKey>(k => k.BookingId == "BO-UNRES")))
+            .Returns(MayBe.From(booking));
+        var sut = Handler(bookingRepo: bookingRepo);
+
+        var result = await sut.Handle(
+            new AdmisiRajalPatientContextGetQuery(
+                PatientContextKind.Booking,
+                "BO-UNRES",
+                "2026-07-25"),
+            default);
+
+        result.BookingId.Should().Be("BO-UNRES");
+        result.PatientId.Should().BeNull();
+        result.State.Should().Be("NeedsResolvePasien");
+        result.Warnings.Should().ContainSingle()
+            .Which.Should().Be("Booking belum memiliki PasienId (RM). Perlu ResolvePasien sebelum registrasi.");
+    }
+
+    [Fact]
+    public async Task SearchAndGetBooking_NonInternalPatientIdWithX_RemainsFilteredAcrossAllGroups()
+    {
+        var extBookingView = Booking("BO-EXT", "ANI", "0812") with
+        {
+            Reg = new RegReff("-", "001234x", "ANI")
+        };
+        var extBookingModel = new BookingModel(
+            "BO-EXT",
+            new DateTime(2026, 7, 24),
+            PatientView().Person,
+            "001234x",
+            new RegReff("-", "001234x", "ANI"),
+            new DateOnly(2026, 7, 25),
+            new TimeOnly(8, 0),
+            new LayananReff("LY1", "Poli"),
+            new PpaReff("DR1", "Dokter"),
+            1,
+            AuditTrailType.Default,
+            ExtAppReffType.Default,
+            CoverageInfoType.Default);
+        var pasienRepo = new Mock<IPasienRepo>();
+        pasienRepo.Setup(x => x.SearchPasien("ANI")).Returns([PatientView("001234x", "ANI", "0812")]);
+        var regRepo = new Mock<IRegistrationHistoryReader>();
+        regRepo.Setup(x => x.FindByRegistrationIds(It.IsAny<IReadOnlyCollection<string>>())).Returns([]);
+        var bookingRepo = new Mock<IBookingRepo>();
+        bookingRepo.Setup(x => x.ListDataTglBerobat(It.IsAny<Periode>())).Returns([extBookingView]);
+        bookingRepo.Setup(x => x.LoadEntity(It.Is<IBookingKey>(k => k.BookingId == "BO-EXT"))).Returns(MayBe.From(extBookingModel));
+        var sut = Handler(bookingRepo: bookingRepo, regRepo: regRepo, pasienRepo: pasienRepo);
+
+        var searchResult = await sut.Handle(
+            new AdmisiRajalPatientContextSearchQuery("ANI", "2026-07-25"),
+            default);
+
+        searchResult.Bookings.Items.Should().BeEmpty();
+        searchResult.Patients.Items.Should().BeEmpty();
+        searchResult.Registrations.Items.Should().BeEmpty();
+
+        var act = () => sut.Handle(
+            new AdmisiRajalPatientContextGetQuery(PatientContextKind.Booking, "BO-EXT", "2026-07-25"),
+            default);
+        await act.Should().ThrowAsync<KeyNotFoundException>();
+    }
+
+    [Fact]
+    public async Task ResolvedBooking_WithoutRegistration_ReturnsReadyStateWithPatientId()
+    {
+        var resolvedBookingView = Booking("BO-RES", "ANI", "0812") with
+        {
+            Reg = new RegReff("-", "001234", "ANI")
+        };
+        var resolvedBookingModel = new BookingModel(
+            "BO-RES",
+            new DateTime(2026, 7, 24),
+            PatientView().Person,
+            "001234",
+            new RegReff("-", "001234", "ANI"),
+            new DateOnly(2026, 7, 25),
+            new TimeOnly(8, 0),
+            new LayananReff("LY1", "Poli"),
+            new PpaReff("DR1", "Dokter"),
+            1,
+            AuditTrailType.Default,
+            ExtAppReffType.Default,
+            CoverageInfoType.Default);
+        var bookingRepo = new Mock<IBookingRepo>();
+        bookingRepo.Setup(x => x.ListDataTglBerobat(It.IsAny<Periode>())).Returns([resolvedBookingView]);
+        bookingRepo.Setup(x => x.LoadEntity(It.Is<IBookingKey>(k => k.BookingId == "BO-RES"))).Returns(MayBe.From(resolvedBookingModel));
+        var sut = Handler(bookingRepo: bookingRepo);
+
+        var searchResult = await sut.Handle(
+            new AdmisiRajalPatientContextSearchQuery("BO-RES", "2026-07-25"),
+            default);
+        var getResult = await sut.Handle(
+            new AdmisiRajalPatientContextGetQuery(PatientContextKind.Booking, "BO-RES", "2026-07-25"),
+            default);
+
+        var searchItem = searchResult.Bookings.Items.Should().ContainSingle().Subject;
+        searchItem.PatientId.Should().Be("001234");
+        searchItem.State.Should().Be("Ready");
+        searchItem.Warnings.Should().BeEmpty();
+
+        getResult.PatientId.Should().Be("001234");
+        getResult.State.Should().Be("Ready");
+        getResult.Warnings.Should().BeEmpty();
+    }
 }
