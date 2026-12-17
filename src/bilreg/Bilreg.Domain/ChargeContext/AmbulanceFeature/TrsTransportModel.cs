@@ -297,11 +297,11 @@ public class TrsTransportModel : ITrsTransportKey
     {
         AssertNotTerminalState();
 
-        if (string.IsNullOrWhiteSpace(tujuanTransportId))
-            throw new ArgumentException("Metode tarif Wilayah wajib menentukan TujuanTransportId.", nameof(tujuanTransportId));
+        if (string.IsNullOrWhiteSpace(tujuanTransportId) && konstanta <= 0m)
+            throw new ArgumentException("Metode tarif Wilayah wajib menentukan TujuanTransportId atau Konstanta (> 0).", nameof(tujuanTransportId));
 
         MetodeTarif = ChargingMethodEnum.Wilayah;
-        TujuanTransportId = tujuanTransportId;
+        TujuanTransportId = tujuanTransportId ?? string.Empty;
         Konstanta = konstanta;
     }
 

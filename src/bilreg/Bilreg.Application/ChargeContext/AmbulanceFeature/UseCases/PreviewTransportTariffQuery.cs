@@ -8,7 +8,8 @@ namespace Bilreg.Application.ChargeContext.AmbulanceFeature.UseCases;
 
 public record PreviewTransportTariffQuery(
     string AmbulanceId,
-    string TujuanTransportId) : IRequest<PreviewTransportTariffResponse>;
+    string? TujuanTransportId = null,
+    decimal Konstanta = 0m) : IRequest<PreviewTransportTariffResponse>;
 
 public record PreviewTransportTariffItemResponse(
     string DetilTarifId,
@@ -43,17 +44,28 @@ public class PreviewTransportTariffHandler : IRequestHandler<PreviewTransportTar
     public Task<PreviewTransportTariffResponse> Handle(PreviewTransportTariffQuery request, CancellationToken cancellationToken)
     {
         Guard.Against.NullOrWhiteSpace(request.AmbulanceId, nameof(request.AmbulanceId));
-        Guard.Against.NullOrWhiteSpace(request.TujuanTransportId, nameof(request.TujuanTransportId));
+
+        if (request.Konstanta <= 0m && string.IsNullOrWhiteSpace(request.TujuanTransportId))
+            throw new ArgumentException("TujuanTransportId atau Konstanta (> 0) wajib diisi.", nameof(request.TujuanTransportId));
 
         var ambulance = _ambulanceRepo.LoadEntity(new AmbulanceKey(request.AmbulanceId)).Match(
             onSome: a => a,
             onNone: () => throw new KeyNotFoundException($"Ambulance dengan id '{request.AmbulanceId}' tidak ditemukan."));
 
-        var tujuan = _tujuanTransportRepo.LoadEntity(new TujuanTransportKey(request.TujuanTransportId)).Match(
-            onSome: t => t,
-            onNone: () => throw new KeyNotFoundException($"Tujuan transport dengan id '{request.TujuanTransportId}' tidak ditemukan."));
+        TujuanTransportModel? tujuan = null;
+        TransportTariffCalculationResult calc;
+        if (request.Konstanta > 0m)
+        {
+            calc = TransportTariffCalculator.Calculate(ambulance, request.Konstanta);
+        }
+        else
+        {
+            tujuan = _tujuanTransportRepo.LoadEntity(new TujuanTransportKey(request.TujuanTransportId!)).Match(
+                onSome: t => t,
+                onNone: () => throw new KeyNotFoundException($"Tujuan transport dengan id '{request.TujuanTransportId}' tidak ditemukan."));
 
-        var calc = TransportTariffCalculator.Calculate(ambulance, tujuan);
+            calc = TransportTariffCalculator.Calculate(ambulance, tujuan);
+        }
 
         var kompKeys = calc.Items
             .Select(x => (IKomponenKey)KomponenType.Key(x.DetilTarifId))
@@ -72,7 +84,7 @@ public class PreviewTransportTariffHandler : IRequestHandler<PreviewTransportTar
 
         return Task.FromResult(new PreviewTransportTariffResponse(
             ambulance.AmbulanceId,
-            tujuan.TujuanTransportId,
+            tujuan?.TujuanTransportId ?? request.TujuanTransportId ?? string.Empty,
             calc.KonstantaEfektif,
             calc.Abonement,
             calc.Total,

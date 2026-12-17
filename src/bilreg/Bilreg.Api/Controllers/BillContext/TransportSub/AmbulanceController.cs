@@ -69,6 +69,14 @@ public class AmbulanceController : ControllerBase
         return Ok(new JSendOk("Done"));
     }
 
+    [HttpGet("komponen-lookup")]
+    public async Task<IActionResult> KomponenLookup()
+    {
+        var query = new KomponenLookupQuery();
+        var response = await _mediator.Send(query);
+        return Ok(new JSendOk(response));
+    }
+
     [HttpGet("{id}")]
     public async Task<IActionResult> GetData(string id)
     {

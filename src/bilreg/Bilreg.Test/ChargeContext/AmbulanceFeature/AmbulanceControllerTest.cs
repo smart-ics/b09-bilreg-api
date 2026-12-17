@@ -30,7 +30,7 @@ public class AmbulanceControllerTest
     public async Task Save_SendsCommandToMediator_ReturnsOkWithResponse()
     {
         // Arrange
-        var cmd = new AmbulanceSaveCommand("AMB01", "Ambulans Alpha", "B 1234 CD", "Transport", "Available", 150000m);
+        var cmd = new AmbulanceSaveCommand("AMB01", "Ambulans Alpha", 150000m);
         var expected = new AmbulanceSaveResponse("AMB01");
 
         _mediatorMock
@@ -181,9 +181,6 @@ public class AmbulanceControllerTest
             "Ambulans Alpha",
             true,
             150000m,
-            "B 1234 CD",
-            "Transport",
-            "Available",
             [],
             []);
 
@@ -208,7 +205,7 @@ public class AmbulanceControllerTest
         // Arrange
         var expected = new List<AmbulanceGetResponse>
         {
-            new("AMB01", "Ambulans Alpha", true, 150000m, "B 1234 CD", "Transport", "Available", [], [])
+            new("AMB01", "Ambulans Alpha", true, 150000m, [], [])
         };
 
         _mediatorMock
@@ -224,5 +221,31 @@ public class AmbulanceControllerTest
         jsend.data.Should().BeEquivalentTo(expected);
 
         _mediatorMock.Verify(x => x.Send(It.IsAny<AmbulanceListQuery>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task KomponenLookup_SendsQueryToMediator_ReturnsOkWithList()
+    {
+        // Arrange
+        var expected = new List<KomponenLookupResponse>
+        {
+            new("K-01", "Administrasi"),
+            new("K-02", "BBM")
+        };
+
+        _mediatorMock
+            .Setup(x => x.Send(It.IsAny<KomponenLookupQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(expected);
+
+        // Act
+        var result = await _sut.KomponenLookup();
+
+        // Assert
+        var okResult = result.Should().BeOfType<OkObjectResult>().Subject;
+        var jsend = okResult.Value.Should().BeOfType<JSendOk>().Subject;
+        jsend.status.Should().Be("success");
+        jsend.data.Should().BeEquivalentTo(expected);
+
+        _mediatorMock.Verify(x => x.Send(It.IsAny<KomponenLookupQuery>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 }

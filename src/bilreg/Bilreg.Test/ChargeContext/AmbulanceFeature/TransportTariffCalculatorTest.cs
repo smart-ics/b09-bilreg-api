@@ -94,4 +94,24 @@ public class TransportTariffCalculatorTest
         result.Items[0].TarifFinal.Should().Be(50000m);
         result.Total.Should().Be(50000m);
     }
+
+    [Fact]
+    public void Calculate_WithDirectKonstantaEfektif_AppliesTetapAndVariabelWithAbonement()
+    {
+        // Arrange
+        var amb = CreateAmbulance(
+            20000m,
+            new AmbulanceKomponenModel("AMB01", "DT01", 50000m, isTetap: true),
+            new AmbulanceKomponenModel("AMB01", "DT02", 100000m, isTetap: false));
+
+        // Act
+        var result = TransportTariffCalculator.Calculate(amb, 4.5m);
+
+        // Assert: DT01 = 50000, DT02 = (100000 * 4.5) + 20000 = 470000, Total = 520000
+        result.KonstantaEfektif.Should().Be(4.5m);
+        result.Abonement.Should().Be(20000m);
+        result.Items[0].TarifFinal.Should().Be(50000m);
+        result.Items[1].TarifFinal.Should().Be(470000m);
+        result.Total.Should().Be(520000m);
+    }
 }

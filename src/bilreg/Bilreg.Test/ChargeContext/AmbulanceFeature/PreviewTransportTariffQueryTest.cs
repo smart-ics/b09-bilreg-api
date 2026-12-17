@@ -101,4 +101,74 @@ public class PreviewTransportTariffQueryTest
 
         await act.Should().ThrowAsync<KeyNotFoundException>();
     }
+
+    [Fact]
+    public async Task Handle_WhenKonstantaProvidedWithoutTujuan_UsesKonstantaDirectly()
+    {
+        var ambulance = new AmbulanceModel("AMB-01", "Ambulans 01");
+        ambulance.SetAbonement(20000m);
+        ambulance.Attach([
+            new AmbulanceKomponenModel("AMB-01", "K-TETAP", 50000m, true),
+            new AmbulanceKomponenModel("AMB-01", "K-VAR", 100000m, false)
+        ]);
+
+        _ambulanceRepoMock
+            .Setup(x => x.LoadEntity(It.Is<IAmbulanceKey>(k => k.AmbulanceId == "AMB-01")))
+            .Returns(MayBe.From(ambulance));
+        _komponenRepoMock
+            .Setup(x => x.ListData(It.IsAny<IEnumerable<IKomponenKey>>()))
+            .Returns([]);
+
+        var handler = new PreviewTransportTariffHandler(
+            _ambulanceRepoMock.Object,
+            _tujuanRepoMock.Object,
+            _komponenRepoMock.Object);
+
+        var result = await handler.Handle(new PreviewTransportTariffQuery("AMB-01", null, 5m), CancellationToken.None);
+
+        result.AmbulanceId.Should().Be("AMB-01");
+        result.TujuanTransportId.Should().BeEmpty();
+        result.Konstanta.Should().Be(5m);
+        result.Total.Should().Be(570000m);
+        _tujuanRepoMock.Verify(x => x.LoadEntity(It.IsAny<ITujuanTransportKey>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Handle_WhenKonstantaOverridesTujuan_UsesKonstantaDirectly()
+    {
+        var ambulance = new AmbulanceModel("AMB-01", "Ambulans 01");
+        ambulance.Attach([new AmbulanceKomponenModel("AMB-01", "K-VAR", 100000m, false)]);
+
+        _ambulanceRepoMock
+            .Setup(x => x.LoadEntity(It.Is<IAmbulanceKey>(k => k.AmbulanceId == "AMB-01")))
+            .Returns(MayBe.From(ambulance));
+        _komponenRepoMock
+            .Setup(x => x.ListData(It.IsAny<IEnumerable<IKomponenKey>>()))
+            .Returns([]);
+
+        var handler = new PreviewTransportTariffHandler(
+            _ambulanceRepoMock.Object,
+            _tujuanRepoMock.Object,
+            _komponenRepoMock.Object);
+
+        var result = await handler.Handle(new PreviewTransportTariffQuery("AMB-01", "TJ-01", 10m), CancellationToken.None);
+
+        result.TujuanTransportId.Should().Be("TJ-01");
+        result.Konstanta.Should().Be(10m);
+        result.Total.Should().Be(1000000m);
+        _tujuanRepoMock.Verify(x => x.LoadEntity(It.IsAny<ITujuanTransportKey>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Handle_WhenBothTujuanAndKonstantaMissing_ThrowsArgumentException()
+    {
+        var handler = new PreviewTransportTariffHandler(
+            _ambulanceRepoMock.Object,
+            _tujuanRepoMock.Object,
+            _komponenRepoMock.Object);
+
+        var act = () => handler.Handle(new PreviewTransportTariffQuery("AMB-01", null, 0m), CancellationToken.None);
+
+        await act.Should().ThrowAsync<ArgumentException>();
+    }
 }

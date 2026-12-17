@@ -117,17 +117,32 @@ public class TrsTransportModelTest
     }
 
     [Fact]
-    public void CoreInvariant6_SetMetodeWilayah_WithoutTujuan_ThrowsArgumentException()
+    public void CoreInvariant6_SetMetodeWilayah_WithoutTujuanAndZeroKonstanta_ThrowsArgumentException()
     {
         // Arrange
         var model = CreateDefaultJarak();
 
         // Act
-        var act = () => model.SetMetodeWilayah("", 1.0m);
+        var act = () => model.SetMetodeWilayah("", 0m);
 
         // Assert
         act.Should().Throw<ArgumentException>()
             .WithMessage("*TujuanTransportId*");
+    }
+
+    [Fact]
+    public void CoreInvariant6_SetMetodeWilayah_WithoutTujuanWithPositiveKonstanta_Success()
+    {
+        // Arrange
+        var model = CreateDefaultJarak();
+
+        // Act
+        model.SetMetodeWilayah("", 1.5m);
+
+        // Assert
+        model.MetodeTarif.Should().Be(ChargingMethodEnum.Wilayah);
+        model.TujuanTransportId.Should().BeEmpty();
+        model.Konstanta.Should().Be(1.5m);
     }
 
     [Fact]

@@ -29,7 +29,7 @@ public class AmbulanceRepoTest
     public void SaveChanges_WhenNew_InsertsAmbulanceKomponenAndTujuan()
     {
         // Arrange
-        var model = new AmbulanceModel("A01", "Ambulance Jenazah", "B 1234 CD", "Jenazah", "Available");
+        var model = new AmbulanceModel("A01", "Ambulance Jenazah");
         model.SetAbonement(100000m);
         model.Add(new AmbulanceKomponenModel("A01", "K01", 50000m, true));
         model.AddTujuan(new TransportTujuanModel("A01", "TJ01", 1.5m));
@@ -52,7 +52,7 @@ public class AmbulanceRepoTest
     public void SaveChanges_WhenExisting_UpdatesAmbulanceAndReplacesDetails()
     {
         // Arrange
-        var model = new AmbulanceModel("A01", "Ambulance ALS", "B 5678 EF", "ALS", "InUse");
+        var model = new AmbulanceModel("A01", "Ambulance ALS");
         var existing = new AmbulanceModel("A01", "Ambulance Lama");
         _ambulanceDalMock.Setup(x => x.GetData(It.IsAny<IAmbulanceKey>())).Returns(existing);
 
@@ -83,7 +83,7 @@ public class AmbulanceRepoTest
     public void LoadEntity_WhenFound_AttachesKomponenAndTujuan()
     {
         // Arrange
-        var model = new AmbulanceModel("A01", "Ambulance Transport", "B 9999 ZZ", "Transport", "Available");
+        var model = new AmbulanceModel("A01", "Ambulance Transport");
         _ambulanceDalMock.Setup(x => x.GetData(It.IsAny<IAmbulanceKey>())).Returns(model);
         _ambulanceKomponenDalMock.Setup(x => x.ListData(It.IsAny<IAmbulanceKey>()))
             .Returns([new AmbulanceKomponenModel("A01", "K01", 75000m, true)]);
@@ -145,10 +145,7 @@ public class AmbulanceRepoTest
             fs_kd_transport = "A01",
             fs_nm_transport = "Ambulans Siaga",
             fb_aktif = false,
-            fn_abonemen = 50000m,
-            fs_no_polisi = "AB 1234 CD",
-            fs_tipe_armada = "ALS",
-            fs_status_armada = "Maintenance"
+            fn_abonemen = 50000m
         };
 
         // Act
@@ -159,8 +156,5 @@ public class AmbulanceRepoTest
         model.AmbulanceName.Should().Be("Ambulans Siaga");
         model.IsAktif.Should().BeFalse();
         model.Abonement.Should().Be(50000m);
-        model.NoPolisi.Should().Be("AB 1234 CD");
-        model.TipeArmada.Should().Be("ALS");
-        model.StatusArmada.Should().Be(AmbulanceStatusEnum.Maintenance);
     }
 }

@@ -1,4 +1,6 @@
+using Bilreg.Application.ChargeContext.TindakanFeature;
 using Bilreg.Domain.ChargeContext.AmbulanceFeature;
+using Bilreg.Domain.ChargeContext.TarifFeature;
 using MediatR;
 
 namespace Bilreg.Application.ChargeContext.AmbulanceFeature.UseCases;
@@ -12,10 +14,12 @@ public class AmbulanceListHandler :
     IRequestHandler<ListMasterAmbulanceQuery, IEnumerable<AmbulanceGetResponse>>
 {
     private readonly IAmbulanceRepo _ambulanceRepo;
+    private readonly IKomponenRepo _komponenRepo;
 
-    public AmbulanceListHandler(IAmbulanceRepo ambulanceRepo)
+    public AmbulanceListHandler(IAmbulanceRepo ambulanceRepo, IKomponenRepo komponenRepo)
     {
         _ambulanceRepo = ambulanceRepo;
+        _komponenRepo = komponenRepo;
     }
 
     public Task<IEnumerable<AmbulanceGetResponse>> Handle(AmbulanceListQuery request, CancellationToken cancellationToken)
@@ -30,11 +34,25 @@ public class AmbulanceListHandler :
 
     private Task<IEnumerable<AmbulanceGetResponse>> HandleInternal()
     {
-        var list = _ambulanceRepo.ListData() ?? [];
+        var list = (_ambulanceRepo.ListData() ?? []).ToList();
+        var kompKeys = list
+            .SelectMany(a => a.ListKomponen)
+            .Select(k => (IKomponenKey)KomponenType.Key(k.KomponenId))
+            .DistinctBy(k => k.KomponenId)
+            .ToList();
+
+        var komponenNames = kompKeys.Count > 0
+            ? (_komponenRepo.ListData(kompKeys) ?? []).ToDictionary(k => k.KomponenId, k => k.KomponenName)
+            : new Dictionary<string, string>();
+
         var result = list.Select(ambulance =>
         {
             var listKomponen = ambulance.ListKomponen
-                .Select(k => new AmbulanceKomponenResponse(k.KomponenId, k.NilaiTarif, k.IsTetap))
+                .Select(k => new AmbulanceKomponenResponse(
+                    k.KomponenId,
+                    komponenNames.GetValueOrDefault(k.KomponenId, string.Empty),
+                    k.NilaiTarif,
+                    k.IsTetap))
                 .ToList();
 
             var listTujuan = ambulance.ListTujuan
@@ -46,9 +64,6 @@ public class AmbulanceListHandler :
                 ambulance.AmbulanceName,
                 ambulance.IsAktif,
                 ambulance.Abonement,
-                ambulance.NoPolisi,
-                ambulance.TipeArmada,
-                ambulance.StatusArmada.ToString(),
                 listKomponen,
                 listTujuan);
         }).ToList();

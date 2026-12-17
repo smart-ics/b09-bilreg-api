@@ -68,4 +68,11 @@ public class KomponenRepo : IKomponenRepo
         
         return result;
     }
+
+    public IEnumerable<KomponenType> ListData()
+    {
+        var listDto = _komponenDal.ListData() ?? [];
+        var result = listDto.Select(dto => dto.ToModel([])).ToList();
+        return result;
+    }
 }
