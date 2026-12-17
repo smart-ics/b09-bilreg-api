@@ -134,4 +134,58 @@ public class PharmacyConfigTests
         var authAttr = putMethod!.GetCustomAttributes(typeof(AuthorizeAttribute), inherit: false).Cast<AuthorizeAttribute>().Single();
         authAttr.Policy.Should().Be(Bilreg.Api.Authorization.ApotekConfigPolicies.PolicyName);
     }
+
+    [Theory]
+    [InlineData("11", "11")]
+    [InlineData("11.5", "11.5")]
+    [InlineData("0", "0")]
+    [InlineData("100", "100")]
+    public async Task ReplaceAptConfig_WhenTaxPenjualanValid_ShouldNormalizeAndSave(string input, string expectedNormalized)
+    {
+        var sut = new ReplaceAptConfigHandler(_repo.Object, _layananRepo.Object);
+        var result = await sut.Handle(
+            new ReplaceAptConfigCmd("tax_penjualan", [input], "ADMIN1"),
+            CancellationToken.None);
+
+        result.ConfigKey.Should().Be(AptConfigKeys.TaxPenjualan);
+        result.Values.Should().Equal(expectedNormalized);
+        _repo.Verify(x => x.ReplaceByKey(
+            AptConfigKeys.TaxPenjualan,
+            It.Is<IReadOnlyList<string>>(v => v.SequenceEqual(new[] { expectedNormalized })),
+            "ADMIN1",
+            It.IsAny<DateTime>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task ReplaceAptConfig_WhenTaxPenjualanEmptyOrMultiple_ShouldThrowArgumentException()
+    {
+        var sut = new ReplaceAptConfigHandler(_repo.Object, _layananRepo.Object);
+
+        var actEmpty = () => sut.Handle(
+            new ReplaceAptConfigCmd(AptConfigKeys.TaxPenjualan, [], "ADMIN1"),
+            CancellationToken.None);
+        await actEmpty.Should().ThrowAsync<ArgumentException>();
+
+        var actMulti = () => sut.Handle(
+            new ReplaceAptConfigCmd(AptConfigKeys.TaxPenjualan, ["11", "12"], "ADMIN1"),
+            CancellationToken.None);
+        await actMulti.Should().ThrowAsync<ArgumentException>();
+
+        _repo.Verify(x => x.ReplaceByKey(It.IsAny<string>(), It.IsAny<IReadOnlyList<string>>(), It.IsAny<string>(), It.IsAny<DateTime>()), Times.Never);
+    }
+
+    [Theory]
+    [InlineData("abc")]
+    [InlineData("-1")]
+    [InlineData("100.01")]
+    public async Task ReplaceAptConfig_WhenTaxPenjualanInvalid_ShouldThrowArgumentException(string invalidValue)
+    {
+        var sut = new ReplaceAptConfigHandler(_repo.Object, _layananRepo.Object);
+        var act = () => sut.Handle(
+            new ReplaceAptConfigCmd(AptConfigKeys.TaxPenjualan, [invalidValue], "ADMIN1"),
+            CancellationToken.None);
+
+        await act.Should().ThrowAsync<ArgumentException>();
+        _repo.Verify(x => x.ReplaceByKey(It.IsAny<string>(), It.IsAny<IReadOnlyList<string>>(), It.IsAny<string>(), It.IsAny<DateTime>()), Times.Never);
+    }
 }

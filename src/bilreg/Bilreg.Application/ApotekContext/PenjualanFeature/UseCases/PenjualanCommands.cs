@@ -405,7 +405,7 @@ public class PenjualanCreateFromTelaahHandler : IRequestHandler<PenjualanCreateF
                 ? reg.Kelas.KelasId
                 : "3");
 
-        var isRanap = request.IsRanap ?? (reg != null && reg.JenisReg == JenisRegEnum.RegInap);
+        var isRanap = request.IsRanap ?? (reg != null && reg.JenisReg is JenisRegEnum.RegInap or JenisRegEnum.ExternalInap);
         var trsDate = request.TransactionDate ?? DateTime.Now;
 
         // 5. Evaluasi Pemisahan Multi-Payer (Mixed-Payer Split)
@@ -499,13 +499,13 @@ public class PenjualanCreateFromTelaahHandler : IRequestHandler<PenjualanCreateF
                 var bpjsModel = CreateDUFromItems(
                     request.ResepId, regId, pasienName, pasienAlamat, pasienAlamat2, pasienKota, sex,
                     dokterId, layananId, resep.Layanan.LayananId, "JKN00", kelasId, request.UserId, trsDate,
-                    fornasItems, isBpjsDoc: true, resep, editLevel: 'A');
+                    fornasItems, isBpjsDoc: true, isRanap: isRanap, resep, editLevel: 'A');
 
                 // 2. Dokumen DU Pasien Umum Mandiri (Non-Fornas)
                 var mandiriModel = CreateDUFromItems(
                     request.ResepId, regId, pasienName, pasienAlamat, pasienAlamat2, pasienKota, sex,
                     dokterId, layananId, resep.Layanan.LayananId, "00000", kelasId, request.UserId, trsDate,
-                    nonFornasItems, isBpjsDoc: false, resep, editLevel: 'B');
+                    nonFornasItems, isBpjsDoc: false, isRanap: isRanap, resep, editLevel: 'B');
 
                 SaveAndCharge(bpjsModel, regId, layananId, kelasId, request.UserId, trsDate, isRanap, request.ResepId);
                 SaveAndCharge(mandiriModel, regId, layananId, kelasId, request.UserId, trsDate, isRanap, request.ResepId);
@@ -520,7 +520,7 @@ public class PenjualanCreateFromTelaahHandler : IRequestHandler<PenjualanCreateF
                 var model = CreateDUFromItems(
                     request.ResepId, regId, pasienName, pasienAlamat, pasienAlamat2, pasienKota, sex,
                     dokterId, layananId, resep.Layanan.LayananId, targetTipeJaminan, kelasId, request.UserId, trsDate,
-                    acceptedItems, isBpjsDoc: isBpjsDoc, resep, editLevel: 'A');
+                    acceptedItems, isBpjsDoc: isBpjsDoc, isRanap: isRanap, resep, editLevel: 'A');
 
                 SaveAndCharge(model, regId, layananId, kelasId, request.UserId, trsDate, isRanap, request.ResepId);
                 createdIds.Add(model.PenjualanId);
@@ -808,7 +808,10 @@ public class PenjualanCreateFromTelaahHandler : IRequestHandler<PenjualanCreateF
         var hargaSatuan = pricing.HargaSatuan;
         var diskon = Math.Round(qty * hargaSatuan * pricing.DiskonPersen / 100m, 2);
         var biaya = pricing.BiayaPerObat_r;
-        var nilaiKlaim = isBpjsDoc ? (qty * hargaSatuan - diskon + biaya + fee) : 0m;
+        var taxProsen = hargaSatuan == 0m ? 0m : _pricingPort.GetTaxPersen(tipeJaminanId, isRanap);
+        var subTotal = (qty * hargaSatuan) - diskon;
+        var taxRupiah = taxProsen > 0m ? Math.Round(subTotal * taxProsen / 100m, 2) : 0m;
+        var nilaiKlaim = isBpjsDoc ? (subTotal + biaya + taxRupiah + fee) : 0m;
 
         return PenjualanItemModel.Create(
             noUrut: noUrut,
@@ -821,8 +824,8 @@ public class PenjualanCreateFromTelaahHandler : IRequestHandler<PenjualanCreateF
             hargaSatuan: hargaSatuan,
             diskon: diskon,
             biaya: biaya,
-            taxProsen: 0m,
-            taxRupiah: 0m,
+            taxProsen: taxProsen,
+            taxRupiah: taxRupiah,
             fee: fee,
             etiket: etiket,
             etiketQty: etiketQty,
@@ -853,12 +856,14 @@ public class PenjualanCreateFromTelaahHandler : IRequestHandler<PenjualanCreateF
         DateTime trsDate,
         IReadOnlyList<TelaahResepItemModel> items,
         bool isBpjsDoc,
+        bool isRanap,
         ResepModel resep,
         char editLevel = 'A')
     {
         var penjualanId = PenjualanModel.GenerateUniqueId(editLevel);
         var domainItems = new List<PenjualanItemModel>();
         int noUrut = 1;
+        var activeTaxPersen = _pricingPort.GetTaxPersen(tipeJaminanId, isRanap);
 
         foreach (var telaahItem in items)
         {
@@ -879,14 +884,17 @@ public class PenjualanCreateFromTelaahHandler : IRequestHandler<PenjualanCreateF
                 TipeJaminanId: tipeJaminanId,
                 TransactionDate: trsDate,
                 Qty: telaahItem.AcceptedQty,
-                SatuanId: satuanId));
+                SatuanId: satuanId,
+                IsRanap: isRanap));
 
             var hargaSatuan = pricing.HargaSatuan;
             var diskon = Math.Round(telaahItem.AcceptedQty * pricing.HargaSatuan * pricing.DiskonPersen / 100m, 2);
             var biaya = pricing.BiayaPerObat_r;
             var fee = isRacik ? pricing.BiayaPerResep_R : 0m;
+            var taxProsen = hargaSatuan == 0m ? 0m : activeTaxPersen;
             var subTotal = (telaahItem.AcceptedQty * hargaSatuan) - diskon;
-            var total = subTotal + biaya + fee;
+            var taxRupiah = taxProsen > 0m ? Math.Round(subTotal * taxProsen / 100m, 2) : 0m;
+            var total = subTotal + biaya + taxRupiah + fee;
             var nilaiKlaim = isBpjsDoc ? total : 0m;
 
             var itemId = $"{penjualanId}{noUrut:D3}";
@@ -901,8 +909,8 @@ public class PenjualanCreateFromTelaahHandler : IRequestHandler<PenjualanCreateF
                 hargaSatuan: hargaSatuan,
                 diskon: diskon,
                 biaya: biaya,
-                taxProsen: 0m,
-                taxRupiah: 0m,
+                taxProsen: taxProsen,
+                taxRupiah: taxRupiah,
                 fee: fee,
                 etiket: etiket,
                 etiketQty: origObat?.Etiket?.UnitDose ?? 0,
@@ -927,10 +935,13 @@ public class PenjualanCreateFromTelaahHandler : IRequestHandler<PenjualanCreateF
                         TipeJaminanId: tipeJaminanId,
                         TransactionDate: trsDate,
                         Qty: komp.Qty,
-                        SatuanId: komp.Satuan?.SatuanId ?? "TAB"));
+                        SatuanId: komp.Satuan?.SatuanId ?? "TAB",
+                        IsRanap: isRanap));
 
+                    var kompTaxProsen = kompPricing.HargaSatuan == 0m ? 0m : activeTaxPersen;
                     var kompSubTotal = komp.Qty * kompPricing.HargaSatuan;
-                    var kompTotal = kompSubTotal;
+                    var kompTaxRupiah = kompTaxProsen > 0m ? Math.Round(kompSubTotal * kompTaxProsen / 100m, 2) : 0m;
+                    var kompTotal = kompSubTotal + kompTaxRupiah;
                     var kompItemId = $"{penjualanId}{noUrut:D3}";
 
                     var kompLineItem = PenjualanItemModel.Create(
@@ -944,8 +955,8 @@ public class PenjualanCreateFromTelaahHandler : IRequestHandler<PenjualanCreateF
                         hargaSatuan: kompPricing.HargaSatuan,
                         diskon: 0m,
                         biaya: 0m,
-                        taxProsen: 0m,
-                        taxRupiah: 0m,
+                        taxProsen: kompTaxProsen,
+                        taxRupiah: kompTaxRupiah,
                         fee: 0m,
                         etiket: "",
                         etiketQty: 0,
@@ -1119,7 +1130,7 @@ public class PenjualanCreateDirectHandler : IRequestHandler<PenjualanCreateDirec
         }
 
         var trsDate = request.TransactionDate ?? _tglJamProvider?.Now ?? DateTime.Now;
-        var isRanap = request.IsRanap ?? (reg.JenisReg == JenisRegEnum.RegInap);
+        var isRanap = request.IsRanap ?? (reg.JenisReg is JenisRegEnum.RegInap or JenisRegEnum.ExternalInap);
         var penjualanId = !string.IsNullOrWhiteSpace(request.PenjualanId)
             ? request.PenjualanId
             : PenjualanModel.GenerateUniqueId();
@@ -1413,9 +1424,11 @@ public class PenjualanCreateDirectHandler : IRequestHandler<PenjualanCreateDirec
         var hargaSatuan = customHargaSatuan ?? pricing.HargaSatuan;
         var diskon = customDiskon ?? Math.Round(qty * hargaSatuan * pricing.DiskonPersen / 100m, 2);
         var biaya = customBiaya ?? pricing.BiayaPerObat_r;
-        var taxProsen = customTaxProsen ?? _pricingPort.GetTaxPersen(tipeJaminanId, isRanap);
+        var taxProsen = _pricingPort.GetTaxPersen(tipeJaminanId, isRanap);
+        var subTotal = (qty * hargaSatuan) - diskon;
+        var taxRupiah = taxProsen > 0m ? Math.Round(subTotal * taxProsen / 100m, 2) : 0m;
         var nilaiKlaim = string.Equals(tipeJaminanId, "JKN00", StringComparison.OrdinalIgnoreCase)
-            ? (qty * hargaSatuan - diskon + biaya + fee)
+            ? (subTotal + biaya + taxRupiah + fee)
             : 0m;
 
         return PenjualanItemModel.Create(
@@ -1430,7 +1443,7 @@ public class PenjualanCreateDirectHandler : IRequestHandler<PenjualanCreateDirec
             diskon: diskon,
             biaya: biaya,
             taxProsen: taxProsen,
-            taxRupiah: 0m,
+            taxRupiah: taxRupiah,
             fee: fee,
             etiket: etiket,
             etiketQty: etiketQty,
@@ -1543,7 +1556,7 @@ public class PenjualanCreateWalkInHandler : IRequestHandler<PenjualanCreateWalkI
                     var compHarga = comp.CustomHargaSatuan ?? compPricing.HargaSatuan;
                     var compDiskon = comp.CustomDiskon ?? Math.Round(comp.Qty * compHarga * compPricing.DiskonPersen / 100m, 2);
                     var compBiaya = comp.CustomBiaya ?? compPricing.BiayaPerObat_r;
-                    var compTaxProsen = comp.CustomTaxProsen ?? _pricingPort.GetTaxPersen("00000", false);
+                    var compTaxProsen = _pricingPort.GetTaxPersen("00000", false);
                     var compItemId = $"{penjualanId}{noUrut:D3}";
 
                     domainItems.Add(PenjualanItemModel.Create(
@@ -1586,7 +1599,7 @@ public class PenjualanCreateWalkInHandler : IRequestHandler<PenjualanCreateWalkI
             var diskon = item.CustomDiskon ?? Math.Round(item.Qty * hargaSatuan * pricing.DiskonPersen / 100m, 2);
             var biaya = item.CustomBiaya ?? pricing.BiayaPerObat_r;
             var fee = item.CustomFee ?? (item.IsRacik ? pricing.BiayaPerResep_R : 0m);
-            var taxProsen = item.CustomTaxProsen ?? _pricingPort.GetTaxPersen("00000", false);
+            var taxProsen = _pricingPort.GetTaxPersen("00000", false);
 
             var itemId = $"{penjualanId}{noUrut:D3}";
             var lineItem = PenjualanItemModel.Create(
@@ -1866,7 +1879,7 @@ public class PenjualanUpdateHandler : IRequestHandler<PenjualanUpdateCmd, Penjua
         {
             var regOpt = _regRepo.LoadEntity(RegModel.Key(model.RegId));
             if (regOpt.HasValue)
-                isRanap = regOpt.Value.JenisReg == JenisRegEnum.RegInap;
+                isRanap = regOpt.Value.JenisReg is JenisRegEnum.RegInap or JenisRegEnum.ExternalInap;
         }
 
         var tipeJaminanId = string.IsNullOrWhiteSpace(model.TipeJaminanId) ? "00000" : model.TipeJaminanId;
@@ -2043,12 +2056,14 @@ public class PenjualanUpdateHandler : IRequestHandler<PenjualanUpdateCmd, Penjua
         decimal hargaSatuan;
         decimal diskon;
         decimal biaya;
+        decimal taxProsen;
 
         if (customHargaSatuan.HasValue)
         {
             hargaSatuan = customHargaSatuan.Value;
             diskon = customDiskon ?? 0m;
             biaya = customBiaya ?? 0m;
+            taxProsen = customTaxProsen ?? _pricingPort.GetTaxPersen(tipeJaminanId, isRanap);
         }
         else
         {
@@ -2073,11 +2088,13 @@ public class PenjualanUpdateHandler : IRequestHandler<PenjualanUpdateCmd, Penjua
             hargaSatuan = pricing.HargaSatuan;
             diskon = customDiskon ?? Math.Round(qty * hargaSatuan * pricing.DiskonPersen / 100m, 2);
             biaya = customBiaya ?? pricing.BiayaPerObat_r;
+            taxProsen = _pricingPort.GetTaxPersen(tipeJaminanId, isRanap);
         }
 
-        var taxProsen = customTaxProsen ?? _pricingPort.GetTaxPersen(tipeJaminanId, isRanap);
+        var subTotal = (qty * hargaSatuan) - diskon;
+        var taxRupiah = taxProsen > 0m ? Math.Round(subTotal * taxProsen / 100m, 2) : 0m;
         var nilaiKlaim = string.Equals(tipeJaminanId, "JKN00", StringComparison.OrdinalIgnoreCase)
-            ? (qty * hargaSatuan - diskon + biaya + fee)
+            ? (subTotal + biaya + taxRupiah + fee)
             : 0m;
 
         return PenjualanItemModel.Create(
@@ -2092,7 +2109,7 @@ public class PenjualanUpdateHandler : IRequestHandler<PenjualanUpdateCmd, Penjua
             diskon: diskon,
             biaya: biaya,
             taxProsen: taxProsen,
-            taxRupiah: 0m,
+            taxRupiah: taxRupiah,
             fee: fee,
             etiket: etiket,
             etiketQty: etiketQty,

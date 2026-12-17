@@ -468,9 +468,35 @@ public class PenjualanSearchResepHandlerTest
         result[0].IsRanap.Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData(JenisRegEnum.RegJalan, false)]
+    [InlineData(JenisRegEnum.RegInap, true)]
+    [InlineData(JenisRegEnum.External, false)]
+    [InlineData(JenisRegEnum.Darurat, false)]
+    [InlineData(JenisRegEnum.ExternalInap, true)]
+    public async Task Search_detects_IsRanap_correctly_for_each_JenisReg(JenisRegEnum jenisReg, bool expectedIsRanap)
+    {
+        var regRepo = new Mock<IRegRepo>();
+        var reg = CreateReg("REG-JNS-1", "00000", "Umum", "3", jenisReg);
+        regRepo.Setup(x => x.LoadEntity(It.Is<IRegKey>(k => k.RegId == "REG-JNS-1")))
+            .Returns(MayBe.From(reg));
+
+        var sutWithReg = new PenjualanSearchResepHandler(
+            _resepRepo, _penjualanRepo, _telaahRepo, _mappingRepo, _tglJamProvider.Object, regRepo.Object);
+        SeedResep("KP-JNS-1", "REG-JNS-1", "MR1", "Pasien Test", ("B01", "Paracetamol", 5m));
+
+        var result = await sutWithReg.Handle(new PenjualanSearchResepQry("KP-JNS-1"), default);
+
+        result.Should().ContainSingle();
+        result[0].IsRanap.Should().Be(expectedIsRanap);
+    }
+
     #region Helpers
 
     private static RegModel CreateReg(string regId, string tipeJaminanId, string tipeJaminanName, string kelasId, bool isRanap)
+        => CreateReg(regId, tipeJaminanId, tipeJaminanName, kelasId, isRanap ? JenisRegEnum.RegInap : JenisRegEnum.RegJalan);
+
+    private static RegModel CreateReg(string regId, string tipeJaminanId, string tipeJaminanName, string kelasId, JenisRegEnum jenisReg)
     {
         return new RegModel(
             regId,
@@ -479,7 +505,7 @@ public class PenjualanSearchResepHandlerTest
             AuditInfoType.Default,
             AuditInfoType.Default,
             AuditInfoType.Default,
-            isRanap ? JenisRegEnum.RegInap : JenisRegEnum.RegJalan,
+            jenisReg,
             new PasienReff("MR1", "Pasien A", new DateOnly(1990, 1, 1), "L"),
             new TipeJaminanReff(tipeJaminanId, tipeJaminanName),
             PolisModel.Default.ToReff(),

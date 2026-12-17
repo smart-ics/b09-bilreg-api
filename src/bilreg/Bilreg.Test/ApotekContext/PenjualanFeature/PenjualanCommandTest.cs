@@ -53,7 +53,8 @@ public class PenjualanCommandTest
         string tipeJaminanId = "00000",
         bool isRanap = false,
         bool isAktif = true,
-        string pasienName = "Budi Santoso")
+        string pasienName = "Budi Santoso",
+        JenisRegEnum? jenisReg = null)
     {
         var pasienReff = new PasienReff("PAS001", pasienName, new DateOnly(1990, 1, 1), "L");
         var reg = new RegModel(
@@ -63,7 +64,7 @@ public class PenjualanCommandTest
             isAktif ? AuditInfoType.Default : new AuditInfoType("USER", DateTime.Now),
             AuditInfoType.Default,
             AuditInfoType.Default,
-            isRanap ? JenisRegEnum.RegInap : JenisRegEnum.RegJalan,
+            jenisReg ?? (isRanap ? JenisRegEnum.RegInap : JenisRegEnum.RegJalan),
             pasienReff,
             new TipeJaminanReff(tipeJaminanId, tipeJaminanId == "JKN00" ? "BPJS Kesehatan" : "Umum"),
             PolisModel.Default.ToReff(),
@@ -1530,6 +1531,178 @@ public class PenjualanCommandTest
         updated.Items[2].IsKomponen.Should().BeTrue();
         updated.Items[2].TaxProsen.Should().Be(11m);
         updated.Items[2].TaxRupiah.Should().Be(1100m);
+    }
+
+    [Theory]
+    [InlineData(JenisRegEnum.RegJalan, 11, false)]
+    [InlineData(JenisRegEnum.External, 11, false)]
+    [InlineData(JenisRegEnum.Darurat, 11, false)]
+    [InlineData(JenisRegEnum.RegInap, 0, true)]
+    [InlineData(JenisRegEnum.ExternalInap, 0, true)]
+    public async Task CreateFromTelaah_AcceptedItems_AppliesTaxRulesAndBpjsNilaiKlaim(
+        JenisRegEnum jenisReg, decimal expectedTaxProsen, bool expectedIsRanap)
+    {
+        _pricingPort.DefaultTaxPersen = 11m;
+        _pricingPort.DefaultHargaSatuan = 10000m;
+        _pricingPort.DefaultBiaya_r = 500m;
+        var reg = SeedReg("REG-TEL-TAX", tipeJaminanId: "JKN00", jenisReg: jenisReg);
+        var resep = SeedResep("RSP-TEL-TAX", reg, ("BRG01", "Paracetamol", 2m));
+        SeedTelaah("RSP-TEL-TAX", reg.RegId, TelaahStatusEnum.Approved,
+            ("BRG01", "Paracetamol", 2m, TelaahDispositionEnum.AcceptedAsPrescribed));
+
+        var sut = new PenjualanCreateFromTelaahHandler(
+            _penjualanRepo, _telaahRepo, _resepRepo, _regRepo,
+            _pricingPort, _billingChargePort, _auth, _fornasCheckPort);
+
+        var ids = await sut.Handle(new PenjualanCreateFromTelaahCmd("USER01", "RSP-TEL-TAX"), default);
+
+        ids.Should().ContainSingle();
+        var stored = _penjualanRepo.Store[ids[0]];
+        stored.Items[0].TaxProsen.Should().Be(expectedTaxProsen);
+        stored.Items[0].NilaiKlaim.Should().Be(stored.Items[0].Total);
+        _pricingPort.CapturedRequests.Should().OnlyContain(r => r.IsRanap == expectedIsRanap);
+    }
+
+    [Fact]
+    public async Task CreateFromTelaah_CustomItems_AppliesTaxAndBpjsNilaiKlaim()
+    {
+        _pricingPort.DefaultTaxPersen = 11m;
+        _pricingPort.DefaultHargaSatuan = 10000m;
+        _pricingPort.DefaultBiaya_r = 0m;
+        var reg = SeedReg("REG-TEL-CUST", tipeJaminanId: "JKN00", jenisReg: JenisRegEnum.RegJalan);
+        SeedResep("RSP-TEL-CUST", reg, ("BRG01", "Paracetamol", 2m));
+        SeedTelaah("RSP-TEL-CUST", reg.RegId, TelaahStatusEnum.Approved,
+            ("BRG01", "Paracetamol", 2m, TelaahDispositionEnum.AcceptedAsPrescribed));
+
+        var sut = new PenjualanCreateFromTelaahHandler(
+            _penjualanRepo, _telaahRepo, _resepRepo, _regRepo,
+            _pricingPort, _billingChargePort, _auth, _fornasCheckPort);
+
+        var ids = await sut.Handle(new PenjualanCreateFromTelaahCmd(
+            "USER01",
+            "RSP-TEL-CUST",
+            Items: new[]
+            {
+                new PenjualanDirectItemInput("BRG01", "Paracetamol", "TAB", "Tablet", 2m, CustomTaxProsen: 99m)
+            }), default);
+
+        var stored = _penjualanRepo.Store[ids[0]];
+        stored.Items[0].TaxProsen.Should().Be(11m);
+        stored.Items[0].TaxRupiah.Should().Be(2200m);
+        stored.Items[0].NilaiKlaim.Should().Be(stored.Items[0].Total);
+    }
+
+    [Theory]
+    [InlineData(JenisRegEnum.RegJalan, 11, false)]
+    [InlineData(JenisRegEnum.External, 11, false)]
+    [InlineData(JenisRegEnum.Darurat, 11, false)]
+    [InlineData(JenisRegEnum.RegInap, 0, true)]
+    [InlineData(JenisRegEnum.ExternalInap, 0, true)]
+    public async Task CreateDirect_IgnoresStaleCustomTaxProsen_AndIncludesTaxInBpjsNilaiKlaim(
+        JenisRegEnum jenisReg, decimal expectedTaxProsen, bool expectedIsRanap)
+    {
+        _pricingPort.DefaultTaxPersen = 11m;
+        _pricingPort.DefaultHargaSatuan = 10000m;
+        _pricingPort.DefaultBiaya_r = 0m;
+        SeedReg("REG-DIR-TAX", tipeJaminanId: "JKN00", jenisReg: jenisReg);
+
+        var sut = new PenjualanCreateDirectHandler(
+            _penjualanRepo, _regRepo, _pricingPort, _billingChargePort, _auth);
+
+        var penjualanId = await sut.Handle(new PenjualanCreateDirectCmd(
+            UserId: "USER01",
+            RegId: "REG-DIR-TAX",
+            DokterId: "DOK01",
+            LayananId: "APT01",
+            Items: new[]
+            {
+                new PenjualanDirectItemInput("BRG01", "Paracetamol", "TAB", "Tablet", 2m, CustomTaxProsen: 99m),
+                new PenjualanDirectItemInput(
+                    "RACIK", "Puyer", "BKS", "Bungkus", 1m,
+                    IsRacik: true,
+                    RacikComponents: new[]
+                    {
+                        new PenjualanDirectRacikComponentInput("BRG02", "Komp", "TAB", "Tablet", 1m, CustomTaxProsen: 88m)
+                    })
+            }), default);
+
+        var stored = _penjualanRepo.Store[penjualanId];
+        stored.Items[0].TaxProsen.Should().Be(expectedTaxProsen);
+        stored.Items[0].NilaiKlaim.Should().Be(stored.Items[0].Total);
+        stored.Items[1].TaxProsen.Should().Be(0m);
+        stored.Items[2].TaxProsen.Should().Be(expectedTaxProsen);
+        stored.Items[2].NilaiKlaim.Should().Be(stored.Items[2].Total);
+        _pricingPort.CapturedRequests.Should().OnlyContain(r => r.IsRanap == expectedIsRanap);
+    }
+
+    [Fact]
+    public async Task CreateWalkIn_IgnoresStaleCustomTaxProsen_ForSingleAndRacik()
+    {
+        _pricingPort.DefaultTaxPersen = 11m;
+        _pricingPort.DefaultHargaSatuan = 10000m;
+        var sut = new PenjualanCreateWalkInHandler(_penjualanRepo, _pricingPort, _auth);
+
+        var penjualanId = await sut.Handle(new PenjualanCreateWalkInCmd(
+            UserId: "USER01",
+            PembeliName: "Walk In",
+            PembeliAlamat: "Jl Test",
+            LayananId: "APT01",
+            Items: new[]
+            {
+                new PenjualanWalkInItemInput("BRG01", "Obat", "TAB", "Tablet", 1m, CustomTaxProsen: 0m),
+                new PenjualanWalkInItemInput(
+                    "RACIK", "Puyer", "BKS", "Bungkus", 1m,
+                    IsRacik: true,
+                    RacikComponents: new[]
+                    {
+                        new PenjualanDirectRacikComponentInput("BRG02", "Komp", "TAB", "Tablet", 1m, CustomTaxProsen: 5m)
+                    })
+            }), default);
+
+        var stored = _penjualanRepo.Store[penjualanId];
+        stored.Items[0].TaxProsen.Should().Be(11m);
+        stored.Items[1].TaxProsen.Should().Be(0m);
+        stored.Items[2].TaxProsen.Should().Be(11m);
+    }
+
+    [Fact]
+    public async Task Update_PreservesSnapshotTaxAndPrice_WhileNewItemsUseActivePolicy()
+    {
+        _pricingPort.DefaultTaxPersen = 11m;
+        _pricingPort.DefaultHargaSatuan = 12000m;
+        SeedReg("REG-UPD-SNAP", tipeJaminanId: "00000", jenisReg: JenisRegEnum.RegJalan);
+
+        var createHandler = new PenjualanCreateDirectHandler(
+            _penjualanRepo, _regRepo, _pricingPort, _billingChargePort, _auth);
+        var penjualanId = await createHandler.Handle(new PenjualanCreateDirectCmd(
+            UserId: "USER01",
+            RegId: "REG-UPD-SNAP",
+            DokterId: "DOK01",
+            LayananId: "APT01",
+            Items: new[]
+            {
+                new PenjualanDirectItemInput("BRG01", "Obat Snapshot", "TAB", "Tablet", 1m, CustomHargaSatuan: 5000m)
+            }), default);
+
+        var sut = new PenjualanUpdateHandler(
+            _penjualanRepo, _permissionPort, _pricingPort, _billingChargePort, _auth, _regRepo);
+        var updated = await sut.Handle(new PenjualanUpdateCmd(
+            UserId: "USER01",
+            PenjualanId: penjualanId,
+            Items: new[]
+            {
+                new PenjualanDirectItemInput(
+                    "BRG01", "Obat Snapshot", "TAB", "Tablet", 1m,
+                    CustomHargaSatuan: 5000m, CustomDiskon: 0m, CustomBiaya: 0m, CustomTaxProsen: 5m),
+                new PenjualanDirectItemInput(
+                    "BRG02", "Obat Baru", "TAB", "Tablet", 1m,
+                    CustomHargaSatuan: null, CustomTaxProsen: 99m)
+            }), default);
+
+        updated.Items[0].HargaSatuan.Should().Be(5000m);
+        updated.Items[0].TaxProsen.Should().Be(5m);
+        updated.Items[1].HargaSatuan.Should().Be(12000m);
+        updated.Items[1].TaxProsen.Should().Be(11m);
     }
 
     #endregion

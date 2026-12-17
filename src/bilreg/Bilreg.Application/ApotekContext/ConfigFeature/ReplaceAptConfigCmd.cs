@@ -1,3 +1,4 @@
+using System.Globalization;
 using Bilreg.Application.AdmisiContext.LayananFeature;
 using Bilreg.Domain.AdmisiContext.LayananFeature;
 using Bilreg.Domain.ApotekContext.ConfigFeature;
@@ -53,6 +54,21 @@ public class ReplaceAptConfigHandler : IRequestHandler<ReplaceAptConfigCmd, AptC
                 if (!layanan.HasValue)
                     throw new ArgumentException($"Layanan '{layananId}' tidak ditemukan di master ta_layanan.", nameof(request.Values));
             }
+        }
+
+        if (normalizedKey == AptConfigKeys.TaxPenjualan)
+        {
+            if (normalizedValues.Count != 1)
+                throw new ArgumentException("TAX_PENJUALAN harus berisi tepat 1 nilai persentase (0 - 100).", nameof(request.Values));
+
+            if (!decimal.TryParse(normalizedValues[0], NumberStyles.Number, CultureInfo.InvariantCulture, out var pct)
+                || pct < 0m
+                || pct > 100m)
+            {
+                throw new ArgumentException("TAX_PENJUALAN harus berupa angka antara 0 dan 100.", nameof(request.Values));
+            }
+
+            normalizedValues[0] = pct.ToString(CultureInfo.InvariantCulture);
         }
 
         var actor = string.IsNullOrWhiteSpace(request.UserId) ? "SYSTEM" : request.UserId.Trim();

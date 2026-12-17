@@ -144,7 +144,26 @@ public class PenjualanPreviewResepHandlerTest
         result.Items[2].ListItemRacik[1].HargaSatuan.Should().Be(4500m);
     }
 
+    [Theory]
+    [InlineData(JenisRegEnum.RegJalan, false)]
+    [InlineData(JenisRegEnum.RegInap, true)]
+    [InlineData(JenisRegEnum.External, false)]
+    [InlineData(JenisRegEnum.Darurat, false)]
+    [InlineData(JenisRegEnum.ExternalInap, true)]
+    public async Task Handle_detects_IsRanap_correctly_for_each_JenisReg(JenisRegEnum jenisReg, bool expectedIsRanap)
+    {
+        var reg = SeedReg("REG-PV-JNS", "00000", "Umum", "3", jenisReg);
+        SeedResepWithRegularAndRacik("RSP-PV-JNS", reg);
+
+        var result = await _sut.Handle(new PenjualanPreviewResepQry("RSP-PV-JNS"), default);
+
+        result.IsRanap.Should().Be(expectedIsRanap);
+    }
+
     private RegModel SeedReg(string regId, string tipeJaminanId, string tipeJaminanName, string kelasId, bool isRanap)
+        => SeedReg(regId, tipeJaminanId, tipeJaminanName, kelasId, isRanap ? JenisRegEnum.RegInap : JenisRegEnum.RegJalan);
+
+    private RegModel SeedReg(string regId, string tipeJaminanId, string tipeJaminanName, string kelasId, JenisRegEnum jenisReg)
     {
         var reg = new RegModel(
             regId,
@@ -153,7 +172,7 @@ public class PenjualanPreviewResepHandlerTest
             AuditInfoType.Default,
             AuditInfoType.Default,
             AuditInfoType.Default,
-            isRanap ? JenisRegEnum.RegInap : JenisRegEnum.RegJalan,
+            jenisReg,
             new PasienReff("MR001", "Pasien Preview", new DateOnly(1990, 1, 1), "L"),
             new TipeJaminanReff(tipeJaminanId, tipeJaminanName),
             PolisModel.Default.ToReff(),

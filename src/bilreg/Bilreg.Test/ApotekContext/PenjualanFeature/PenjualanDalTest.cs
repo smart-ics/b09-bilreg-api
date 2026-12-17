@@ -1,7 +1,9 @@
 using System.Data.SqlClient;
+using Bilreg.Application.ApotekContext.ConfigFeature;
 using Bilreg.Application.ApotekContext.PenjualanFeature;
 using Bilreg.Application.BrgContext.PricingPolicyFeature;
 using Bilreg.Application.ChargeContext.PricingBarangFeature;
+using Bilreg.Domain.ApotekContext.ConfigFeature;
 using Bilreg.Domain.ApotekContext.PenjualanFeature;
 using Bilreg.Domain.ApotekContext.Shared;
 using Bilreg.Domain.BrgContext.PricingPolicyFeature;
@@ -585,6 +587,109 @@ public class PenjualanDalTest
         var actual = sut.GetBiayaPerResepR("00000", false);
 
         actual.Should().Be(0m);
+    }
+
+    [Theory]
+    [InlineData("11.5", false, 11.5)]
+    [InlineData("0", false, 0)]
+    [InlineData("11.5", true, 0)]
+    public void TrkTarifPricingAdapter_GetTaxPersen_ReadsTaxPenjualanConfig_AndReturnsZeroForRanap(
+        string configValue, bool isRanap, decimal expectedTaxPersen)
+    {
+        var mockAptConfigRepo = new Mock<IAptConfigRepo>();
+        mockAptConfigRepo
+            .Setup(x => x.ListByKey(AptConfigKeys.TaxPenjualan))
+            .Returns([new AptConfigModel(AptConfigKeys.TaxPenjualan, configValue, "SYS", DateTime.Today, "", DateTime.Today)]);
+
+        var sut = new TrkTarifPricingAdapter(
+            Mock.Of<IItemPricingCalculator>(),
+            Mock.Of<IBrgHargaJualDal>(),
+            Mock.Of<ITipeHargaRepo>(),
+            mockAptConfigRepo.Object);
+
+        var actual = sut.GetTaxPersen("00000", isRanap);
+
+        actual.Should().Be(expectedTaxPersen);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("invalid")]
+    [InlineData("-5")]
+    [InlineData("150")]
+    public void TrkTarifPricingAdapter_GetTaxPersen_WhenConfigMissingOrInvalid_FallbacksTo11(string? rawValue)
+    {
+        var mockAptConfigRepo = new Mock<IAptConfigRepo>();
+        mockAptConfigRepo
+            .Setup(x => x.ListByKey(AptConfigKeys.TaxPenjualan))
+            .Returns(rawValue is null
+                ? Array.Empty<AptConfigModel>()
+                : [new AptConfigModel(AptConfigKeys.TaxPenjualan, rawValue, "SYS", DateTime.Today, "", DateTime.Today)]);
+
+        var sut = new TrkTarifPricingAdapter(
+            Mock.Of<IItemPricingCalculator>(),
+            Mock.Of<IBrgHargaJualDal>(),
+            Mock.Of<ITipeHargaRepo>(),
+            mockAptConfigRepo.Object);
+
+        sut.GetTaxPersen("00000", isRanap: false).Should().Be(11m);
+    }
+
+    [Theory]
+    [InlineData(false, "11", 10000, 10000)]
+    [InlineData(true, "11", 10000, 11100)]
+    [InlineData(true, "11.5", 1000, 1115)]
+    [InlineData(true, "0", 10000, 10000)]
+    public async Task TrkTarifPricingAdapter_CalculateItemPriceAsync_AppliesGrossUpWhenIsRanap(
+        bool isRanap, string taxConfig, decimal hargaJualFinal, decimal expectedHargaSatuan)
+    {
+        var mockCalculator = new Mock<IItemPricingCalculator>();
+        var mockHargaJualDal = new Mock<IBrgHargaJualDal>();
+        var mockAptConfigRepo = new Mock<IAptConfigRepo>();
+        var date = new DateTime(2026, 12, 17);
+
+        mockHargaJualDal
+            .Setup(x => x.ResolveTipeBrg("00000", isRanap))
+            .Returns(new TipeBrgPricingConfig(
+                new TipeBrgReff(isRanap ? "RI" : "RJ", "TEST"),
+                DefaultProfit: 0m, DefaultBiayaPerBarang: 0m, DefaultTax: 0m, DefaultDiskon: 0m));
+
+        mockCalculator
+            .Setup(x => x.CalculateAsync("BRG01", It.IsAny<string>(), date, 1, "", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ItemPriceCalculationResultDto(
+                BarangId: "BRG01",
+                TipeHargaId: isRanap ? "RI" : "RJ",
+                TransactionDate: date,
+                Qty: 1,
+                SatuanId: "",
+                Konversi: 1m,
+                HnaApplied: 8000m,
+                MarginPersenApplied: 25m,
+                HargaJualFixApplied: 0m,
+                IsFixedPriceApplied: false,
+                IsHetCapped: false,
+                HetNominal: 0m,
+                HargaJualSatuanDasar: hargaJualFinal,
+                HargaJualFinal: hargaJualFinal,
+                DiskonDefaultPersen: 0m,
+                BiayaTambahanItem: 0m,
+                BiayaPerObat_r: 0m,
+                BiayaPerResep_R: 0m));
+
+        mockAptConfigRepo
+            .Setup(x => x.ListByKey(AptConfigKeys.TaxPenjualan))
+            .Returns([new AptConfigModel(AptConfigKeys.TaxPenjualan, taxConfig, "SYS", DateTime.Today, "", DateTime.Today)]);
+
+        var sut = new TrkTarifPricingAdapter(
+            mockCalculator.Object,
+            mockHargaJualDal.Object,
+            Mock.Of<ITipeHargaRepo>(),
+            mockAptConfigRepo.Object);
+
+        var result = await sut.CalculateItemPriceAsync(new TrkTarifItemPricingRequest("BRG01", "00000", date, 1m, "", isRanap));
+
+        result.HargaSatuan.Should().Be(expectedHargaSatuan);
     }
 
     [Fact]
