@@ -30,20 +30,15 @@ public class AmbulanceDal : IAmbulanceDal
     {
         const string sql = @"
             INSERT INTO ta_transport (
-                fs_kd_transport, fs_nm_transport, fb_aktif, fn_abonemen,
-                fs_no_polisi, fs_tipe_armada, fs_status_armada)
+                fs_kd_transport, fs_nm_transport, fb_aktif, fn_abonemen)
             VALUES (
-                @fs_kd_transport, @fs_nm_transport, @fb_aktif, @fn_abonemen,
-                @fs_no_polisi, @fs_tipe_armada, @fs_status_armada)";
+                @fs_kd_transport, @fs_nm_transport, @fb_aktif, @fn_abonemen)";
 
         var dp = new DynamicParameters();
         dp.AddParam("@fs_kd_transport", model.AmbulanceId, SqlDbType.VarChar);
         dp.AddParam("@fs_nm_transport", model.AmbulanceName, SqlDbType.VarChar);
         dp.AddParam("@fb_aktif", model.IsAktif, SqlDbType.Bit);
         dp.AddParam("@fn_abonemen", model.Abonement, SqlDbType.Decimal);
-        dp.AddParam("@fs_no_polisi", model.NoPolisi, SqlDbType.VarChar);
-        dp.AddParam("@fs_tipe_armada", model.TipeArmada, SqlDbType.VarChar);
-        dp.AddParam("@fs_status_armada", model.StatusArmada.ToString(), SqlDbType.VarChar);
 
         using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
         conn.Execute(sql, dp);
@@ -55,10 +50,7 @@ public class AmbulanceDal : IAmbulanceDal
             UPDATE ta_transport 
             SET fs_nm_transport = @fs_nm_transport,
                 fb_aktif = @fb_aktif,
-                fn_abonemen = @fn_abonemen,
-                fs_no_polisi = @fs_no_polisi,
-                fs_tipe_armada = @fs_tipe_armada,
-                fs_status_armada = @fs_status_armada
+                fn_abonemen = @fn_abonemen
             WHERE fs_kd_transport = @fs_kd_transport";
 
         var dp = new DynamicParameters();
@@ -66,9 +58,6 @@ public class AmbulanceDal : IAmbulanceDal
         dp.AddParam("@fs_nm_transport", model.AmbulanceName, SqlDbType.VarChar);
         dp.AddParam("@fb_aktif", model.IsAktif, SqlDbType.Bit);
         dp.AddParam("@fn_abonemen", model.Abonement, SqlDbType.Decimal);
-        dp.AddParam("@fs_no_polisi", model.NoPolisi, SqlDbType.VarChar);
-        dp.AddParam("@fs_tipe_armada", model.TipeArmada, SqlDbType.VarChar);
-        dp.AddParam("@fs_status_armada", model.StatusArmada.ToString(), SqlDbType.VarChar);
 
         using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
         conn.Execute(sql, dp);
@@ -90,8 +79,7 @@ public class AmbulanceDal : IAmbulanceDal
     public AmbulanceModel GetData(IAmbulanceKey key)
     {
         const string sql = @"
-            SELECT fs_kd_transport, fs_nm_transport, fb_aktif, fn_abonemen,
-                   fs_no_polisi, fs_tipe_armada, fs_status_armada
+            SELECT fs_kd_transport, fs_nm_transport, fb_aktif, fn_abonemen
             FROM ta_transport
             WHERE fs_kd_transport = @fs_kd_transport";
 
@@ -106,8 +94,7 @@ public class AmbulanceDal : IAmbulanceDal
     public IEnumerable<AmbulanceModel> ListData()
     {
         const string sql = @"
-            SELECT fs_kd_transport, fs_nm_transport, fb_aktif, fn_abonemen,
-                   fs_no_polisi, fs_tipe_armada, fs_status_armada
+            SELECT fs_kd_transport, fs_nm_transport, fb_aktif, fn_abonemen
             FROM ta_transport";
 
         var dp = new DynamicParameters();
@@ -124,18 +111,12 @@ public class AmbulanceDto
     public string fs_nm_transport { get; set; } = string.Empty;
     public bool fb_aktif { get; set; }
     public decimal fn_abonemen { get; set; }
-    public string fs_no_polisi { get; set; } = string.Empty;
-    public string fs_tipe_armada { get; set; } = "Transport";
-    public string fs_status_armada { get; set; } = "Available";
 
     public AmbulanceModel ToModel()
     {
         var model = new AmbulanceModel(
             fs_kd_transport,
-            fs_nm_transport,
-            fs_no_polisi,
-            fs_tipe_armada,
-            fs_status_armada);
+            fs_nm_transport);
         if (fb_aktif) model.SetAktif(); else model.UnSetAktif();
         model.SetAbonement(fn_abonemen);
         return model;

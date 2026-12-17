@@ -60,12 +60,7 @@ public class DispatchTransportHandler : IRequestHandler<DispatchTransportCmd, Di
             onSome: a => a,
             onNone: () => throw new KeyNotFoundException($"Master ambulans dengan id '{request.AmbulanceId}' tidak ditemukan."));
 
-        if (ambulance.StatusArmada == AmbulanceStatusEnum.Maintenance)
-            throw new InvalidOperationException($"Ambulans '{request.AmbulanceId}' tidak dapat ditugaskan karena berstatus Maintenance.");
-
-        var noPolisi = !string.IsNullOrWhiteSpace(request.NoPolisi)
-            ? request.NoPolisi
-            : ambulance.NoPolisi;
+        var noPolisi = request.NoPolisi ?? string.Empty;
 
         var dispatchTime = request.DispatchTime ?? _tglJamProvider.Now;
 

@@ -1,6 +1,8 @@
 using Bilreg.Application.ChargeContext.AmbulanceFeature;
 using Bilreg.Application.ChargeContext.AmbulanceFeature.UseCases;
+using Bilreg.Application.ChargeContext.TindakanFeature;
 using Bilreg.Domain.ChargeContext.AmbulanceFeature;
+using Bilreg.Domain.ChargeContext.TarifFeature;
 using FluentAssertions;
 using Moq;
 using Nuna.Lib.PatternHelper;
@@ -11,6 +13,7 @@ namespace Bilreg.Test.ChargeContext.AmbulanceFeature;
 public class AmbulanceUseCaseTests
 {
     private readonly Mock<IAmbulanceRepo> _ambulanceRepoMock = new();
+    private readonly Mock<IKomponenRepo> _komponenRepoMock = new();
 
     [Fact]
     public async Task AmbulanceSaveHandler_GivenNewAmbulance_CreatesAndSaves()
@@ -21,7 +24,7 @@ public class AmbulanceUseCaseTests
             .Returns(MayBe<AmbulanceModel>.None);
 
         var handler = new AmbulanceSaveHandler(_ambulanceRepoMock.Object);
-        var cmd = new AmbulanceSaveCommand("AMB-01", "Ambulance Alfa", "B 1234 CD", "ALS", "Available", 50000m);
+        var cmd = new AmbulanceSaveCommand("AMB-01", "Ambulance Alfa", 50000m);
 
         // Act
         var result = await handler.Handle(cmd, CancellationToken.None);
@@ -31,8 +34,6 @@ public class AmbulanceUseCaseTests
         _ambulanceRepoMock.Verify(x => x.SaveChanges(It.Is<AmbulanceModel>(a =>
             a.AmbulanceId == "AMB-01" &&
             a.AmbulanceName == "Ambulance Alfa" &&
-            a.NoPolisi == "B 1234 CD" &&
-            a.TipeArmada == "ALS" &&
             a.Abonement == 50000m)), Times.Once);
     }
 
@@ -40,13 +41,13 @@ public class AmbulanceUseCaseTests
     public async Task AmbulanceSaveHandler_GivenExistingAmbulance_UpdatesAndSaves()
     {
         // Arrange
-        var existing = new AmbulanceModel("AMB-01", "Old Name", "B 0000 XX");
+        var existing = new AmbulanceModel("AMB-01", "Old Name");
         _ambulanceRepoMock
             .Setup(x => x.LoadEntity(It.IsAny<IAmbulanceKey>()))
             .Returns(MayBe.From(existing));
 
         var handler = new AmbulanceSaveHandler(_ambulanceRepoMock.Object);
-        var cmd = new AmbulanceSaveCommand("AMB-01", "Updated Name", "B 9999 YY", "Jenazah", "Maintenance", 75000m);
+        var cmd = new AmbulanceSaveCommand("AMB-01", "Updated Name", 75000m);
 
         // Act
         var result = await handler.Handle(cmd, CancellationToken.None);
@@ -54,9 +55,6 @@ public class AmbulanceUseCaseTests
         // Assert
         result.AmbulanceId.Should().Be("AMB-01");
         existing.AmbulanceName.Should().Be("Updated Name");
-        existing.NoPolisi.Should().Be("B 9999 YY");
-        existing.TipeArmada.Should().Be("Jenazah");
-        existing.StatusArmada.Should().Be(AmbulanceStatusEnum.Maintenance);
         existing.Abonement.Should().Be(75000m);
         _ambulanceRepoMock.Verify(x => x.SaveChanges(existing), Times.Once);
     }
@@ -173,7 +171,7 @@ public class AmbulanceUseCaseTests
     public async Task AmbulanceGetHandler_ReturnsMappedResponse()
     {
         // Arrange
-        var ambulance = new AmbulanceModel("AMB-01", "Ambulance Alfa", "B 1234 CD", "ALS", "Available");
+        var ambulance = new AmbulanceModel("AMB-01", "Ambulance Alfa");
         ambulance.SetAbonement(50000m);
         ambulance.Add(new AmbulanceKomponenModel("AMB-01", "KOMP-01", 100000m, true));
         ambulance.AddTujuan(new TransportTujuanModel("AMB-01", "TJ-01", 2.0m));
@@ -181,8 +179,11 @@ public class AmbulanceUseCaseTests
         _ambulanceRepoMock
             .Setup(x => x.LoadEntity(It.IsAny<IAmbulanceKey>()))
             .Returns(MayBe.From(ambulance));
+        _komponenRepoMock
+            .Setup(x => x.ListData(It.IsAny<IEnumerable<IKomponenKey>>()))
+            .Returns([KomponenType.Default with { KomponenId = "KOMP-01", KomponenName = "Sewa Mobil" }]);
 
-        var handler = new AmbulanceGetHandler(_ambulanceRepoMock.Object);
+        var handler = new AmbulanceGetHandler(_ambulanceRepoMock.Object, _komponenRepoMock.Object);
 
         // Act
         var result = await handler.Handle(new AmbulanceGetQuery("AMB-01"), CancellationToken.None);
@@ -190,10 +191,10 @@ public class AmbulanceUseCaseTests
         // Assert
         result.AmbulanceId.Should().Be("AMB-01");
         result.AmbulanceName.Should().Be("Ambulance Alfa");
-        result.NoPolisi.Should().Be("B 1234 CD");
-        result.TipeArmada.Should().Be("ALS");
         result.Abonement.Should().Be(50000m);
         result.ListKomponen.Should().HaveCount(1);
+        result.ListKomponen.First().DetilTarifId.Should().Be("KOMP-01");
+        result.ListKomponen.First().DetilTarifName.Should().Be("Sewa Mobil");
         result.ListTujuan.Should().HaveCount(1);
     }
 
@@ -202,15 +203,45 @@ public class AmbulanceUseCaseTests
     {
         // Arrange
         var amb1 = new AmbulanceModel("AMB-01", "Ambulance 1");
+        amb1.Add(new AmbulanceKomponenModel("AMB-01", "KOMP-01", 100000m, true));
         var amb2 = new AmbulanceModel("AMB-02", "Ambulance 2");
         _ambulanceRepoMock.Setup(x => x.ListData()).Returns([amb1, amb2]);
+        _komponenRepoMock
+            .Setup(x => x.ListData(It.IsAny<IEnumerable<IKomponenKey>>()))
+            .Returns([KomponenType.Default with { KomponenId = "KOMP-01", KomponenName = "Sewa Mobil" }]);
 
-        var handler = new AmbulanceListHandler(_ambulanceRepoMock.Object);
+        var handler = new AmbulanceListHandler(_ambulanceRepoMock.Object, _komponenRepoMock.Object);
 
         // Act
-        var result = await handler.Handle(new ListMasterAmbulanceQuery(), CancellationToken.None);
+        var result = (await handler.Handle(new ListMasterAmbulanceQuery(), CancellationToken.None)).ToList();
 
         // Assert
         result.Should().HaveCount(2);
+        result[0].ListKomponen.Should().HaveCount(1);
+        result[0].ListKomponen.First().DetilTarifName.Should().Be("Sewa Mobil");
+    }
+
+    [Fact]
+    public async Task KomponenLookupHandler_ReturnsAllKomponenOrderedById()
+    {
+        // Arrange
+        _komponenRepoMock
+            .Setup(x => x.ListData())
+            .Returns([
+                KomponenType.Default with { KomponenId = "K-02", KomponenName = "BBM" },
+                KomponenType.Default with { KomponenId = "K-01", KomponenName = "Administrasi" }
+            ]);
+
+        var handler = new KomponenLookupHandler(_komponenRepoMock.Object);
+
+        // Act
+        var result = (await handler.Handle(new KomponenLookupQuery(), CancellationToken.None)).ToList();
+
+        // Assert
+        result.Should().HaveCount(2);
+        result[0].DetilTarifId.Should().Be("K-01");
+        result[0].DetilTarifName.Should().Be("Administrasi");
+        result[1].DetilTarifId.Should().Be("K-02");
+        result[1].DetilTarifName.Should().Be("BBM");
     }
 }

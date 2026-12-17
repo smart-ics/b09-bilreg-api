@@ -7,7 +7,7 @@ namespace Bilreg.Test.ChargeContext.AmbulanceFeature;
 public class AmbulanceModelTest
 {
     [Fact]
-    public void AmbulanceModel_Constructor_SetsDefaultArmadaProperties()
+    public void AmbulanceModel_Constructor_SetsDefaultProperties()
     {
         // Act
         var model = new AmbulanceModel("A01", "Ambulans 01");
@@ -15,50 +15,10 @@ public class AmbulanceModelTest
         // Assert
         model.AmbulanceId.Should().Be("A01");
         model.AmbulanceName.Should().Be("Ambulans 01");
-        model.NoPolisi.Should().BeEmpty();
-        model.TipeArmada.Should().Be("Transport");
-        model.StatusArmada.Should().Be(AmbulanceStatusEnum.Available);
         model.IsAktif.Should().BeTrue();
         model.Abonement.Should().Be(0m);
         model.ListKomponen.Should().BeEmpty();
         model.ListTujuan.Should().BeEmpty();
-    }
-
-    [Fact]
-    public void AmbulanceModel_Constructor_WithCustomArmadaProperties_SetsProperly()
-    {
-        // Act
-        var model = new AmbulanceModel(
-            id: "A02",
-            name: "Ambulans Emergency ALS",
-            noPolisi: "B 9999 AMB",
-            tipeArmada: "ALS",
-            statusArmada: AmbulanceStatusEnum.Available
-        );
-
-        // Assert
-        model.AmbulanceId.Should().Be("A02");
-        model.AmbulanceName.Should().Be("Ambulans Emergency ALS");
-        model.NoPolisi.Should().Be("B 9999 AMB");
-        model.TipeArmada.Should().Be("ALS");
-        model.StatusArmada.Should().Be(AmbulanceStatusEnum.Available);
-    }
-
-    [Fact]
-    public void AmbulanceModel_StatusArmadaHelpers_MutateStateCorrectly()
-    {
-        // Arrange
-        var model = new AmbulanceModel("A01", "Ambulans 01");
-
-        // Act & Assert
-        model.SetInUse();
-        model.StatusArmada.Should().Be(AmbulanceStatusEnum.InUse);
-
-        model.SetMaintenance();
-        model.StatusArmada.Should().Be(AmbulanceStatusEnum.Maintenance);
-
-        model.SetAvailable();
-        model.StatusArmada.Should().Be(AmbulanceStatusEnum.Available);
     }
 
     [Fact]

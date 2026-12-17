@@ -28,7 +28,7 @@ public class RequestTransportCmdTest
     }
 
     [Fact]
-    public async Task GivenWilayahMethodWithExplicitKonstanta_WhenHandled_ThenIgnoresClientKonstantaAndUsesMaster()
+    public async Task GivenWilayahMethodWithExplicitKonstanta_WhenHandled_ThenUsesExplicitKonstanta()
     {
         // Arrange
         var tujuanMaster = new TujuanTransportModel("TJ-01", "RS Kariadi", 2m, false);
@@ -61,7 +61,7 @@ public class RequestTransportCmdTest
             t.TipePerjalanan == TransportTypeEnum.OutboundReferral &&
             t.MetodeTarif == ChargingMethodEnum.Wilayah &&
             t.TujuanTransportId == "TJ-01" &&
-            t.Konstanta == 2m &&
+            t.Konstanta == 150000m &&
             t.RegId == "REG-01" &&
             !t.IsNonReg &&
             t.Status == TransportStatusEnum.Requested)), Times.Once);
@@ -170,6 +170,43 @@ public class RequestTransportCmdTest
             t.ListItems.Count == 2 &&
             t.Total == 370000m &&
             !t.IsPostedBilling)), Times.Once);
+    }
+
+    [Fact]
+    public async Task GivenWilayahMethodWithExplicitKonstantaAndNoTujuan_WhenAmbulanceProvided_ThenCalculatesUsingExplicitKonstanta()
+    {
+        // Arrange
+        var ambulance = new AmbulanceModel("AMB-01", "Ambulans 01");
+        ambulance.SetAbonement(20000m);
+        ambulance.Attach([
+            new AmbulanceKomponenModel("AMB-01", "K-TETAP", 50000m, true),
+            new AmbulanceKomponenModel("AMB-01", "K-VAR", 100000m, false)
+        ]);
+
+        _ambulanceRepoMock
+            .Setup(x => x.LoadEntity(It.Is<IAmbulanceKey>(k => k.AmbulanceId == "AMB-01")))
+            .Returns(MayBe.From(ambulance));
+
+        var cmd = new RequestTransportCmd(
+            TransportTypeEnum.OutboundReferral,
+            ChargingMethodEnum.Wilayah,
+            "IGD",
+            "USER01",
+            TujuanTransportId: null,
+            Konstanta: 4m,
+            AmbulanceId: "AMB-01");
+
+        // Act
+        var result = await _sut.Handle(cmd, CancellationToken.None);
+
+        // Assert: 50000 + (100000 * 4 + 20000) = 470000
+        result.Status.Should().Be("Requested");
+        _trsTransportRepoMock.Verify(x => x.SaveChanges(It.Is<TrsTransportModel>(t =>
+            t.TujuanTransportId == string.Empty &&
+            t.Konstanta == 4m &&
+            t.ListItems.Count == 2 &&
+            t.Total == 470000m)), Times.Once);
+        _tujuanTransportRepoMock.Verify(x => x.LoadEntity(It.IsAny<ITujuanTransportKey>()), Times.Never);
     }
 
 }

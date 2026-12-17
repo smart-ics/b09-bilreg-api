@@ -40,11 +40,37 @@ public class TrsTransportControllerTest
             [new PreviewTransportTariffItemResponse("K-TETAP", "Administrasi", true, 50000m)]);
 
         _mediatorMock
-            .Setup(x => x.Send(new PreviewTransportTariffQuery("AMB01", "TUJ01"), It.IsAny<CancellationToken>()))
+            .Setup(x => x.Send(new PreviewTransportTariffQuery("AMB01", "TUJ01", 0m), It.IsAny<CancellationToken>()))
             .ReturnsAsync(expected);
 
         // Act
         var result = await _sut.PreviewTarif("AMB01", "TUJ01");
+
+        // Assert
+        var okResult = result.Should().BeOfType<OkObjectResult>().Subject;
+        var jsend = okResult.Value.Should().BeOfType<JSendOk>().Subject;
+        jsend.status.Should().Be("success");
+        jsend.data.Should().Be(expected);
+    }
+
+    [Fact]
+    public async Task PreviewTarif_WithKonstantaOnly_SendsQueryToMediator_ReturnsOkWithResponse()
+    {
+        // Arrange
+        var expected = new PreviewTransportTariffResponse(
+            "AMB01",
+            "",
+            12.5m,
+            20000m,
+            1320000m,
+            [new PreviewTransportTariffItemResponse("K-TETAP", "Administrasi", true, 50000m)]);
+
+        _mediatorMock
+            .Setup(x => x.Send(new PreviewTransportTariffQuery("AMB01", null, 12.5m), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(expected);
+
+        // Act
+        var result = await _sut.PreviewTarif("AMB01", null, 12.5m);
 
         // Assert
         var okResult = result.Should().BeOfType<OkObjectResult>().Subject;

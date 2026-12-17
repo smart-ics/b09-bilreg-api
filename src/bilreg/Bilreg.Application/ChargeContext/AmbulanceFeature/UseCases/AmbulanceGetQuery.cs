@@ -1,5 +1,7 @@
 using Ardalis.GuardClauses;
+using Bilreg.Application.ChargeContext.TindakanFeature;
 using Bilreg.Domain.ChargeContext.AmbulanceFeature;
+using Bilreg.Domain.ChargeContext.TarifFeature;
 using MediatR;
 
 namespace Bilreg.Application.ChargeContext.AmbulanceFeature.UseCases;
@@ -11,14 +13,12 @@ public record AmbulanceGetResponse(
     string AmbulanceName,
     bool IsAktif,
     decimal Abonement,
-    string NoPolisi,
-    string TipeArmada,
-    string StatusArmada,
     IEnumerable<AmbulanceKomponenResponse> ListKomponen,
     IEnumerable<AmbulanceTujuanResponse> ListTujuan);
 
 public record AmbulanceKomponenResponse(
     string DetilTarifId,
+    string DetilTarifName,
     decimal Tarif,
     bool IsTetap);
 
@@ -29,10 +29,12 @@ public record AmbulanceTujuanResponse(
 public class AmbulanceGetHandler : IRequestHandler<AmbulanceGetQuery, AmbulanceGetResponse>
 {
     private readonly IAmbulanceRepo _ambulanceRepo;
+    private readonly IKomponenRepo _komponenRepo;
 
-    public AmbulanceGetHandler(IAmbulanceRepo ambulanceRepo)
+    public AmbulanceGetHandler(IAmbulanceRepo ambulanceRepo, IKomponenRepo komponenRepo)
     {
         _ambulanceRepo = ambulanceRepo;
+        _komponenRepo = komponenRepo;
     }
 
     public Task<AmbulanceGetResponse> Handle(AmbulanceGetQuery request, CancellationToken cancellationToken)
@@ -43,8 +45,21 @@ public class AmbulanceGetHandler : IRequestHandler<AmbulanceGetQuery, AmbulanceG
             onSome: x => x,
             onNone: () => throw new KeyNotFoundException($"Ambulans dengan id '{request.AmbulanceId}' tidak ditemukan."));
 
+        var kompKeys = ambulance.ListKomponen
+            .Select(k => (IKomponenKey)KomponenType.Key(k.KomponenId))
+            .DistinctBy(k => k.KomponenId)
+            .ToList();
+
+        var komponenNames = kompKeys.Count > 0
+            ? (_komponenRepo.ListData(kompKeys) ?? []).ToDictionary(k => k.KomponenId, k => k.KomponenName)
+            : new Dictionary<string, string>();
+
         var listKomponen = ambulance.ListKomponen
-            .Select(k => new AmbulanceKomponenResponse(k.KomponenId, k.NilaiTarif, k.IsTetap))
+            .Select(k => new AmbulanceKomponenResponse(
+                k.KomponenId,
+                komponenNames.GetValueOrDefault(k.KomponenId, string.Empty),
+                k.NilaiTarif,
+                k.IsTetap))
             .ToList();
 
         var listTujuan = ambulance.ListTujuan
@@ -56,9 +71,6 @@ public class AmbulanceGetHandler : IRequestHandler<AmbulanceGetQuery, AmbulanceG
             ambulance.AmbulanceName,
             ambulance.IsAktif,
             ambulance.Abonement,
-            ambulance.NoPolisi,
-            ambulance.TipeArmada,
-            ambulance.StatusArmada.ToString(),
             listKomponen,
             listTujuan);
 

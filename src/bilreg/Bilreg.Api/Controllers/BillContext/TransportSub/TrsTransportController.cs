@@ -95,9 +95,10 @@ public class TrsTransportController : ControllerBase
     [HttpGet("preview-tarif")]
     public async Task<IActionResult> PreviewTarif(
         [FromQuery] string ambulanceId,
-        [FromQuery] string tujuanTransportId)
+        [FromQuery] string? tujuanTransportId = null,
+        [FromQuery] decimal konstanta = 0m)
     {
-        var query = new PreviewTransportTariffQuery(ambulanceId, tujuanTransportId);
+        var query = new PreviewTransportTariffQuery(ambulanceId, tujuanTransportId, konstanta);
         var result = await _mediator.Send(query);
         return Ok(new JSendOk(result));
     }
