@@ -5,6 +5,7 @@ using Bilreg.Application.PaymentContext.DepositFeature.UseCases;
 using Bilreg.Domain.AdmisiContext.LayananFeature;
 using Bilreg.Domain.AdmisiContext.RegFeature;
 using Bilreg.Domain.PaymentContext.DepositFeature;
+using Bilreg.Infrastructure.PaymentContext.DepositFeature;
 using FluentAssertions;
 using Moq;
 using Nuna.Lib.PatternHelper;
@@ -216,5 +217,55 @@ public class DepositCreateHandlerTest
 
         // Assert
         await act.Should().ThrowAsync<ArgumentException>();
+    }
+
+    [Fact]
+    public async Task GivenSimulatedBusinessDate_WhenHandle_ThenDepositDateAndDtoColumnsUseBusinessDate()
+    {
+        // Arrange
+        var simulatedBusinessDate = new DateTime(2024, 6, 6, 10, 15, 30);
+        _tglJamProviderMock.Setup(x => x.Now).Returns(simulatedBusinessDate);
+
+        var cmd = new DepositCreateCmd(
+            RegId: "RGA6R7FJSX",
+            LayananId: "3RI01",
+            Keterangan: "Deposit Simulasi Tanggal Bisnis",
+            NilaiDeposit: 250_000m,
+            UserId: "USER01");
+
+        var fakeRegReff = new RegReff("RGA6R7FJSX", "MR001", "Pasien Simulasi");
+        var fakeLayanan = LayananType.Default with
+        {
+            LayananId = "3RI01",
+            LayananName = "Layanan Rawat Inap"
+        };
+
+        _regRepoMock
+            .Setup(x => x.LoadReff(It.Is<IRegKey>(k => k.RegId == "RGA6R7FJSX")))
+            .Returns(MayBe.From(fakeRegReff));
+
+        _layananRepoMock
+            .Setup(x => x.LoadEntity(It.Is<ILayananKey>(k => k.LayananId == "3RI01")))
+            .Returns(MayBe.From(fakeLayanan));
+
+        DepositModel? savedDeposit = null;
+        _depositRepoMock
+            .Setup(x => x.SaveChanges(It.IsAny<DepositModel>()))
+            .Callback<DepositModel>(d => savedDeposit = d);
+
+        // Act
+        await _sut.Handle(cmd, CancellationToken.None);
+
+        // Assert
+        savedDeposit.Should().NotBeNull();
+        savedDeposit!.DepositDate.Should().Be(simulatedBusinessDate);
+        savedDeposit.Audit.Created.Timestamp.Should().Be(simulatedBusinessDate);
+
+        var dto = DepositDto.FromModel(savedDeposit);
+        dto.fd_tgl_trs.Should().Be("2024-06-06");
+        dto.fs_jam_trs.Should().Be("10:15:30");
+        dto.fd_tgl_jam_trs.Should().Be("2024-06-06 10:15:30");
+        dto.crttgl.Should().Be("2024-06-06");
+        dto.crtjam.Should().Be("10:15:30");
     }
 }

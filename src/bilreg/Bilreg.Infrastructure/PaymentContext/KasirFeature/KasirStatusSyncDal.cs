@@ -113,6 +113,9 @@ public class KasirStatusSyncDal : IKasirStatusSyncDal
 
     public void Reversal(string orderRef, string trsKasirId, string regId = "")
     {
+        if (string.IsNullOrWhiteSpace(orderRef) && string.IsNullOrWhiteSpace(regId))
+            return;
+
         var dp = new DynamicParameters();
         dp.AddParam("@OrderRef", orderRef ?? string.Empty, SqlDbType.VarChar);
         dp.AddParam("@TrsKasirId", trsKasirId ?? string.Empty, SqlDbType.VarChar);
@@ -120,21 +123,46 @@ public class KasirStatusSyncDal : IKasirStatusSyncDal
 
         using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
 
-        const string sqlDeposit = """
-            UPDATE ta_trs_deposit
-            SET fs_kd_petugas_kasir = '',
-                fs_kd_trs_deposit_khusus = '',
-                fn_total_bayar = 0
-            WHERE (@OrderRef <> '' AND fs_kd_trs = @OrderRef) OR fs_kd_trs_deposit_khusus = @TrsKasirId;
-            """;
-        conn.Execute(sqlDeposit, dp);
+        if (!string.IsNullOrWhiteSpace(orderRef))
+        {
+            const string sqlDeposit = """
+                UPDATE ta_trs_deposit
+                SET fs_kd_petugas_kasir = '',
+                    fs_kd_trs_deposit_khusus = '',
+                    fn_total_bayar = 0
+                WHERE fs_kd_trs = @OrderRef;
+                """;
+            conn.Execute(sqlDeposit, dp);
+        }
+        else if (!string.IsNullOrWhiteSpace(regId))
+        {
+            const string sqlDepositByReg = """
+                UPDATE ta_trs_deposit
+                SET fs_kd_petugas_kasir = '',
+                    fs_kd_trs_deposit_khusus = '',
+                    fn_total_bayar = 0
+                WHERE fs_kd_reg = @RegId AND fs_kd_trs_deposit_khusus = @TrsKasirId;
+                """;
+            conn.Execute(sqlDepositByReg, dp);
+        }
 
-        const string sqlReg3 = """
-            UPDATE ta_registrasi3
-            SET fs_kd_trs_deposit_khusus = ''
-            WHERE fs_kd_trs_deposit_khusus = @TrsKasirId
-               OR (fs_kd_bayar = 'BYKAS' AND (@RegId <> '' AND fs_kd_reg = @RegId));
-            """;
-        conn.Execute(sqlReg3, dp);
+        if (!string.IsNullOrWhiteSpace(regId))
+        {
+            const string sqlReg3 = """
+                UPDATE ta_registrasi3
+                SET fs_kd_trs_deposit_khusus = ''
+                WHERE fs_kd_reg = @RegId AND fs_kd_bayar = 'BYKAS';
+                """;
+            conn.Execute(sqlReg3, dp);
+        }
+        else if (!string.IsNullOrWhiteSpace(orderRef))
+        {
+            const string sqlReg3Order = """
+                UPDATE ta_registrasi3
+                SET fs_kd_trs_deposit_khusus = ''
+                WHERE fs_kd_reg = @OrderRef AND fs_kd_bayar = 'BYKAS';
+                """;
+            conn.Execute(sqlReg3Order, dp);
+        }
     }
 }

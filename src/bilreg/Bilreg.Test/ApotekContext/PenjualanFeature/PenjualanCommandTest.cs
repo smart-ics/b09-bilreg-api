@@ -759,8 +759,8 @@ public class PenjualanCommandTest
         parent.Qty.Should().Be(10m);
         parent.HargaSatuan.Should().Be(0m);
         parent.Diskon.Should().Be(0m);
-        parent.Biaya.Should().Be(0m);
-        parent.Fee.Should().Be(3500m);
+        parent.Biaya.Should().Be(3500m);
+        parent.Fee.Should().Be(0m);
         parent.IsRacik.Should().BeTrue();
         parent.IsKomponen.Should().BeFalse();
         parent.RacikId.Should().BeEmpty();
@@ -956,7 +956,8 @@ public class PenjualanCommandTest
         var parent = stored.Items[0];
         parent.IsRacik.Should().BeTrue();
         parent.IsKomponen.Should().BeFalse();
-        parent.Fee.Should().Be(3000m);
+        parent.Biaya.Should().Be(3000m);
+        parent.Fee.Should().Be(0m);
 
         var child1 = stored.Items[1];
         child1.IsKomponen.Should().BeTrue();
@@ -1376,6 +1377,159 @@ public class PenjualanCommandTest
             }), default);
 
         res.Items.Single().Qty.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task CreateDirect_resolves_default_TaxProsen_and_routes_racikFee_to_Biaya()
+    {
+        _pricingPort.DefaultTaxPersen = 11m;
+        _pricingPort.DefaultBiaya_R = 4000m;
+        SeedReg("REG-TAX-01", tipeJaminanId: "00000");
+
+        var sut = new PenjualanCreateDirectHandler(
+            _penjualanRepo, _regRepo, _pricingPort, _billingChargePort, _auth);
+
+        var cmd = new PenjualanCreateDirectCmd(
+            UserId: "USER01",
+            RegId: "REG-TAX-01",
+            DokterId: "DOK01",
+            LayananId: "APT01",
+            Items: new[]
+            {
+                new PenjualanDirectItemInput(
+                    "BRG01", "Paracetamol", "TAB", "Tablet", 2m,
+                    CustomHargaSatuan: 10000m, CustomDiskon: 0m, CustomBiaya: 500m),
+                new PenjualanDirectItemInput(
+                    "RACIK", "Puyer Tax", "BKS", "Bungkus", 5m,
+                    IsRacik: true,
+                    RacikComponents: new[]
+                    {
+                        new PenjualanDirectRacikComponentInput(
+                            "BRG02", "CTM", "TAB", "Tablet", 4m,
+                            CustomHargaSatuan: 2500m, CustomDiskon: 0m, CustomBiaya: 300m)
+                    })
+            });
+
+        var penjualanId = await sut.Handle(cmd, default);
+        var stored = _penjualanRepo.LoadEntity(new PenjualanKey(penjualanId)).Value;
+
+        // Item satuan: SubTotal = 20000, Biaya = 500, Tax = 11% of 20000 = 2200 (fb_biaya_tax = false)
+        var single = stored.Items[0];
+        single.TaxProsen.Should().Be(11m);
+        single.TaxRupiah.Should().Be(2200m);
+        single.Total.Should().Be(22700m);
+
+        // Parent racik: Biaya = 4000, Fee = 0, TaxProsen = 0
+        var parent = stored.Items[1];
+        parent.IsRacik.Should().BeTrue();
+        parent.Biaya.Should().Be(4000m);
+        parent.Fee.Should().Be(0m);
+        parent.TaxProsen.Should().Be(0m);
+        parent.TaxRupiah.Should().Be(0m);
+
+        // Component racik: SubTotal = 10000, Biaya = 300, Tax = 11% of 10000 = 1100
+        var comp = stored.Items[2];
+        comp.IsKomponen.Should().BeTrue();
+        comp.TaxProsen.Should().Be(11m);
+        comp.TaxRupiah.Should().Be(1100m);
+        comp.Total.Should().Be(11400m);
+    }
+
+    [Fact]
+    public async Task CreateWalkIn_resolves_default_TaxProsen_and_routes_racikFee_to_Biaya()
+    {
+        _pricingPort.DefaultTaxPersen = 11m;
+        _pricingPort.DefaultBiaya_R = 3000m;
+
+        var sut = new PenjualanCreateWalkInHandler(_penjualanRepo, _pricingPort, _auth);
+        var cmd = new PenjualanCreateWalkInCmd(
+            UserId: "USER01",
+            PembeliName: "WalkIn Tax",
+            PembeliAlamat: "Alamat",
+            LayananId: "APT01",
+            Items: new[]
+            {
+                new PenjualanWalkInItemInput(
+                    "BRG01", "Obat A", "TAB", "Tablet", 1m,
+                    CustomHargaSatuan: 10000m, CustomDiskon: 0m, CustomBiaya: 500m),
+                new PenjualanWalkInItemInput(
+                    "RACIK", "Racik WalkIn", "BKS", "Bungkus", 2m,
+                    IsRacik: true,
+                    RacikComponents: new[]
+                    {
+                        new PenjualanDirectRacikComponentInput(
+                            "BRG02", "Obat B", "TAB", "Tablet", 2m,
+                            CustomHargaSatuan: 5000m, CustomDiskon: 0m, CustomBiaya: 200m)
+                    })
+            });
+
+        var penjualanId = await sut.Handle(cmd, default);
+        var stored = _penjualanRepo.LoadEntity(new PenjualanKey(penjualanId)).Value;
+
+        stored.Items[0].TaxProsen.Should().Be(11m);
+        stored.Items[0].TaxRupiah.Should().Be(1100m);
+
+        stored.Items[1].IsRacik.Should().BeTrue();
+        stored.Items[1].Biaya.Should().Be(3000m);
+        stored.Items[1].Fee.Should().Be(0m);
+        stored.Items[1].TaxProsen.Should().Be(0m);
+
+        stored.Items[2].IsKomponen.Should().BeTrue();
+        stored.Items[2].TaxProsen.Should().Be(11m);
+        stored.Items[2].TaxRupiah.Should().Be(1100m);
+    }
+
+    [Fact]
+    public async Task Update_resolves_default_TaxProsen_and_routes_racikFee_to_Biaya()
+    {
+        _pricingPort.DefaultTaxPersen = 11m;
+        _pricingPort.DefaultBiaya_R = 3500m;
+        SeedReg("REG-UPD-TAX", tipeJaminanId: "00000");
+
+        var createHandler = new PenjualanCreateDirectHandler(
+            _penjualanRepo, _regRepo, _pricingPort, _billingChargePort, _auth);
+        var penjualanId = await createHandler.Handle(new PenjualanCreateDirectCmd(
+            UserId: "USER01",
+            RegId: "REG-UPD-TAX",
+            DokterId: "DOK01",
+            LayananId: "APT01",
+            Items: new[]
+            {
+                new PenjualanDirectItemInput("BRG01", "Obat Awal", "TAB", "Tablet", 1m, CustomHargaSatuan: 5000m)
+            }), default);
+
+        var sut = new PenjualanUpdateHandler(
+            _penjualanRepo, _permissionPort, _pricingPort, _billingChargePort, _auth, _regRepo);
+        var updated = await sut.Handle(new PenjualanUpdateCmd(
+            UserId: "USER01",
+            PenjualanId: penjualanId,
+            Items: new[]
+            {
+                new PenjualanDirectItemInput(
+                    "BRG01", "Obat Update", "TAB", "Tablet", 2m,
+                    CustomHargaSatuan: 10000m, CustomDiskon: 0m, CustomBiaya: 500m),
+                new PenjualanDirectItemInput(
+                    "RACIK", "Racik Update", "BKS", "Bungkus", 3m,
+                    IsRacik: true,
+                    RacikComponents: new[]
+                    {
+                        new PenjualanDirectRacikComponentInput(
+                            "BRG02", "Komp Update", "TAB", "Tablet", 2m,
+                            CustomHargaSatuan: 5000m, CustomDiskon: 0m, CustomBiaya: 200m)
+                    })
+            }), default);
+
+        updated.Items[0].TaxProsen.Should().Be(11m);
+        updated.Items[0].TaxRupiah.Should().Be(2200m);
+
+        updated.Items[1].IsRacik.Should().BeTrue();
+        updated.Items[1].Biaya.Should().Be(3500m);
+        updated.Items[1].Fee.Should().Be(0m);
+        updated.Items[1].TaxProsen.Should().Be(0m);
+
+        updated.Items[2].IsKomponen.Should().BeTrue();
+        updated.Items[2].TaxProsen.Should().Be(11m);
+        updated.Items[2].TaxRupiah.Should().Be(1100m);
     }
 
     #endregion

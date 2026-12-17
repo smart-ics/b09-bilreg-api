@@ -1151,10 +1151,10 @@ public class PenjualanCreateDirectHandler : IRequestHandler<PenjualanCreateDirec
                     qty: item.Qty,
                     hargaSatuan: 0m,
                     diskon: 0m,
-                    biaya: 0m,
-                    taxProsen: item.CustomTaxProsen ?? 0m,
+                    biaya: racikFee,
+                    taxProsen: 0m,
                     taxRupiah: 0m,
-                    fee: racikFee,
+                    fee: 0m,
                     etiket: item.Etiket,
                     etiketQty: item.EtiketQty,
                     etiketHari: item.EtiketHari,
@@ -1413,7 +1413,7 @@ public class PenjualanCreateDirectHandler : IRequestHandler<PenjualanCreateDirec
         var hargaSatuan = customHargaSatuan ?? pricing.HargaSatuan;
         var diskon = customDiskon ?? Math.Round(qty * hargaSatuan * pricing.DiskonPersen / 100m, 2);
         var biaya = customBiaya ?? pricing.BiayaPerObat_r;
-        var taxProsen = customTaxProsen ?? 0m;
+        var taxProsen = customTaxProsen ?? _pricingPort.GetTaxPersen(tipeJaminanId, isRanap);
         var nilaiKlaim = string.Equals(tipeJaminanId, "JKN00", StringComparison.OrdinalIgnoreCase)
             ? (qty * hargaSatuan - diskon + biaya + fee)
             : 0m;
@@ -1516,10 +1516,10 @@ public class PenjualanCreateWalkInHandler : IRequestHandler<PenjualanCreateWalkI
                     qty: item.Qty,
                     hargaSatuan: 0m,
                     diskon: 0m,
-                    biaya: 0m,
-                    taxProsen: item.CustomTaxProsen ?? 0m,
+                    biaya: racikFee,
+                    taxProsen: 0m,
                     taxRupiah: 0m,
-                    fee: racikFee,
+                    fee: 0m,
                     etiket: item.Etiket,
                     etiketQty: item.EtiketQty,
                     etiketHari: item.EtiketHari,
@@ -1543,7 +1543,7 @@ public class PenjualanCreateWalkInHandler : IRequestHandler<PenjualanCreateWalkI
                     var compHarga = comp.CustomHargaSatuan ?? compPricing.HargaSatuan;
                     var compDiskon = comp.CustomDiskon ?? Math.Round(comp.Qty * compHarga * compPricing.DiskonPersen / 100m, 2);
                     var compBiaya = comp.CustomBiaya ?? compPricing.BiayaPerObat_r;
-                    var compTaxProsen = comp.CustomTaxProsen ?? 0m;
+                    var compTaxProsen = comp.CustomTaxProsen ?? _pricingPort.GetTaxPersen("00000", false);
                     var compItemId = $"{penjualanId}{noUrut:D3}";
 
                     domainItems.Add(PenjualanItemModel.Create(
@@ -1586,7 +1586,7 @@ public class PenjualanCreateWalkInHandler : IRequestHandler<PenjualanCreateWalkI
             var diskon = item.CustomDiskon ?? Math.Round(item.Qty * hargaSatuan * pricing.DiskonPersen / 100m, 2);
             var biaya = item.CustomBiaya ?? pricing.BiayaPerObat_r;
             var fee = item.CustomFee ?? (item.IsRacik ? pricing.BiayaPerResep_R : 0m);
-            var taxProsen = item.CustomTaxProsen ?? 0m;
+            var taxProsen = item.CustomTaxProsen ?? _pricingPort.GetTaxPersen("00000", false);
 
             var itemId = $"{penjualanId}{noUrut:D3}";
             var lineItem = PenjualanItemModel.Create(
@@ -1898,10 +1898,10 @@ public class PenjualanUpdateHandler : IRequestHandler<PenjualanUpdateCmd, Penjua
                     qty: item.Qty,
                     hargaSatuan: 0m,
                     diskon: 0m,
-                    biaya: 0m,
-                    taxProsen: item.CustomTaxProsen ?? 0m,
+                    biaya: racikFee,
+                    taxProsen: 0m,
                     taxRupiah: 0m,
-                    fee: racikFee,
+                    fee: 0m,
                     etiket: item.Etiket,
                     etiketQty: item.EtiketQty,
                     etiketHari: item.EtiketHari,
@@ -2075,7 +2075,7 @@ public class PenjualanUpdateHandler : IRequestHandler<PenjualanUpdateCmd, Penjua
             biaya = customBiaya ?? pricing.BiayaPerObat_r;
         }
 
-        var taxProsen = customTaxProsen ?? 0m;
+        var taxProsen = customTaxProsen ?? _pricingPort.GetTaxPersen(tipeJaminanId, isRanap);
         var nilaiKlaim = string.Equals(tipeJaminanId, "JKN00", StringComparison.OrdinalIgnoreCase)
             ? (qty * hargaSatuan - diskon + biaya + fee)
             : 0m;

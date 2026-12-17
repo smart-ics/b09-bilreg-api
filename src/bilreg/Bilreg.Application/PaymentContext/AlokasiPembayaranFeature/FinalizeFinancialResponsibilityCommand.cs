@@ -1,5 +1,7 @@
 using Ardalis.GuardClauses;
+using Bilreg.Application.AccountingContext.JurnalFeature;
 using Bilreg.Application.AdmisiContext.RegFeature;
+using Bilreg.Application.PaymentContext.RegOutFeature.RegOutAgg;
 using Bilreg.Application.PaymentContext.TataRekeningFeature;
 using Bilreg.Application.PaymentContext.TataRekeningFeature.Dtos;
 using Bilreg.Application.PaymentContext.TrsBillingFeature;
@@ -29,6 +31,10 @@ public class FinalizeFinancialResponsibilityHandler
     private readonly ITglJamProvider _tglJamProvider;
     private readonly IFinancialVerificationDomainService? _financialVerificationService;
     private readonly IRegAktifRepo? _regAktifRepo;
+    private readonly IRegBiayaRepo? _regBiayaRepo;
+    private readonly ITrsDirectDal? _trsDirectDal;
+    private readonly IJurnalDal? _jurnalDal;
+    private readonly IJurnalRoService? _jurnalRoService;
 
     public FinalizeFinancialResponsibilityHandler(
         ITataRekeningRepo tataRekeningRepo,
@@ -38,7 +44,11 @@ public class FinalizeFinancialResponsibilityHandler
         ICurrentUserContext currentUser,
         ITglJamProvider tglJamProvider,
         IFinancialVerificationDomainService? financialVerificationService = null,
-        IRegAktifRepo? regAktifRepo = null)
+        IRegAktifRepo? regAktifRepo = null,
+        IRegBiayaRepo? regBiayaRepo = null,
+        ITrsDirectDal? trsDirectDal = null,
+        IJurnalDal? jurnalDal = null,
+        IJurnalRoService? jurnalRoService = null)
     {
         _tataRekeningRepo = tataRekeningRepo;
         _trsBillingRepo = trsBillingRepo;
@@ -48,6 +58,10 @@ public class FinalizeFinancialResponsibilityHandler
         _tglJamProvider = tglJamProvider;
         _financialVerificationService = financialVerificationService;
         _regAktifRepo = regAktifRepo;
+        _regBiayaRepo = regBiayaRepo;
+        _trsDirectDal = trsDirectDal;
+        _jurnalDal = jurnalDal;
+        _jurnalRoService = jurnalRoService;
     }
 
     public FinalizeFinancialResponsibilityHandler(
@@ -94,11 +108,26 @@ public class FinalizeFinancialResponsibilityHandler
             tataRekening.CompleteFinancialVerification(petugasVerif, occurredAt);
         }
 
-        tataRekening.FinalizeFinancialResponsibility(petugasVerif, occurredAt);
+        var adminTrsIds = _regBiayaRepo?.ListData(request)?
+            .Where(x => !string.IsNullOrWhiteSpace(x.ReffBlId))
+            .Select(x => x.ReffBlId)
+            .Distinct()
+            .ToList() ?? [];
+
+        tataRekening.FinalizeFinancialResponsibility(petugasVerif, occurredAt, adminTrsIds);
 
         _tataRekeningRepo.SaveChanges(tataRekening);
         foreach (var bill in tataRekening.ListTrsBill)
             _trsBillingRepo.SaveChanges(bill);
+
+        if (_trsDirectDal is not null && _jurnalDal is not null)
+        {
+            foreach (var trsId in adminTrsIds)
+            {
+                _trsDirectDal.UpdateTimestamp(trsId, occurredAt, 5m);
+                _jurnalDal.UpdateTimestamp(trsId, occurredAt);
+            }
+        }
 
         if (_regRepo is not null)
         {
@@ -108,6 +137,8 @@ public class FinalizeFinancialResponsibilityHandler
             _regRepo.SaveChanges(reg);
             _regAktifRepo?.Delete(request);
         }
+
+        _jurnalRoService?.Generate(request.RegId, petugasVerif);
 
         scope.Complete();
 

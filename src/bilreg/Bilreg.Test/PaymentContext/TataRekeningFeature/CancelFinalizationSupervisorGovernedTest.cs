@@ -215,6 +215,60 @@ public class CancelFinalizationSupervisorGovernedTest
         tataRekening.ListTrsBill.Single().ListFinalization.Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task S04_09_GivenFinanceDownstreamProcessing_WhenCancelFinalization_ThenThrowsFinanceBarrier()
+    {
+        var tataRekening = CreateFinalizedTataRekening();
+        SetupTataRekeningLoad(tataRekening);
+        _settlementInspector
+            .Setup(s => s.HasCashierSettlement(It.IsAny<string>()))
+            .Returns(false);
+        _settlementInspector
+            .Setup(s => s.HasFinanceDownstreamProcessing(It.IsAny<string>()))
+            .Returns(true);
+
+        var handler = CreateHandler(new FixedCurrentUserContext("verif-01", TataRekeningSupervisorRole.AdminKeuangan));
+
+        var act = () => handler.Handle(
+            new CancelFinalizationCommand(RegId, "verif-01", SupervisorUserId, Reason),
+            CancellationToken.None);
+
+        await act.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("*Buku Pembantu Piutang*Keuangan*");
+
+        _cancellationLogRepo.Verify(r => r.SaveChanges(It.IsAny<TataRekeningCancellationLog>()), Times.Never);
+        _tataRekeningRepo.Verify(r => r.SaveChanges(It.IsAny<TataRekeningModel>()), Times.Never);
+    }
+
+    [Fact]
+    public void S04_10_GivenFinanceDownstreamProcessing_WhenAggregateCancelFinalization_ThenThrowsAndKeepsFinalized()
+    {
+        var tataRekening = CreateFinalizedTataRekening();
+
+        var act = () => tataRekening.CancelFinalization(
+            new FakeDownstreamSettlementInspector(hasFinanceDownstreamProcessing: true));
+
+        act.Should().Throw<InvalidOperationException>()
+            .WithMessage("*Buku Pembantu Piutang*Keuangan*");
+
+        tataRekening.Status.Should().Be(TataRekeningStatusEnum.Finalized);
+    }
+
+    [Fact]
+    public void S04_11_GivenNoCashierAndNoFinanceDownstreamProcessing_WhenAggregateCancelFinalization_ThenSucceedsAndSetsClosed()
+    {
+        var tataRekening = CreateFinalizedTataRekening();
+
+        tataRekening.CancelFinalization(new FakeDownstreamSettlementInspector(
+            hasApprovedAllocation: true,
+            hasCashierSettlement: false,
+            hasFinanceDownstreamProcessing: false));
+
+        tataRekening.Status.Should().Be(TataRekeningStatusEnum.Closed);
+        tataRekening.IsFinancialResponsibilityAllocated.Should().BeFalse();
+        tataRekening.ListTrsBill.Single().ListFinalization.Should().BeEmpty();
+    }
+
     private static TataRekeningModel CreateFinalizedTataRekening()
     {
         var bill = TataRekeningTestDataBuilder.CreateBill("BILL-CF", RegId, 60_000m);

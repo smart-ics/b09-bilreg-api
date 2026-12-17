@@ -1,19 +1,30 @@
 using System.Globalization;
 using Bilreg.Application.LabContext.LabComponentMasterFeature;
+using Bilreg.Application.LabContext.LabMasterFeature;
 using Bilreg.Application.LabContext.LabResultFeature;
+using Bilreg.Application.LabContext.LabTestDefinitionFeature;
 using Bilreg.Domain.LabContext.LabComponentMasterFeature;
+using Bilreg.Domain.LabContext.LabMasterFeature;
 using Bilreg.Domain.LabContext.LabOrderFeature;
 using Bilreg.Domain.LabContext.LabResultFeature;
+using Bilreg.Domain.LabContext.LabTestDefinitionFeature;
 
 namespace Bilreg.Infrastructure.LabContext.LabResultFeature;
 
 public class LabResultScaffoldService : ILabResultScaffoldService
 {
     private readonly ILabComponentMasterRepo? _componentMasterRepo;
+    private readonly ILabTestDefinitionRepo? _testDefinitionRepo;
+    private readonly ILabSpecimenMasterRepo? _specimenMasterRepo;
 
-    public LabResultScaffoldService(ILabComponentMasterRepo? componentMasterRepo = null)
+    public LabResultScaffoldService(
+        ILabComponentMasterRepo? componentMasterRepo = null,
+        ILabTestDefinitionRepo? testDefinitionRepo = null,
+        ILabSpecimenMasterRepo? specimenMasterRepo = null)
     {
         _componentMasterRepo = componentMasterRepo;
+        _testDefinitionRepo = testDefinitionRepo;
+        _specimenMasterRepo = specimenMasterRepo;
     }
 
     public IReadOnlyList<LabResultScaffoldLine> BuildFromOrder(LabOrderModel order)
@@ -21,6 +32,7 @@ public class LabResultScaffoldService : ILabResultScaffoldService
         ArgumentNullException.ThrowIfNull(order);
 
         var masterCache = new Dictionary<string, LabComponentMasterModel?>(StringComparer.OrdinalIgnoreCase);
+        var specimenCache = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
         var itemByNo = order.Items.ToDictionary(x => x.ItemNo);
 
         var isPa = order.ServiceType == LaboratoryServiceType.AnatomicalPathology
@@ -34,7 +46,7 @@ public class LabResultScaffoldService : ILabResultScaffoldService
             var primaryItem = order.Items.FirstOrDefault();
             var testDefId = primaryItem?.TestDefinitionId ?? "PA-01";
             var testName = primaryItem?.LabTestName ?? "Patologi Anatomi";
-            var snomedSpecimen = primaryItem?.SnomedSpecimenCode;
+            var snomedSpecimen = ResolveItemSnomedSpecimenCode(specimenCache, primaryItem);
 
             LabResultScaffoldLine MakePaLine(string code, string name, LabResultTypeEnum type, int seq)
             {
@@ -62,7 +74,7 @@ public class LabResultScaffoldService : ILabResultScaffoldService
                 if (!lines.Any(l => l.ComponentCode.Equals(comp.ComponentCode, StringComparison.OrdinalIgnoreCase)))
                 {
                     var itemSpecimen = itemByNo.TryGetValue(comp.ItemNo, out var ordItem)
-                        ? ordItem.SnomedSpecimenCode
+                        ? ResolveItemSnomedSpecimenCode(specimenCache, ordItem)
                         : snomedSpecimen;
                     var (loincCode, loincScale, options) = ResolveComponentTerminology(
                         masterCache, comp.ComponentId, comp.ComponentCode, comp.LoincCode, comp.LoincScale);
@@ -93,7 +105,7 @@ public class LabResultScaffoldService : ILabResultScaffoldService
             var primaryItem = order.Items.FirstOrDefault();
             var testDefId = primaryItem?.TestDefinitionId ?? "MIC-01";
             var testName = primaryItem?.LabTestName ?? "Mikrobiologi";
-            var snomedSpecimen = primaryItem?.SnomedSpecimenCode;
+            var snomedSpecimen = ResolveItemSnomedSpecimenCode(specimenCache, primaryItem);
 
             LabResultScaffoldLine MakeMicroLine(string code, string name, LabResultTypeEnum type, string unit, string refRange, int seq)
             {
@@ -116,7 +128,7 @@ public class LabResultScaffoldService : ILabResultScaffoldService
                 if (!lines.Any(l => l.ComponentCode.Equals(comp.ComponentCode, StringComparison.OrdinalIgnoreCase)))
                 {
                     var itemSpecimen = itemByNo.TryGetValue(comp.ItemNo, out var ordItem)
-                        ? ordItem.SnomedSpecimenCode
+                        ? ResolveItemSnomedSpecimenCode(specimenCache, ordItem)
                         : snomedSpecimen;
                     var (loincCode, loincScale, options) = ResolveComponentTerminology(
                         masterCache, comp.ComponentId, comp.ComponentCode, comp.LoincCode, comp.LoincScale);
@@ -160,6 +172,7 @@ public class LabResultScaffoldService : ILabResultScaffoldService
 
             var (loincCode, loincScale, options) = ResolveComponentTerminology(
                 masterCache, component.ComponentId, component.ComponentCode, component.LoincCode, component.LoincScale);
+            var itemSpecimen = ResolveItemSnomedSpecimenCode(specimenCache, item);
 
             stdLines.Add(new LabResultScaffoldLine(
                 component.ComponentId,
@@ -174,7 +187,7 @@ public class LabResultScaffoldService : ILabResultScaffoldService
                 item.LabTestName,
                 loincCode,
                 loincScale,
-                item.SnomedSpecimenCode,
+                itemSpecimen,
                 options));
         }
 
@@ -613,6 +626,54 @@ public class LabResultScaffoldService : ILabResultScaffoldService
         var loincScale = orderLoincScale ?? master?.LoincScale;
         var options = master?.Options.Where(o => o.IsActive).ToList();
         return (loincCode, loincScale, options is { Count: > 0 } ? options : null);
+    }
+
+    private string? ResolveItemSnomedSpecimenCode(
+        Dictionary<string, string?> cache,
+        LabOrderItemModel? item)
+    {
+        if (item is null)
+            return null;
+
+        var direct = NormalizeCode(item.SnomedSpecimenCode);
+        if (direct is not null)
+            return direct;
+
+        var cacheKey = !string.IsNullOrWhiteSpace(item.SpecimenId)
+            ? $"SPM:{item.SpecimenId.Trim()}"
+            : !string.IsNullOrWhiteSpace(item.TestDefinitionId)
+                ? $"LTD:{item.TestDefinitionId.Trim()}"
+                : string.Empty;
+
+        if (string.IsNullOrEmpty(cacheKey))
+            return null;
+
+        if (cache.TryGetValue(cacheKey, out var cached))
+            return cached;
+
+        string? resolved = null;
+        if (!string.IsNullOrWhiteSpace(item.SpecimenId) && _specimenMasterRepo is not null)
+        {
+            resolved = _specimenMasterRepo.LoadEntity(LabSpecimenMasterModel.Key(item.SpecimenId.Trim()))
+                .Match(onSome: s => NormalizeCode(s.SnomedCode), onNone: () => null);
+        }
+
+        if (resolved is null && !string.IsNullOrWhiteSpace(item.TestDefinitionId) && _testDefinitionRepo is not null)
+        {
+            var def = _testDefinitionRepo.LoadEntity(LabTestDefinitionModel.Key(item.TestDefinitionId.Trim()));
+            if (def.HasValue)
+            {
+                resolved = NormalizeCode(def.Value.SnomedSpecimenCode);
+                if (resolved is null && !string.IsNullOrWhiteSpace(def.Value.SpecimenId) && _specimenMasterRepo is not null)
+                {
+                    resolved = _specimenMasterRepo.LoadEntity(LabSpecimenMasterModel.Key(def.Value.SpecimenId.Trim()))
+                        .Match(onSome: s => NormalizeCode(s.SnomedCode), onNone: () => null);
+                }
+            }
+        }
+
+        cache[cacheKey] = resolved;
+        return resolved;
     }
 
     private static string? ResolveItemTerminologyCode(

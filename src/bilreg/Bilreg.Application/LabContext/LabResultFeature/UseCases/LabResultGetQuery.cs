@@ -1,5 +1,8 @@
 using Ardalis.GuardClauses;
+using Bilreg.Application.LabContext.LabComponentMasterFeature;
 using Bilreg.Application.LabContext.LabOrderFeature;
+using Bilreg.Application.LabContext.LabOrderFeature.UseCases;
+using Bilreg.Domain.LabContext.LabComponentMasterFeature;
 using Bilreg.Domain.LabContext.LabOrderFeature;
 using MediatR;
 using Nuna.Lib.PatternHelper;
@@ -54,17 +57,24 @@ public record LabResultItemView(
     bool IsValueFilled = true,
     string? LoincCode = null,
     string? LoincScale = null,
-    string? ResultTerminologyCode = null);
+    string? ResultTerminologyCode = null,
+    IReadOnlyList<string>? OptionChoices = null,
+    IReadOnlyList<LabComponentTerminologyOptionResponse>? TerminologyOptions = null);
 
 public class LabResultGetHandler : IRequestHandler<LabResultGetQuery, LabResultView>
 {
     private readonly ILabOrderRepo _labOrderRepo;
     private readonly ILabResultDocumentRepo _labResultDocumentRepo;
+    private readonly ILabComponentMasterRepo? _componentMasterRepo;
 
-    public LabResultGetHandler(ILabOrderRepo labOrderRepo, ILabResultDocumentRepo labResultDocumentRepo)
+    public LabResultGetHandler(
+        ILabOrderRepo labOrderRepo,
+        ILabResultDocumentRepo labResultDocumentRepo,
+        ILabComponentMasterRepo? componentMasterRepo = null)
     {
         _labOrderRepo = labOrderRepo;
         _labResultDocumentRepo = labResultDocumentRepo;
+        _componentMasterRepo = componentMasterRepo;
     }
 
     public Task<LabResultView> Handle(LabResultGetQuery request, CancellationToken cancellationToken)
@@ -97,6 +107,8 @@ public class LabResultGetHandler : IRequestHandler<LabResultGetQuery, LabResultV
             TotalItemCount: 0,
             HasPendingMandatory: false);
 
+        var masterCache = new Dictionary<string, LabComponentMasterModel?>(StringComparer.OrdinalIgnoreCase);
+
         return Task.FromResult(
             _labResultDocumentRepo.LoadByOrderId(request.OrderId).Match(
                 onSome: m => new LabResultView(
@@ -111,27 +123,48 @@ public class LabResultGetHandler : IRequestHandler<LabResultGetQuery, LabResultV
                     m.RecordedUserId,
                     m.VerifiedDate,
                     m.VerifiedUserId,
-                    m.Items.Select(x => new LabResultItemView(
-                        x.ItemNo,
-                        x.ComponentId,
-                        x.TestId,
-                        x.TestName,
-                        x.ComponentCode,
-                        x.ComponentName,
-                        x.SequenceNo,
-                        (int)x.ResultType,
-                        x.NumericValue,
-                        x.TextValue,
-                        x.OptionValue,
-                        x.NarrativeValue,
-                        x.Unit,
-                        x.ReferenceRangeText,
-                        x.IsMandatory,
-                        (int)x.FlagStatus,
-                        x.IsValueFilled,
-                        x.LoincCode,
-                        x.LoincScale?.ToString(),
-                        x.ResultTerminologyCode)).ToList(),
+                    m.Items.Select(x =>
+                    {
+                        var master = ResolveComponentMaster(masterCache, x.ComponentId, x.ComponentCode);
+                        var activeOpts = master?.Options
+                            .Where(o => o.IsActive)
+                            .OrderBy(o => o.SequenceNo)
+                            .ToList();
+                        var optionChoices = activeOpts is { Count: > 0 }
+                            ? activeOpts.Select(o => o.OptionValue).ToList()
+                            : null;
+                        var terminologyOptions = activeOpts is { Count: > 0 }
+                            ? activeOpts.Select(o => new LabComponentTerminologyOptionResponse(
+                                o.OptionValue,
+                                o.OptionLabel,
+                                o.TerminologyCode,
+                                o.TerminologySystem)).ToList()
+                            : null;
+
+                        return new LabResultItemView(
+                            x.ItemNo,
+                            x.ComponentId,
+                            x.TestId,
+                            x.TestName,
+                            x.ComponentCode,
+                            x.ComponentName,
+                            x.SequenceNo,
+                            (int)x.ResultType,
+                            x.NumericValue,
+                            x.TextValue,
+                            x.OptionValue,
+                            x.NarrativeValue,
+                            x.Unit,
+                            x.ReferenceRangeText,
+                            x.IsMandatory,
+                            (int)x.FlagStatus,
+                            x.IsValueFilled,
+                            x.LoincCode,
+                            x.LoincScale?.ToString(),
+                            x.ResultTerminologyCode,
+                            optionChoices,
+                            terminologyOptions);
+                    }).ToList(),
                     m.ExpertiseNote ?? string.Empty,
                     m.CriticalNote ?? string.Empty,
                     m.AmendmentReason ?? string.Empty,
@@ -144,6 +177,38 @@ public class LabResultGetHandler : IRequestHandler<LabResultGetQuery, LabResultV
                     m.SnomedSpecimenCode,
                     m.SatuSehatStagingStatus),
                 onNone: () => empty));
+    }
+
+    private LabComponentMasterModel? ResolveComponentMaster(
+        Dictionary<string, LabComponentMasterModel?> cache,
+        string componentId,
+        string componentCode)
+    {
+        if (_componentMasterRepo is null)
+            return null;
+
+        var key = !string.IsNullOrWhiteSpace(componentId) ? componentId : componentCode;
+        if (string.IsNullOrWhiteSpace(key))
+            return null;
+
+        if (cache.TryGetValue(key, out var cached))
+            return cached;
+
+        LabComponentMasterModel? resolved = null;
+        if (!string.IsNullOrWhiteSpace(componentId))
+        {
+            resolved = _componentMasterRepo.LoadEntity(LabComponentMasterModel.Key(componentId))
+                .Match(onSome: m => m, onNone: () => null!);
+        }
+
+        if (resolved is null && !string.IsNullOrWhiteSpace(componentCode))
+        {
+            resolved = _componentMasterRepo.LoadByComponentCode(componentCode)
+                .Match(onSome: m => m, onNone: () => null!);
+        }
+
+        cache[key] = resolved;
+        return resolved;
     }
 
     private sealed record OrderIdKey(string OrderId) : ILabOrderKey;

@@ -125,6 +125,7 @@ public class FakeTrkTarifPricingPort : ITrkTarifPricingPort
     public decimal DefaultDiskon { get; set; } = 0m;
     public decimal DefaultBiaya_r { get; set; } = 1000m;
     public decimal DefaultBiaya_R { get; set; } = 3000m;
+    public decimal DefaultTaxPersen { get; set; } = 0m;
     public decimal DefaultHna { get; set; } = 12000m;
     public decimal DefaultMargin { get; set; } = 25m;
 
@@ -178,6 +179,9 @@ public class FakeTrkTarifPricingPort : ITrkTarifPricingPort
 
     public decimal GetBiayaPerResepR(string tipeJaminanId, bool isRanap = false)
         => DefaultBiaya_R;
+
+    public decimal GetTaxPersen(string tipeJaminanId, bool isRanap = false)
+        => DefaultTaxPersen;
 }
 
 public class FakeTrkBillingChargePort : ITrkBillingChargePort

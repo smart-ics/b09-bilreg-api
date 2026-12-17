@@ -142,6 +142,47 @@ public class KasirOrderInboxDal : IKasirOrderInboxDal
 
             UNION ALL
 
+            -- 3b. Pengeluaran Kas / Refund Kelebihan Deposit Finalisasi (ta_registrasi3 alokasi BYKAS negatif)
+            SELECT
+                reg3.fs_kd_reg AS OrderId,
+                'PENGELUARAN' AS [Type],
+                'Pengembalian Deposit / Refund' AS Subtype,
+                reg3.fs_kd_reg AS RegId,
+                ISNULL(reg.fs_mr, '') AS NoRm,
+                ISNULL(mr.fs_nm_pasien, '') AS PasienName,
+                ABS(reg3.fn_jasa + reg3.fn_obat) AS TotalNilai,
+                'MENUNGGU_PENGELUARAN' AS [Status],
+                reg.fd_tgl_keluar AS TglOrder,
+                ISNULL(lay.fs_nm_layanan, '-') AS UnitName,
+                ISNULL(tj.fs_nm_tipe_jaminan, 'UMUM/MANDIRI') AS PenjaminName
+            FROM ta_registrasi3 reg3 WITH (NOLOCK)
+            INNER JOIN ta_registrasi reg WITH (NOLOCK) ON reg3.fs_kd_reg = reg.fs_kd_reg
+            LEFT JOIN tc_mr mr WITH (NOLOCK) ON reg.fs_mr = mr.fs_mr
+            LEFT JOIN ta_layanan lay WITH (NOLOCK) ON reg.fs_kd_layanan = lay.fs_kd_layanan
+            LEFT JOIN ta_tipe_jaminan tj WITH (NOLOCK) ON reg.fs_kd_tipe_jaminan = tj.fs_kd_tipe_jaminan
+            WHERE reg3.fs_kd_bayar = 'BYKAS'
+              AND reg3.fs_kd_rek = (SELECT TOP 1 fs_value FROM tz_parameter_sistem WITH (NOLOCK) WHERE fs_kd_parameter = 'BIL_REGOUT_REK_PIUT_KSR')
+              AND (reg3.fs_kd_trs_deposit_khusus IS NULL OR reg3.fs_kd_trs_deposit_khusus = '')
+              AND (reg3.fs_kd_trs_kwitansi IS NULL OR reg3.fs_kd_trs_kwitansi = '')
+              AND reg.fd_tgl_keluar IS NOT NULL
+              AND reg.fd_tgl_keluar <> ''
+              AND reg.fd_tgl_keluar <> '3000-01-01'
+              AND reg.fd_tgl_keluar = @TargetDate
+              AND reg.fd_tgl_void = '3000-01-01'
+              AND (reg3.fn_jasa + reg3.fn_obat) < 0
+              AND NOT EXISTS (
+                  SELECT 1 FROM BILRG_RegAktif ra WITH (NOLOCK)
+                  WHERE ra.RegId = reg3.fs_kd_reg
+              )
+              AND NOT EXISTS (
+                  SELECT 1 FROM BILRG_TrsKasir k WITH (NOLOCK)
+                  WHERE k.OrderRef = reg3.fs_kd_reg
+                    AND k.JenisTrs = 'KELUAR'
+                    AND k.StatusTrs = 'BERHASIL'
+              )
+
+            UNION ALL
+
             -- 4. Tagihan Belum Lunas Rawat Jalan & IGD (ta_trs_billing)
             SELECT
                 ar.RegId AS OrderId,

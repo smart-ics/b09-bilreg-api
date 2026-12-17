@@ -91,6 +91,16 @@ public class TrkTarifPricingAdapter : ITrkTarifPricingPort
                 onNone: () => 0m);
     }
 
+    public decimal GetTaxPersen(string tipeJaminanId, bool isRanap = false)
+    {
+        var tipeHargaId = ResolveTipeHargaId(tipeJaminanId, isRanap);
+        return _tipeHargaRepo
+            .LoadEntity(TipeHargaModel.Key(tipeHargaId))
+            .Match(
+                onSome: model => model.TaxPersen,
+                onNone: () => 0m);
+    }
+
     private string ResolveTipeHargaId(string tipeJaminanId, bool isRanap)
     {
         var key = (TipeJaminanId: (tipeJaminanId ?? string.Empty).Trim(), IsRanap: isRanap);

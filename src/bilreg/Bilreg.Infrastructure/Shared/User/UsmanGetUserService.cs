@@ -13,20 +13,16 @@ public class UsmanGetUserService : IUsmanGetUserService
 {
     private readonly UsmanOptions _opt;
     private readonly IRestClientFactory _restClient;
-    private readonly IUsmanGetTokenService _token;
     public UsmanGetUserService(IOptions<UsmanOptions> opt,
         IRestClientFactory restClient,
-        IUsmanGetTokenService token)
+        IUsmanGetTokenService _)
     {
         _opt = opt.Value;
         _restClient = restClient;
-        _token = token;
     }
 
     public UsmanGetUserResponse Execute(UsmanGetUserRequest req)
     {
-        var token = _token.Get("Usman").Result;
-        
         var client = _restClient.Create(_opt.BaseUrl);
         
         var request = new RestRequest($"/api/User/login", Method.Post);
