@@ -314,6 +314,7 @@ public class PenjualanApplicationPortsAndDtoTest
 
         fakePricing.DefaultTaxPersen = 11m;
         fakePricing.GetTaxPersen("00000", isRanap: false).Should().Be(11m);
+        fakePricing.GetTaxPersen("00000", isRanap: true).Should().Be(0m);
     }
 
     [Fact]

@@ -326,7 +326,7 @@ public class PenjualanSearchResepHandler : IRequestHandler<PenjualanSearchResepQ
             var kelasId = !string.IsNullOrWhiteSpace(regModel?.Kelas?.KelasId)
                 ? regModel.Kelas.KelasId
                 : "3";
-            var isRanap = regModel != null && regModel.JenisReg == JenisRegEnum.RegInap;
+            var isRanap = regModel != null && regModel.JenisReg is JenisRegEnum.RegInap or JenisRegEnum.ExternalInap;
             var layananStokId = resep.LayananStok?.LayananId ?? "";
             var layananStokName = resep.LayananStok?.LayananName ?? "";
 

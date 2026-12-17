@@ -68,8 +68,8 @@ public interface ITrkTarifPricingPort
     decimal GetBiayaPerResepR(string tipeJaminanId, bool isRanap = false);
 
     /// <summary>
-    /// Mengambil persentase pajak penjualan (<c>TaxPersen</c>) dari master <c>TipeHarga</c>
-    /// berdasarkan tipe jaminan dan status rawat inap.
+    /// Mengambil persentase pajak penjualan (<c>TAX_PENJUALAN</c>) dari konfigurasi global apotek
+    /// berdasarkan status rawat inap (<c>0m</c> saat <paramref name="isRanap"/> bernilai <c>true</c>).
     /// </summary>
     decimal GetTaxPersen(string tipeJaminanId, bool isRanap = false);
 }
