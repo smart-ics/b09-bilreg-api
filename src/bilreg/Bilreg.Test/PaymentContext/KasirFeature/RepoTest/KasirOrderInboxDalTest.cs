@@ -632,6 +632,133 @@ public class KasirOrderInboxDalTest
         }
     }
 
+    [Fact]
+    public async Task ListOrderInbox_WhenDischargedPatientWithNegativeBykasOnReg3AndPriorTerima_IncludesAsRefund()
+    {
+        // Arrange
+        var testDate = "2026-11-11";
+        var regId = "RG" + Guid.NewGuid().ToString("N")[..8];
+        var trsKasirId = "TX" + Guid.NewGuid().ToString("N")[..8];
+
+        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
+
+        try
+        {
+            InsertDischargedRegistration(conn, regId, testDate);
+            InsertBykasReg3(conn, regId, testDate, trsDepositKhusus: string.Empty, fnJasa: -20000m, fnObat: 0m);
+            InsertKasirHeader(conn, trsKasirId, regId, testDate, 50000m, jenisTrs: "TERIMA", statusTrs: "BERHASIL");
+
+            // Act
+            var inbox = (await _sut.ListOrderInboxAsync(testDate)).ToList();
+
+            // Assert
+            var items = inbox.Where(x => x.RegId == regId).ToList();
+            items.Should().ContainSingle();
+            var item = items[0];
+            item.OrderId.Should().Be(regId);
+            item.Type.Should().Be("PENGELUARAN");
+            item.Subtype.Should().Be("Pengembalian Deposit / Refund");
+            item.Status.Should().Be("MENUNGGU_PENGELUARAN");
+            item.TotalNilai.Should().Be(20000m);
+            item.TglOrder.Should().Be(testDate);
+            item.UnitName.Should().Be("POLI UMUM");
+        }
+        finally
+        {
+            CleanupPartialPaymentTestData(conn, regId, trsKasirId, []);
+        }
+    }
+
+    [Fact]
+    public async Task ListOrderInbox_WhenDischargedPatientWithNegativeBykasIsSettledByDepositKhusus_ExcludesFromInbox()
+    {
+        // Arrange
+        var testDate = "2026-11-11";
+        var regId = "RG" + Guid.NewGuid().ToString("N")[..8];
+        var trsKasirId = "TX" + Guid.NewGuid().ToString("N")[..8];
+
+        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
+
+        try
+        {
+            InsertDischargedRegistration(conn, regId, testDate);
+            InsertBykasReg3(conn, regId, testDate, trsDepositKhusus: trsKasirId, fnJasa: -20000m, fnObat: 0m);
+
+            // Act
+            var inbox = (await _sut.ListOrderInboxAsync(testDate)).ToList();
+
+            // Assert
+            inbox.Where(x => x.RegId == regId).Should().BeEmpty();
+        }
+        finally
+        {
+            CleanupPartialPaymentTestData(conn, regId, trsKasirId, []);
+        }
+    }
+
+    [Fact]
+    public async Task ListOrderInbox_WhenDischargedPatientWithNegativeBykasHasKeluarBerhasil_ExcludesFromInbox()
+    {
+        // Arrange
+        var testDate = "2026-11-11";
+        var regId = "RG" + Guid.NewGuid().ToString("N")[..8];
+        var trsKasirId = "TX" + Guid.NewGuid().ToString("N")[..8];
+
+        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
+
+        try
+        {
+            InsertDischargedRegistration(conn, regId, testDate);
+            InsertBykasReg3(conn, regId, testDate, trsDepositKhusus: string.Empty, fnJasa: -20000m, fnObat: 0m);
+            InsertKasirHeader(conn, trsKasirId, regId, testDate, 20000m, jenisTrs: "KELUAR", statusTrs: "BERHASIL");
+
+            // Act
+            var inbox = (await _sut.ListOrderInboxAsync(testDate)).ToList();
+
+            // Assert
+            inbox.Where(x => x.RegId == regId).Should().BeEmpty();
+        }
+        finally
+        {
+            CleanupPartialPaymentTestData(conn, regId, trsKasirId, []);
+        }
+    }
+
+    [Fact]
+    public async Task ListOrderInbox_WhenDischargedPatientWithNegativeBykasHasKeluarVoid_IncludesAgainInInbox()
+    {
+        // Arrange
+        var testDate = "2026-11-11";
+        var regId = "RG" + Guid.NewGuid().ToString("N")[..8];
+        var trsKasirId = "TX" + Guid.NewGuid().ToString("N")[..8];
+
+        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
+
+        try
+        {
+            InsertDischargedRegistration(conn, regId, testDate);
+            InsertBykasReg3(conn, regId, testDate, trsDepositKhusus: string.Empty, fnJasa: -20000m, fnObat: 0m);
+            InsertKasirHeader(conn, trsKasirId, regId, testDate, 20000m, jenisTrs: "KELUAR", statusTrs: "VOID");
+
+            // Act
+            var inbox = (await _sut.ListOrderInboxAsync(testDate)).ToList();
+
+            // Assert
+            var items = inbox.Where(x => x.RegId == regId).ToList();
+            items.Should().ContainSingle();
+            var item = items[0];
+            item.OrderId.Should().Be(regId);
+            item.Type.Should().Be("PENGELUARAN");
+            item.Subtype.Should().Be("Pengembalian Deposit / Refund");
+            item.Status.Should().Be("MENUNGGU_PENGELUARAN");
+            item.TotalNilai.Should().Be(20000m);
+        }
+        finally
+        {
+            CleanupPartialPaymentTestData(conn, regId, trsKasirId, []);
+        }
+    }
+
     private static void InsertActiveRjRegistration(
         SqlConnection conn,
         string regId,
@@ -668,17 +795,31 @@ public class KasirOrderInboxDalTest
             """, new { BillId = billId, RegId = regId, TargetDate = testDate, Total = total, Keterangan = keterangan });
     }
 
-    private static void InsertBykasReg3(SqlConnection conn, string regId, string testDate, string trsDepositKhusus)
+    private static void InsertDischargedRegistration(SqlConnection conn, string regId, string testDate)
+    {
+        conn.Execute("""
+            INSERT INTO ta_registrasi (fs_kd_reg, fs_mr, fs_kd_layanan, fd_tgl_keluar, fd_tgl_void)
+            VALUES (@RegId, '', '2RJ01', @TargetDate, '3000-01-01')
+            """, new { RegId = regId, TargetDate = testDate });
+    }
+
+    private static void InsertBykasReg3(
+        SqlConnection conn,
+        string regId,
+        string testDate,
+        string trsDepositKhusus,
+        decimal fnJasa = 100000m,
+        decimal fnObat = 50000m)
     {
         conn.Execute("""
             INSERT INTO ta_registrasi3 (
                 fs_kd_reg, fs_kd_bayar, fn_jasa, fn_obat, fs_kd_rek,
                 fs_kd_trs_kwitansi, fs_kd_trs_deposit_khusus, fd_tgl_serah
             ) VALUES (
-                @RegId, 'BYKAS', 100000, 50000, '1499901',
+                @RegId, 'BYKAS', @FnJasa, @FnObat, '1499901',
                 '', @TrsDepositKhusus, @TargetDate
             )
-            """, new { RegId = regId, TrsDepositKhusus = trsDepositKhusus, TargetDate = testDate });
+            """, new { RegId = regId, FnJasa = fnJasa, FnObat = fnObat, TrsDepositKhusus = trsDepositKhusus, TargetDate = testDate });
     }
 
     private static void InsertPaidKasirItem(
@@ -690,6 +831,16 @@ public class KasirOrderInboxDalTest
 
     private static void InsertPaidKasirHeader(
         SqlConnection conn, string trsKasirId, string regId, string testDate, decimal totalNilai)
+        => InsertKasirHeader(conn, trsKasirId, regId, testDate, totalNilai, jenisTrs: "TERIMA", statusTrs: "BERHASIL");
+
+    private static void InsertKasirHeader(
+        SqlConnection conn,
+        string trsKasirId,
+        string regId,
+        string testDate,
+        decimal totalNilai,
+        string jenisTrs,
+        string statusTrs)
     {
         conn.Execute("""
             INSERT INTO BILRG_TrsKasir (
@@ -698,12 +849,21 @@ public class KasirOrderInboxDalTest
                 StatusTrs, TglVoid, JamVoid, PetugasVoid, AlasanVoid,
                 crttgl, crtjam, crtusr, updtgl, updjam, updusr
             ) VALUES (
-                @TrsKasirId, @TargetDate, '10:00:00', @TglJamTrs, 'TERIMA', 'SH01', 'KASIR01',
+                @TrsKasirId, @TargetDate, '10:00:00', @TglJamTrs, @JenisTrs, 'SH01', 'KASIR01',
                 @RegId, '', 'Test Pasien', @RegId, 'Test Partial', @TotalNilai,
-                'BERHASIL', '3000-01-01', '00:00:00', '', '',
+                @StatusTrs, '3000-01-01', '00:00:00', '', '',
                 @TargetDate, '10:00:00', 'TEST', '3000-01-01', '00:00:00', ''
             )
-            """, new { TrsKasirId = trsKasirId, TargetDate = testDate, TglJamTrs = $"{testDate} 10:00:00", RegId = regId, TotalNilai = totalNilai });
+            """, new
+        {
+            TrsKasirId = trsKasirId,
+            TargetDate = testDate,
+            TglJamTrs = $"{testDate} 10:00:00",
+            JenisTrs = jenisTrs,
+            RegId = regId,
+            TotalNilai = totalNilai,
+            StatusTrs = statusTrs
+        });
     }
 
     private static void InsertPaidKasirItemRow(
@@ -726,7 +886,8 @@ public class KasirOrderInboxDalTest
         conn.Execute("DELETE FROM BILRG_TrsKasir WHERE TrsKasirId = @TrsKasirId", new { TrsKasirId = trsKasirId });
         conn.Execute("DELETE FROM ta_registrasi3 WHERE fs_kd_reg = @RegId", new { RegId = regId });
         conn.Execute("DELETE FROM BILRG_RegAktif WHERE RegId = @RegId", new { RegId = regId });
-        conn.Execute("DELETE FROM ta_trs_billing WHERE fs_kd_trs IN @BillIds", new { BillIds = billIds });
+        if (billIds.Length > 0)
+            conn.Execute("DELETE FROM ta_trs_billing WHERE fs_kd_trs IN @BillIds", new { BillIds = billIds });
         conn.Execute("DELETE FROM ta_registrasi WHERE fs_kd_reg = @RegId", new { RegId = regId });
     }
 }

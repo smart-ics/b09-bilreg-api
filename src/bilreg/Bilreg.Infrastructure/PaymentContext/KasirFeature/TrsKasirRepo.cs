@@ -28,14 +28,17 @@ public class TrsKasirRepo : ITrsKasirRepo
             _trsKasirDal.Update(dto);
         }
 
-        var paymentDtos = model.Payments
-            .Select(p => TrsKasirPaymentDto.FromModel(p, model.TrsKasirId))
-            .ToList();
-
-        _trsKasirDal.DeletePayments(model);
-        if (paymentDtos.Count > 0)
+        if (existing is null || !model.IsVoid)
         {
-            _trsKasirDal.InsertPayments(paymentDtos);
+            var paymentDtos = model.Payments
+                .Select(p => TrsKasirPaymentDto.FromModel(p, model.TrsKasirId))
+                .ToList();
+
+            _trsKasirDal.DeletePayments(model);
+            if (paymentDtos.Count > 0)
+            {
+                _trsKasirDal.InsertPayments(paymentDtos);
+            }
         }
 
         trans?.Complete();
