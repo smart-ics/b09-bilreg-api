@@ -30,6 +30,31 @@ public static class LabResultFlagging
         return LabResultFlagEnum.Normal;
     }
 
+    private static readonly HashSet<string> EmptyQualitativeRefPlaceholders =
+        new(StringComparer.OrdinalIgnoreCase) { "-", "—", "–", "n/a", "na", "null", "none", "." };
+
+    private static readonly Dictionary<string, string> QualitativeSynonyms =
+        new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["negatif"] = "negative",
+            ["negative"] = "negative",
+            ["positif"] = "positive",
+            ["positive"] = "positive",
+            ["non-reaktif"] = "non-reactive",
+            ["non reaktif"] = "non-reactive",
+            ["non reactive"] = "non-reactive",
+            ["non-reactive"] = "non-reactive",
+            ["reaktif"] = "reactive",
+            ["reactive"] = "reactive",
+        };
+
+    private static string NormalizeQualitativeToken(string raw)
+    {
+        var stripped = Regex.Replace(raw.Trim(), @"\s*\([^)]*\)\s*", " ");
+        var collapsed = Regex.Replace(stripped, @"\s+", " ").Trim().ToLowerInvariant();
+        return QualitativeSynonyms.TryGetValue(collapsed, out var mapped) ? mapped : collapsed;
+    }
+
     private static LabResultFlagEnum ComputeQualitative(
         LabResultTypeEnum resultType,
         string? textValue,
@@ -39,14 +64,15 @@ public static class LabResultFlagging
         var actualValue = (resultType == LabResultTypeEnum.Option ? optionValue : textValue)?.Trim() ?? string.Empty;
         var refText = (referenceRangeText ?? string.Empty).Trim();
 
-        if (actualValue.Length == 0 || refText.Length == 0)
+        if (actualValue.Length == 0 || refText.Length == 0 || EmptyQualitativeRefPlaceholders.Contains(refText))
             return LabResultFlagEnum.Normal;
 
-        if (string.Equals(actualValue, refText, StringComparison.OrdinalIgnoreCase))
+        var normalizedActual = NormalizeQualitativeToken(actualValue);
+        if (string.Equals(normalizedActual, NormalizeQualitativeToken(refText), StringComparison.OrdinalIgnoreCase))
             return LabResultFlagEnum.Normal;
 
         var tokens = refText.Split(['/', ','], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        if (tokens.Any(token => string.Equals(actualValue, token, StringComparison.OrdinalIgnoreCase)))
+        if (tokens.Any(token => string.Equals(normalizedActual, NormalizeQualitativeToken(token), StringComparison.OrdinalIgnoreCase)))
             return LabResultFlagEnum.Normal;
 
         return LabResultFlagEnum.High;

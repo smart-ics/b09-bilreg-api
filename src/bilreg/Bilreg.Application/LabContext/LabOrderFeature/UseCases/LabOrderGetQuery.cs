@@ -3,12 +3,18 @@ using Bilreg.Application.AdmisiContext.RegFeature;
 using Bilreg.Application.BrgContext.BrgFeature;
 using Bilreg.Application.ChargeContext.TarifFeature;
 using Bilreg.Application.ChargeContext.TindakanFeature;
+using Bilreg.Application.LabContext.LabComponentMasterFeature;
+using Bilreg.Application.LabContext.LabMasterFeature;
+using Bilreg.Application.LabContext.LabTestDefinitionFeature;
 using Bilreg.Domain.AdmisiContext.RegFeature;
 using Bilreg.Domain.BedUsageContext.WardFeature;
 using Bilreg.Domain.BrgContext.BrgFeature;
 using Bilreg.Domain.ChargeContext.TarifFeature;
 using Bilreg.Domain.ChargeContext.TindakanFeature;
+using Bilreg.Domain.LabContext.LabComponentMasterFeature;
+using Bilreg.Domain.LabContext.LabMasterFeature;
 using Bilreg.Domain.LabContext.LabOrderFeature;
+using Bilreg.Domain.LabContext.LabTestDefinitionFeature;
 using MediatR;
 using Microsoft.Extensions.Options;
 using Nuna.Lib.ValidationHelper;
@@ -101,6 +107,12 @@ public record LabOrderItemResponse(
     string? SpecimenId = null,
     string? SnomedSpecimenCode = null);
 
+public record LabComponentTerminologyOptionResponse(
+    string OptionValue,
+    string OptionLabel,
+    string TerminologyCode,
+    string TerminologySystem);
+
 public record LabOrderItemComponentResponse(
     int ItemNo,
     int ComponentNo,
@@ -113,7 +125,9 @@ public record LabOrderItemComponentResponse(
     int SequenceNo,
     bool IsMandatory,
     string? LoincCode = null,
-    string? LoincScale = null);
+    string? LoincScale = null,
+    IReadOnlyList<string>? OptionChoices = null,
+    IReadOnlyList<LabComponentTerminologyOptionResponse>? TerminologyOptions = null);
 
 public class LabOrderGetHandler : IRequestHandler<LabOrderGetQuery, LabOrderGetResponse>
 {
@@ -124,6 +138,9 @@ public class LabOrderGetHandler : IRequestHandler<LabOrderGetQuery, LabOrderGetR
     private readonly IBrgRepo? _brgRepo;
     private readonly ILabOrderBomProcessor? _labOrderBomProcessor;
     private readonly IOptions<LabOptions>? _labOptions;
+    private readonly ILabComponentMasterRepo? _componentMasterRepo;
+    private readonly ILabTestDefinitionRepo? _testDefinitionRepo;
+    private readonly ILabSpecimenMasterRepo? _specimenMasterRepo;
 
     public LabOrderGetHandler(
         ILabOrderRepo repo,
@@ -132,7 +149,10 @@ public class LabOrderGetHandler : IRequestHandler<LabOrderGetQuery, LabOrderGetR
         ITindakanBarangRepo? tindakanBarangRepo = null,
         IBrgRepo? brgRepo = null,
         ILabOrderBomProcessor? labOrderBomProcessor = null,
-        IOptions<LabOptions>? labOptions = null)
+        IOptions<LabOptions>? labOptions = null,
+        ILabComponentMasterRepo? componentMasterRepo = null,
+        ILabTestDefinitionRepo? testDefinitionRepo = null,
+        ILabSpecimenMasterRepo? specimenMasterRepo = null)
     {
         _repo = repo;
         _nilaiTarifRepo = nilaiTarifRepo;
@@ -141,6 +161,9 @@ public class LabOrderGetHandler : IRequestHandler<LabOrderGetQuery, LabOrderGetR
         _brgRepo = brgRepo;
         _labOrderBomProcessor = labOrderBomProcessor;
         _labOptions = labOptions;
+        _componentMasterRepo = componentMasterRepo;
+        _testDefinitionRepo = testDefinitionRepo;
+        _specimenMasterRepo = specimenMasterRepo;
     }
 
     public Task<LabOrderGetResponse> Handle(LabOrderGetQuery request, CancellationToken cancellationToken)
@@ -149,41 +172,78 @@ public class LabOrderGetHandler : IRequestHandler<LabOrderGetQuery, LabOrderGetR
 
         var order = _repo.LoadEntity(request).GetValueOrThrow($"LabOrder '{request.OrderId}' not found");
 
-        var items = order.Items.Select(x => new LabOrderItemResponse(
-            x.ItemNo,
-            x.TestDefinitionId,
-            x.LabTestCode,
-            x.LabTestName,
-            x.TarifId,
-            x.TarifCode,
-            x.TarifName,
-            (int)x.TubeType,
-            x.SpecimenType,
-            x.RequiredTubeCount,
-            (int)x.Urgency,
-            x.IsCito,
-            ResolveTarifPrice(order, x),
-            (int)x.ServiceType,
-            x.DisciplineId,
-            x.DisciplineName,
-            x.TestGroupId,
-            x.TestGroupName,
-            x.SpecimenId,
-            x.SnomedSpecimenCode)).ToList();
+        var testDefCache = new Dictionary<string, LabTestDefinitionModel?>(StringComparer.OrdinalIgnoreCase);
+        var specimenCache = new Dictionary<string, LabSpecimenMasterModel?>(StringComparer.OrdinalIgnoreCase);
 
-        var components = order.ItemComponents.Select(x => new LabOrderItemComponentResponse(
-            x.ItemNo,
-            x.ComponentNo,
-            x.ComponentId,
-            x.ComponentCode,
-            x.ComponentName,
-            x.ResultType,
-            x.Unit,
-            x.ReferenceRangeText,
-            x.SequenceNo,
-            x.IsMandatory,
-            x.LoincCode,
-            x.LoincScale?.ToString())).ToList();
+        var items = order.Items.Select(x =>
+        {
+            var (resolvedSpecimenId, resolvedSnomedCode) = ResolveSpecimenFallback(
+                testDefCache,
+                specimenCache,
+                x.TestDefinitionId,
+                x.TarifId,
+                x.SpecimenId,
+                x.SnomedSpecimenCode);
+
+            return new LabOrderItemResponse(
+                x.ItemNo,
+                x.TestDefinitionId,
+                x.LabTestCode,
+                x.LabTestName,
+                x.TarifId,
+                x.TarifCode,
+                x.TarifName,
+                (int)x.TubeType,
+                x.SpecimenType,
+                x.RequiredTubeCount,
+                (int)x.Urgency,
+                x.IsCito,
+                ResolveTarifPrice(order, x),
+                (int)x.ServiceType,
+                x.DisciplineId,
+                x.DisciplineName,
+                x.TestGroupId,
+                x.TestGroupName,
+                resolvedSpecimenId,
+                resolvedSnomedCode);
+        }).ToList();
+
+        var masterCache = new Dictionary<string, LabComponentMasterModel?>(StringComparer.OrdinalIgnoreCase);
+
+        var components = order.ItemComponents.Select(x =>
+        {
+            var master = ResolveComponentMaster(masterCache, x.ComponentId, x.ComponentCode);
+            var activeOpts = master?.Options
+                .Where(o => o.IsActive)
+                .OrderBy(o => o.SequenceNo)
+                .ToList();
+            var optionChoices = activeOpts is { Count: > 0 }
+                ? activeOpts.Select(o => o.OptionValue).ToList()
+                : null;
+            var terminologyOptions = activeOpts is { Count: > 0 }
+                ? activeOpts.Select(o => new LabComponentTerminologyOptionResponse(
+                    o.OptionValue,
+                    o.OptionLabel,
+                    o.TerminologyCode,
+                    o.TerminologySystem)).ToList()
+                : null;
+
+            return new LabOrderItemComponentResponse(
+                x.ItemNo,
+                x.ComponentNo,
+                x.ComponentId,
+                x.ComponentCode,
+                x.ComponentName,
+                x.ResultType,
+                x.Unit,
+                x.ReferenceRangeText,
+                x.SequenceNo,
+                x.IsMandatory,
+                string.IsNullOrWhiteSpace(x.LoincCode) ? master?.LoincCode : x.LoincCode,
+                x.LoincScale?.ToString() ?? master?.LoincScale?.ToString(),
+                optionChoices,
+                terminologyOptions);
+        }).ToList();
 
         var response = new LabOrderGetResponse(
             OrderId: order.OrderId,
@@ -237,6 +297,38 @@ public class LabOrderGetHandler : IRequestHandler<LabOrderGetQuery, LabOrderGetR
             BomItems: ResolveBomItems(order, request.LayananLabId));
 
         return Task.FromResult(response);
+    }
+
+    private LabComponentMasterModel? ResolveComponentMaster(
+        Dictionary<string, LabComponentMasterModel?> cache,
+        string componentId,
+        string componentCode)
+    {
+        if (_componentMasterRepo is null)
+            return null;
+
+        var key = !string.IsNullOrWhiteSpace(componentId) ? componentId : componentCode;
+        if (string.IsNullOrWhiteSpace(key))
+            return null;
+
+        if (cache.TryGetValue(key, out var cached))
+            return cached;
+
+        LabComponentMasterModel? resolved = null;
+        if (!string.IsNullOrWhiteSpace(componentId))
+        {
+            resolved = _componentMasterRepo.LoadEntity(LabComponentMasterModel.Key(componentId))
+                .Match(onSome: m => m, onNone: () => null!);
+        }
+
+        if (resolved is null && !string.IsNullOrWhiteSpace(componentCode))
+        {
+            resolved = _componentMasterRepo.LoadByComponentCode(componentCode)
+                .Match(onSome: m => m, onNone: () => null!);
+        }
+
+        cache[key] = resolved;
+        return resolved;
     }
 
     private IReadOnlyList<LabOrderBomItemResponse> ResolveBomItems(LabOrderModel order, string? requestLayananLabId)
@@ -381,5 +473,56 @@ public class LabOrderGetHandler : IRequestHandler<LabOrderGetQuery, LabOrderGetR
         }
 
         return 0m;
+    }
+
+    private (string? SpecimenId, string? SnomedSpecimenCode) ResolveSpecimenFallback(
+        Dictionary<string, LabTestDefinitionModel?> testDefCache,
+        Dictionary<string, LabSpecimenMasterModel?> specimenCache,
+        string testDefinitionId,
+        string tarifId,
+        string? existingSpecimenId,
+        string? existingSnomedCode)
+    {
+        if (!string.IsNullOrWhiteSpace(existingSpecimenId) && !string.IsNullOrWhiteSpace(existingSnomedCode))
+            return (existingSpecimenId, existingSnomedCode);
+
+        var specimenId = existingSpecimenId;
+        if (string.IsNullOrWhiteSpace(specimenId) && _testDefinitionRepo is not null)
+        {
+            var cacheKey = !string.IsNullOrWhiteSpace(testDefinitionId) ? testDefinitionId : tarifId;
+            if (!string.IsNullOrWhiteSpace(cacheKey))
+            {
+                if (!testDefCache.TryGetValue(cacheKey, out var testDef))
+                {
+                    testDef = !string.IsNullOrWhiteSpace(testDefinitionId)
+                        ? _testDefinitionRepo.LoadEntity(LabTestDefinitionModel.Key(testDefinitionId))
+                            .Match(onSome: m => m, onNone: () => null!)
+                        : null;
+                    if (testDef is null && !string.IsNullOrWhiteSpace(tarifId))
+                    {
+                        testDef = _testDefinitionRepo.LoadActiveByTarifId(tarifId)
+                            .Match(onSome: m => m, onNone: () => null!);
+                    }
+                    testDefCache[cacheKey] = testDef;
+                }
+                specimenId = testDef?.SpecimenId;
+            }
+        }
+
+        var snomedCode = existingSnomedCode;
+        if (string.IsNullOrWhiteSpace(snomedCode) && !string.IsNullOrWhiteSpace(specimenId) && _specimenMasterRepo is not null)
+        {
+            if (!specimenCache.TryGetValue(specimenId, out var specimen))
+            {
+                specimen = _specimenMasterRepo.LoadEntity(LabSpecimenMasterModel.Key(specimenId))
+                    .Match(onSome: m => m, onNone: () => null!);
+                specimenCache[specimenId] = specimen;
+            }
+            snomedCode = specimen?.SnomedCode;
+        }
+
+        return (
+            string.IsNullOrWhiteSpace(specimenId) ? null : specimenId,
+            string.IsNullOrWhiteSpace(snomedCode) ? null : snomedCode);
     }
 }

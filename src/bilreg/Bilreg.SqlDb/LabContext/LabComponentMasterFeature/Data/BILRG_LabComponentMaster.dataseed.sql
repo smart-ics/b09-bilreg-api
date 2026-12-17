@@ -1,11 +1,7 @@
-DELETE FROM BILRG_LabComponentOption;
-DELETE FROM BILRG_LabComponentMaster;
-GO
-
-INSERT INTO BILRG_LabComponentMaster (
-    ComponentId, LoincCode, LoincScale, ComponentCode, ComponentName, ComponentNameIndonesia, ResultType, DefaultUnit,
-    IsSystem, IsActive, CrtUser, CrtDate, UpdUser, UpdDate, VodUser, VodDate)
-VALUES
+-- Non-destructive idempotent seed/update for BILRG_LabComponentMaster (preserves hospital-specific components)
+MERGE INTO BILRG_LabComponentMaster AS tgt
+USING (
+    VALUES
     ('MLC0001', '718-7', 'Quantitative', 'HB', 'Hemoglobin', 'Hemoglobin', 1, 'g/dL', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
     ('MLC0002', '6690-2', 'Quantitative', 'WBC', 'Leukocyte', 'Leukosit', 1, '10^3/uL', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
     ('MLC0003', '789-8', 'Quantitative', 'RBC', 'Erythrocyte', 'Eritrosit', 1, '10^6/uL', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
@@ -16,7 +12,7 @@ VALUES
     ('MLC0008', '1742-6', 'Quantitative', 'ALT', 'Alanine Aminotransferase', 'Alanin Aminotransferase', 1, 'U/L', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
     ('MLC0009', '1920-8', 'Quantitative', 'AST', 'Aspartate Aminotransferase', 'Aspartat Aminotransferase', 1, 'U/L', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
     ('MLC000A', '2093-3', 'Quantitative', 'CHOL', 'Total Cholesterol', 'Kolesterol Total', 1, 'mg/dL', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
-    ('MLC000B', NULL, 'Quantitative', 'URINE_PH', 'Urine pH', 'pH Urin', 1, '', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
+    ('MLC000B', '5803-2', 'Quantitative', 'URINE_PH', 'Urine pH', 'pH Urin', 1, '', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
     ('MLC000C', NULL, 'Narrative', 'REMARK', 'Remark', 'Catatan', 4, '', 1, 0, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
     ('MLC000D', '4544-3', 'Quantitative', 'HCT', 'Hematocrit', 'Hematokrit', 1, '%', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
     ('MLC000E', '787-2', 'Quantitative', 'MCV', 'Mean Corpuscular Volume', 'Volume Eritrosit Tengah', 1, 'fL', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
@@ -42,18 +38,18 @@ VALUES
     ('MLC0022', '882-1', 'Nominal', 'ABO', 'ABO Blood Group', 'Golongan Darah ABO', 3, '', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
     ('MLC0023', '10331-7', 'Nominal', 'RH', 'Rh Blood Group', 'Rh', 3, '', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
     ('MLC0024', '38518-7', 'Quantitative', 'IG_PCT', 'Immature Granulocyte Percent', 'Granulosit Immatur %', 1, '%', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
-    ('MLC0025', NULL, 'Quantitative', 'BAND_PCT', 'Band Neutrophil Percent', 'Stab %', 1, '%', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
+    ('MLC0025', '764-1', 'Quantitative', 'BAND_PCT', 'Band Neutrophil Percent', 'Stab %', 1, '%', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
     ('MLC0026', NULL, 'Quantitative', 'HCT_CORR', 'Corrected Hematocrit', 'Hematokrit Terkoreksi', 1, '%', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
     ('MLC0027', '1975-2', 'Quantitative', 'BILI_T', 'Bilirubin Total', 'Bilirubin Total', 1, 'mg/dL', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
     ('MLC0028', '1968-7', 'Quantitative', 'BILI_D', 'Bilirubin Direct', 'Bilirubin Direk', 1, 'mg/dL', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
-    ('MLC0029', NULL, 'Quantitative', 'BILI_I', 'Bilirubin Indirect', 'Bilirubin Indirek', 1, 'mg/dL', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
+    ('MLC0029', '1971-1', 'Quantitative', 'BILI_I', 'Bilirubin Indirect', 'Bilirubin Indirek', 1, 'mg/dL', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
     ('MLC002A', '6768-6', 'Quantitative', 'ALP', 'Alkaline Phosphatase', 'Alkaline Fosfatase', 1, 'U/L', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
     ('MLC002B', '2324-2', 'Quantitative', 'GGT', 'Gamma Glutamyl Transferase', 'Gamma GT', 1, 'U/L', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
     ('MLC002C', '2532-7', 'Quantitative', 'LDH', 'Lactate Dehydrogenase', 'Laktat Dehidrogenase', 1, 'U/L', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
     ('MLC002D', '1751-7', 'Quantitative', 'ALB', 'Albumin', 'Albumin', 1, 'g/dL', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
     ('MLC002E', '2885-2', 'Quantitative', 'TP', 'Total Protein', 'Protein Total', 1, 'g/dL', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
-    ('MLC002F', NULL, 'Quantitative', 'GLOB', 'Globulin', 'Globulin', 1, 'g/dL', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
-    ('MLC0030', NULL, 'Quantitative', 'AG_RATIO', 'Albumin Globulin Ratio', 'Rasio Albumin Globulin', 1, 'ratio', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
+    ('MLC002F', '10834-0', 'Quantitative', 'GLOB', 'Globulin', 'Globulin', 1, 'g/dL', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
+    ('MLC0030', '1759-0', 'Quantitative', 'AG_RATIO', 'Albumin Globulin Ratio', 'Rasio Albumin Globulin', 1, 'ratio', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
     ('MLC0031', '1798-8', 'Quantitative', 'AMYL', 'Amylase', 'Amilase', 1, 'U/L', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
     ('MLC0032', '3040-7', 'Quantitative', 'LIPASE', 'Lipase', 'Lipase', 1, 'U/L', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
     ('MLC0033', '3084-1', 'Quantitative', 'UA', 'Uric Acid', 'Asam Urat', 1, 'mg/dL', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
@@ -77,7 +73,7 @@ VALUES
     ('MLC0045', '10839-9', 'Quantitative', 'TROP_I', 'Troponin I', 'Troponin I', 1, 'ng/mL', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
     ('MLC0046', '6598-7', 'Quantitative', 'TROP_T', 'Troponin T', 'Troponin T', 1, 'ng/mL', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
     ('MLC0047', '62238-1', 'Quantitative', 'EGFR', 'Estimated Glomerular Filtration Rate', 'eGFR', 1, 'mL/min/1.73m2', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
-    ('MLC0048', NULL, 'Quantitative', 'CREAT_CLR', 'Creatinine Clearance', 'Klearance Kreatinin', 1, 'mL/min', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
+    ('MLC0048', '2164-2', 'Quantitative', 'CREAT_CLR', 'Creatinine Clearance', 'Klearance Kreatinin', 1, 'mL/min', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
     ('MLC0049', '33959-8', 'Quantitative', 'PROCALC', 'Procalcitonin', 'Prokalsitonin', 1, 'ng/mL', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
     ('MLC004A', '21198-7', 'Quantitative', 'BHCG', 'Beta Human Chorionic Gonadotropin', 'Beta HCG', 1, 'mIU/mL', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
     ('MLC004B', '22767-0', 'Quantitative', 'NH3', 'Ammonia', 'Amonia', 1, 'umol/L', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
@@ -88,7 +84,7 @@ VALUES
     ('MLC0050', '43396-1', 'Quantitative', 'NHDL', 'Non-HDL Cholesterol', 'Kolesterol Non-HDL', 1, 'mg/dL', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
     ('MLC0051', '1869-7', 'Quantitative', 'APO_A1', 'Apolipoprotein A1', 'Apolipoprotein A1', 1, 'mg/dL', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
     ('MLC0052', '1884-6', 'Quantitative', 'APO_B', 'Apolipoprotein B', 'Apolipoprotein B', 1, 'mg/dL', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
-    ('MLC0053', NULL, 'Quantitative', 'LDL_HDL_R', 'LDL HDL Ratio', 'Rasio LDL/HDL', 1, 'ratio', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
+    ('MLC0053', '11054-4', 'Quantitative', 'LDL_HDL_R', 'LDL HDL Ratio', 'Rasio LDL/HDL', 1, 'ratio', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
     ('MLC0054', '2951-2', 'Quantitative', 'NA', 'Sodium', 'Natrium', 1, 'mmol/L', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
     ('MLC0055', '2823-3', 'Quantitative', 'K', 'Potassium', 'Kalium', 1, 'mmol/L', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
     ('MLC0056', '2075-0', 'Quantitative', 'CL', 'Chloride', 'Klorida', 1, 'mmol/L', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
@@ -97,7 +93,7 @@ VALUES
     ('MLC0059', '2692-2', 'Quantitative', 'OSM', 'Osmolality Serum', 'Osmolalitas Serum', 1, 'mOsm/kg', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
     ('MLC005A', '2524-4', 'Quantitative', 'LAC', 'Lactate', 'Laktat', 1, 'mmol/L', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
     ('MLC005B', '1994-3', 'Quantitative', 'CA_ION', 'Ionized Calcium', 'Kalsium Terionisasi', 1, 'mmol/L', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
-    ('MLC005C', NULL, 'Quantitative', 'ANION_GAP_K', 'Anion Gap with Potassium', 'Anion Gap K', 1, 'mmol/L', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
+    ('MLC005C', '1863-0', 'Quantitative', 'ANION_GAP_K', 'Anion Gap with Potassium', 'Anion Gap K', 1, 'mmol/L', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
     ('MLC005D', '2744-1', 'Quantitative', 'PH_BLD', 'Blood pH', 'pH Darah', 1, '', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
     ('MLC005E', '2028-9', 'Quantitative', 'CO2', 'Carbon Dioxide Total', 'CO2 Total', 1, 'mmol/L', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
     ('MLC005F', '5902-2', 'Quantitative', 'PT', 'Prothrombin Time', 'Waktu Protrombin', 1, 'sec', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
@@ -109,7 +105,7 @@ VALUES
     ('MLC0065', NULL, 'Quantitative', 'FDP', 'Fibrin Degradation Products', 'FDP', 1, 'ug/mL', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
     ('MLC0066', NULL, 'Quantitative', 'PT_PC', 'Prothrombin Activity Percent', 'Aktivitas Protrombin %', 1, '%', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
     ('MLC0067', NULL, 'Ordinal', 'APCR', 'Activated Protein C Resistance', 'Resistensi Protein C Aktif', 3, '', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
-    ('MLC0068', NULL, 'Quantitative', 'FIB_CLAU', 'Fibrinogen Clauss', 'Fibrinogen Clauss', 1, 'mg/dL', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
+    ('MLC0068', '3255-7', 'Quantitative', 'FIB_CLAU', 'Fibrinogen Clauss', 'Fibrinogen Clauss', 1, 'mg/dL', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
     ('MLC0069', '5196-1', 'Ordinal', 'HBSAG', 'Hepatitis B Surface Antigen', 'HBsAg', 3, '', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
     ('MLC006A', '16935-9', 'Ordinal', 'ANTI_HBS', 'Hepatitis B Surface Antibody', 'Anti HBs', 3, '', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
     ('MLC006B', '16933-4', 'Ordinal', 'ANTI_HBC', 'Hepatitis B Core Antibody', 'Anti HBc', 3, '', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
@@ -140,13 +136,13 @@ VALUES
     ('MLC0084', '22496-4', 'Ordinal', 'TOXO_IGM', 'Toxoplasma IgM', 'Toxoplasma IgM', 3, '', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
     ('MLC0085', '5334-8', 'Ordinal', 'RUBELLA_IGG', 'Rubella IgG', 'Rubella IgG', 3, '', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
     ('MLC0086', '22244-8', 'Ordinal', 'CMV_IGM', 'Cytomegalovirus IgM', 'CMV IgM', 3, '', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
-    ('MLC0087', NULL, 'Ordinal', 'MALARIA_RDT', 'Malaria Rapid Test', 'Malaria RDT', 3, '', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
-    ('MLC0088', NULL, 'Ordinal', 'CRP_QUAL', 'C-Reactive Protein Qualitative', 'CRP Kualitatif', 3, '', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
+    ('MLC0087', '51587-4', 'Ordinal', 'MALARIA_RDT', 'Malaria Rapid Test', 'Malaria RDT', 3, '', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
+    ('MLC0088', '11039-5', 'Ordinal', 'CRP_QUAL', 'C-Reactive Protein Qualitative', 'CRP Kualitatif', 3, '', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
     ('MLC0089', '94500-6', 'Ordinal', 'COVID_AG', 'SARS-CoV-2 Antigen Rapid', 'Antigen COVID-19', 3, '', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
-    ('MLC008A', NULL, 'Ordinal', 'COVID_IGG', 'SARS-CoV-2 IgG Antibody', 'IgG COVID-19', 3, '', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
-    ('MLC008B', NULL, 'Ordinal', 'COVID_IGM', 'SARS-CoV-2 IgM Antibody', 'IgM COVID-19', 3, '', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
+    ('MLC008A', '94563-4', 'Ordinal', 'COVID_IGG', 'SARS-CoV-2 IgG Antibody', 'IgG COVID-19', 3, '', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
+    ('MLC008B', '94564-2', 'Ordinal', 'COVID_IGM', 'SARS-CoV-2 IgM Antibody', 'IgM COVID-19', 3, '', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
     ('MLC008C', '32018-4', 'Ordinal', 'HAV_IGM', 'Hepatitis A IgM', 'Anti HAV IgM', 3, '', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
-    ('MLC008D', NULL, 'Ordinal', 'HAV_TOTAL', 'Hepatitis A Antibody Total', 'Anti HAV Total', 3, '', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
+    ('MLC008D', '22312-3', 'Ordinal', 'HAV_TOTAL', 'Hepatitis A Antibody Total', 'Anti HAV Total', 3, '', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
     ('MLC008E', '2888-6', 'Ordinal', 'URINE_PROT', 'Urine Protein', 'Protein Urin', 3, '', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
     ('MLC008F', '25428-4', 'Ordinal', 'URINE_GLU', 'Urine Glucose', 'Glukosa Urin', 3, '', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
     ('MLC0090', '2514-3', 'Ordinal', 'URINE_KET', 'Urine Ketone', 'Keton Urin', 3, '', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
@@ -157,30 +153,46 @@ VALUES
     ('MLC0095', '32727-9', 'Ordinal', 'URINE_UBG', 'Urine Urobilinogen', 'Urobilinogen Urin', 3, '', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
     ('MLC0096', '1977-8', 'Ordinal', 'URINE_BILI', 'Urine Bilirubin', 'Bilirubin Urin', 3, '', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
     ('MLC0097', '87827-2', 'Narrative', 'URINE_CAST', 'Urine Casts', 'Silinder Urin', 2, '', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
-    ('MLC0098', NULL, 'Narrative', 'URINE_CRYS', 'Urine Crystals', 'Kristal Urin', 2, '', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
+    ('MLC0098', '5782-8', 'Narrative', 'URINE_CRYS', 'Urine Crystals', 'Kristal Urin', 2, '', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
     ('MLC0099', '13945-1', 'Narrative', 'URINE_RBC', 'Urine Red Blood Cell', 'Eritrosit Urin', 2, '', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
     ('MLC009A', '13946-9', 'Narrative', 'URINE_WBC', 'Urine White Blood Cell', 'Leukosit Urin', 2, '', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
-    ('MLC009B', NULL, 'Narrative', 'URINE_EPI', 'Urine Epithelial Cell', 'Sel Epitel Urin', 2, '', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
-    ('MLC009C', NULL, 'Narrative', 'URINE_BACT', 'Urine Bacteria', 'Bakteri Urin', 2, '', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
-    ('MLC009D', NULL, 'Narrative', 'URINE_COLOR', 'Urine Color', 'Warna Urin', 2, '', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
-    ('MLC009E', NULL, 'Narrative', 'BLOOD_CULT_GR', 'Blood Culture Growth', 'Hasil Kultur Darah', 2, '', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
-    ('MLC009F', NULL, 'Narrative', 'URINE_CULT_GR', 'Urine Culture Growth', 'Hasil Kultur Urin', 2, '', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
-    ('MLC00A0', NULL, 'Narrative', 'STOOL_CULT_GR', 'Stool Culture Growth', 'Hasil Kultur Feses', 2, '', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
+    ('MLC009B', '5787-7', 'Narrative', 'URINE_EPI', 'Urine Epithelial Cell', 'Sel Epitel Urin', 2, '', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
+    ('MLC009C', '5769-5', 'Narrative', 'URINE_BACT', 'Urine Bacteria', 'Bakteri Urin', 2, '', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
+    ('MLC009D', '5778-6', 'Narrative', 'URINE_COLOR', 'Urine Color', 'Warna Urin', 2, '', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
+    ('MLC009E', '600-7', 'Narrative', 'BLOOD_CULT_GR', 'Blood Culture Growth', 'Hasil Kultur Darah', 2, '', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
+    ('MLC009F', '630-4', 'Narrative', 'URINE_CULT_GR', 'Urine Culture Growth', 'Hasil Kultur Urin', 2, '', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
+    ('MLC00A0', '625-4', 'Narrative', 'STOOL_CULT_GR', 'Stool Culture Growth', 'Hasil Kultur Feses', 2, '', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
     ('MLC00A1', NULL, 'Narrative', 'SPUTUM_CULT_GR', 'Sputum Culture Growth', 'Hasil Kultur Sputum', 2, '', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
-    ('MLC00A2', NULL, 'Narrative', 'GRAM_STN', 'Gram Stain Result', 'Pewarnaan Gram', 2, '', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
-    ('MLC00A3', NULL, 'Narrative', 'AFB_STN', 'Acid Fast Bacilli Stain', 'BTA', 2, '', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
+    ('MLC00A2', '664-3', 'Narrative', 'GRAM_STN', 'Gram Stain Result', 'Pewarnaan Gram', 2, '', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
+    ('MLC00A3', '11545-1', 'Narrative', 'AFB_STN', 'Acid Fast Bacilli Stain', 'BTA', 2, '', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
     ('MLC00A4', NULL, 'Narrative', 'KOH_PREP', 'KOH Preparation', 'Preparat KOH', 2, '', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
     ('MLC00A5', NULL, 'Narrative', 'INK_STN', 'India Ink Stain', 'Tinta India', 2, '', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
     ('MLC00A6', NULL, 'Narrative', 'STOOL_PARA', 'Stool Parasite Exam', 'Parasit Feses', 2, '', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
     ('MLC00A7', NULL, 'Narrative', 'CANDIDA_GRAM', 'Candida on Gram Stain', 'Candida Gram', 2, '', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
     ('MLC00A8', NULL, 'Narrative', 'CULT_SENS', 'Culture Sensitivity Summary', 'Kepekaan Antibiotik', 2, '', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01'),
-    ('MLC00A9', NULL, 'Narrative', 'URINE_CULT_COL', 'Urine Culture Colony Count', 'Hitung Koloni Urin', 2, '', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01');
+    ('MLC00A9', NULL, 'Narrative', 'URINE_CULT_COL', 'Urine Culture Colony Count', 'Hitung Koloni Urin', 2, '', 1, 1, 'SEED', '3000-01-01', 'SEED', '3000-01-01', '', '3000-01-01')
+) AS src (
+    ComponentId, LoincCode, LoincScale, ComponentCode, ComponentName, ComponentNameIndonesia, ResultType, DefaultUnit,
+    IsSystem, IsActive, CrtUser, CrtDate, UpdUser, UpdDate, VodUser, VodDate)
+ON tgt.ComponentId = src.ComponentId
+WHEN MATCHED THEN
+    UPDATE SET
+        tgt.LoincCode = COALESCE(tgt.LoincCode, src.LoincCode),
+        tgt.LoincScale = COALESCE(tgt.LoincScale, src.LoincScale),
+        tgt.UpdUser = CASE WHEN tgt.LoincScale IS NULL THEN 'SEED' ELSE tgt.UpdUser END
+WHEN NOT MATCHED BY TARGET THEN
+    INSERT (
+        ComponentId, LoincCode, LoincScale, ComponentCode, ComponentName, ComponentNameIndonesia, ResultType, DefaultUnit,
+        IsSystem, IsActive, CrtUser, CrtDate, UpdUser, UpdDate, VodUser, VodDate)
+    VALUES (
+        src.ComponentId, src.LoincCode, src.LoincScale, src.ComponentCode, src.ComponentName, src.ComponentNameIndonesia, src.ResultType, src.DefaultUnit,
+        src.IsSystem, src.IsActive, src.CrtUser, src.CrtDate, src.UpdUser, src.UpdDate, src.VodUser, src.VodDate);
 GO
 
--- Seed initial BILRG_LabComponentOption entries (LOINC Answer for Nominal / SNOMED-CT Value Set for Ordinal)
-INSERT INTO BILRG_LabComponentOption (
-    ComponentId, SequenceNo, OptionValue, OptionLabel, TerminologyCode, TerminologySystem, IsActive)
-VALUES
+-- Non-destructive seed initial BILRG_LabComponentOption entries (LOINC Answer for Nominal / SNOMED-CT Value Set for Ordinal)
+MERGE INTO BILRG_LabComponentOption AS tgt
+USING (
+    VALUES
     -- ABO Blood Group (MLC0022 - Nominal, LOINC Answer)
     ('MLC0022', 1, 'A', 'Golongan Darah A', 'LA19710-5', 'http://loinc.org', 1),
     ('MLC0022', 2, 'B', 'Golongan Darah B', 'LA19709-7', 'http://loinc.org', 1),
@@ -230,5 +242,117 @@ VALUES
     ('MLC0092', 2, 'Positive', 'Positif', '10828004', 'http://snomed.info/sct', 1),
     -- Urine Leukocyte Esterase (MLC0093 - Ordinal, SNOMED-CT Value Set)
     ('MLC0093', 1, 'Negative', 'Negatif', '260385009', 'http://snomed.info/sct', 1),
-    ('MLC0093', 2, 'Positive', 'Positif', '10828004', 'http://snomed.info/sct', 1);
+    ('MLC0093', 2, 'Positive', 'Positif', '10828004', 'http://snomed.info/sct', 1),
+    -- Urine Urobilinogen (MLC0095 - Ordinal, SNOMED-CT Value Set)
+    ('MLC0095', 1, 'Normal', 'Normal (< 1.0)', '17621005', 'http://snomed.info/sct', 1),
+    ('MLC0095', 2, '1+', 'Positif 1 (+)', '260347006', 'http://snomed.info/sct', 1),
+    ('MLC0095', 3, '2+', 'Positif 2 (++)', '260348001', 'http://snomed.info/sct', 1),
+    ('MLC0095', 4, '3+', 'Positif 3 (+++)', '260349009', 'http://snomed.info/sct', 1),
+    ('MLC0095', 5, '4+', 'Positif 4 (++++)', '260350009', 'http://snomed.info/sct', 1),
+    -- Urine Bilirubin (MLC0096 - Ordinal, SNOMED-CT Value Set)
+    ('MLC0096', 1, 'Negative', 'Negatif', '260385009', 'http://snomed.info/sct', 1),
+    ('MLC0096', 2, '1+', 'Positif 1 (+)', '260347006', 'http://snomed.info/sct', 1),
+    ('MLC0096', 3, '2+', 'Positif 2 (++)', '260348001', 'http://snomed.info/sct', 1),
+    ('MLC0096', 4, '3+', 'Positif 3 (+++)', '260349009', 'http://snomed.info/sct', 1),
+    -- Serology / Rapid (Ordinal, SNOMED-CT Value Set)
+    ('MLC006B', 1, 'Non-Reactive', 'Non-Reaktif / Negatif', '260385009', 'http://snomed.info/sct', 1),
+    ('MLC006B', 2, 'Reactive', 'Reaktif / Positif', '10828004', 'http://snomed.info/sct', 1),
+    ('MLC006C', 1, 'Non-Reactive', 'Non-Reaktif / Negatif', '260385009', 'http://snomed.info/sct', 1),
+    ('MLC006C', 2, 'Reactive', 'Reaktif / Positif', '10828004', 'http://snomed.info/sct', 1),
+    ('MLC006D', 1, 'Non-Reactive', 'Non-Reaktif / Negatif', '260385009', 'http://snomed.info/sct', 1),
+    ('MLC006D', 2, 'Reactive', 'Reaktif / Positif', '10828004', 'http://snomed.info/sct', 1),
+    ('MLC006E', 1, 'Non-Reactive', 'Non-Reaktif / Negatif', '260385009', 'http://snomed.info/sct', 1),
+    ('MLC006E', 2, 'Reactive', 'Reaktif / Positif', '10828004', 'http://snomed.info/sct', 1),
+    ('MLC0071', 1, 'Non-Reactive', 'Non-Reaktif / Negatif', '260385009', 'http://snomed.info/sct', 1),
+    ('MLC0071', 2, 'Reactive', 'Reaktif / Positif', '10828004', 'http://snomed.info/sct', 1),
+    ('MLC0072', 1, 'Non-Reactive', 'Non-Reaktif / Negatif', '260385009', 'http://snomed.info/sct', 1),
+    ('MLC0072', 2, 'Reactive', 'Reaktif / Positif', '10828004', 'http://snomed.info/sct', 1),
+    ('MLC0073', 1, 'Non-Reactive', 'Non-Reaktif / Negatif', '260385009', 'http://snomed.info/sct', 1),
+    ('MLC0073', 2, 'Reactive', 'Reaktif / Positif', '10828004', 'http://snomed.info/sct', 1),
+    ('MLC0074', 1, 'Non-Reactive', 'Non-Reaktif / Negatif', '260385009', 'http://snomed.info/sct', 1),
+    ('MLC0074', 2, 'Reactive', 'Reaktif / Positif', '10828004', 'http://snomed.info/sct', 1),
+    ('MLC0076', 1, 'Negative', 'Negatif', '260385009', 'http://snomed.info/sct', 1),
+    ('MLC0076', 2, 'Positive', 'Positif', '10828004', 'http://snomed.info/sct', 1),
+    ('MLC0077', 1, 'Negative', 'Negatif', '260385009', 'http://snomed.info/sct', 1),
+    ('MLC0077', 2, 'Positive', 'Positif', '10828004', 'http://snomed.info/sct', 1),
+    ('MLC0078', 1, 'Negative', 'Negatif', '260385009', 'http://snomed.info/sct', 1),
+    ('MLC0078', 2, 'Positive', 'Positif', '10828004', 'http://snomed.info/sct', 1),
+    ('MLC0079', 1, 'Negative', 'Negatif', '260385009', 'http://snomed.info/sct', 1),
+    ('MLC0079', 2, 'Positive', 'Positif', '10828004', 'http://snomed.info/sct', 1),
+    ('MLC0082', 1, 'Negative', 'Negatif', '260385009', 'http://snomed.info/sct', 1),
+    ('MLC0082', 2, 'Positive', 'Positif', '10828004', 'http://snomed.info/sct', 1),
+    ('MLC0083', 1, 'Negative', 'Negatif', '260385009', 'http://snomed.info/sct', 1),
+    ('MLC0083', 2, 'Positive', 'Positif', '10828004', 'http://snomed.info/sct', 1),
+    ('MLC0084', 1, 'Non-Reactive', 'Non-Reaktif / Negatif', '260385009', 'http://snomed.info/sct', 1),
+    ('MLC0084', 2, 'Reactive', 'Reaktif / Positif', '10828004', 'http://snomed.info/sct', 1),
+    ('MLC0085', 1, 'Non-Reactive', 'Non-Reaktif / Negatif', '260385009', 'http://snomed.info/sct', 1),
+    ('MLC0085', 2, 'Reactive', 'Reaktif / Positif', '10828004', 'http://snomed.info/sct', 1),
+    ('MLC0086', 1, 'Non-Reactive', 'Non-Reaktif / Negatif', '260385009', 'http://snomed.info/sct', 1),
+    ('MLC0086', 2, 'Reactive', 'Reaktif / Positif', '10828004', 'http://snomed.info/sct', 1),
+    ('MLC008A', 1, 'Non-Reactive', 'Non-Reaktif / Negatif', '260385009', 'http://snomed.info/sct', 1),
+    ('MLC008A', 2, 'Reactive', 'Reaktif / Positif', '10828004', 'http://snomed.info/sct', 1),
+    ('MLC008B', 1, 'Non-Reactive', 'Non-Reaktif / Negatif', '260385009', 'http://snomed.info/sct', 1),
+    ('MLC008B', 2, 'Reactive', 'Reaktif / Positif', '10828004', 'http://snomed.info/sct', 1),
+    ('MLC008C', 1, 'Non-Reactive', 'Non-Reaktif / Negatif', '260385009', 'http://snomed.info/sct', 1),
+    ('MLC008C', 2, 'Reactive', 'Reaktif / Positif', '10828004', 'http://snomed.info/sct', 1),
+    ('MLC008D', 1, 'Non-Reactive', 'Non-Reaktif / Negatif', '260385009', 'http://snomed.info/sct', 1),
+    ('MLC008D', 2, 'Reactive', 'Reaktif / Positif', '10828004', 'http://snomed.info/sct', 1),
+    -- Qualitative Positive/Negative (Ordinal, SNOMED-CT Value Set)
+    ('MLC0067', 1, 'Negative', 'Negatif', '260385009', 'http://snomed.info/sct', 1),
+    ('MLC0067', 2, 'Positive', 'Positif', '10828004', 'http://snomed.info/sct', 1),
+    ('MLC007C', 1, 'Negative', 'Negatif', '260385009', 'http://snomed.info/sct', 1),
+    ('MLC007C', 2, 'Positive', 'Positif', '10828004', 'http://snomed.info/sct', 1),
+    ('MLC007D', 1, 'Negative', 'Negatif', '260385009', 'http://snomed.info/sct', 1),
+    ('MLC007D', 2, 'Positive', 'Positif', '10828004', 'http://snomed.info/sct', 1),
+    ('MLC0087', 1, 'Negative', 'Negatif', '260385009', 'http://snomed.info/sct', 1),
+    ('MLC0087', 2, 'Positive', 'Positif', '10828004', 'http://snomed.info/sct', 1),
+    ('MLC0088', 1, 'Negative', 'Negatif', '260385009', 'http://snomed.info/sct', 1),
+    ('MLC0088', 2, 'Positive', 'Positif', '10828004', 'http://snomed.info/sct', 1),
+    -- Qualitative / Narrative options (without terminologyCode)
+    ('MLC00BF', 1, 'Negative', 'Negatif', '', '', 1),
+    ('MLC00BF', 2, 'Positive', 'Positif', '', '', 1),
+    ('MLC00C5', 1, 'Non-Reactive', 'Non-Reaktif / Negatif', '', '', 1),
+    ('MLC00C5', 2, 'Reactive', 'Reaktif / Positif', '', '', 1),
+    ('MLC00B4', 1, 'Negative', 'Negatif', '', '', 1),
+    ('MLC00B4', 2, 'IgM Positive', 'IgM Positif', '', '', 1),
+    ('MLC00B4', 3, 'IgG Positive', 'IgG Positif', '', '', 1),
+    ('MLC00B4', 4, 'IgG & IgM Positive', 'IgG & IgM Positif', '', '', 1),
+    -- Widal Agglutinin (MLC007A/B Ordinal, MLC00B5-BA Narrative)
+    ('MLC007A', 1, 'Negative', 'Negatif', '260385009', 'http://snomed.info/sct', 1),
+    ('MLC007A', 2, '1/80', 'Positif 1/80', '10828004', 'http://snomed.info/sct', 1),
+    ('MLC007A', 3, '1/160', 'Positif 1/160', '10828004', 'http://snomed.info/sct', 1),
+    ('MLC007A', 4, '1/320', 'Positif 1/320', '10828004', 'http://snomed.info/sct', 1),
+    ('MLC007B', 1, 'Negative', 'Negatif', '260385009', 'http://snomed.info/sct', 1),
+    ('MLC007B', 2, '1/80', 'Positif 1/80', '10828004', 'http://snomed.info/sct', 1),
+    ('MLC007B', 3, '1/160', 'Positif 1/160', '10828004', 'http://snomed.info/sct', 1),
+    ('MLC007B', 4, '1/320', 'Positif 1/320', '10828004', 'http://snomed.info/sct', 1),
+    ('MLC00B5', 1, 'Negative', 'Negatif', '', '', 1),
+    ('MLC00B5', 2, '1/80', 'Positif 1/80', '', '', 1),
+    ('MLC00B5', 3, '1/160', 'Positif 1/160', '', '', 1),
+    ('MLC00B5', 4, '1/320', 'Positif 1/320', '', '', 1),
+    ('MLC00B6', 1, 'Negative', 'Negatif', '', '', 1),
+    ('MLC00B6', 2, '1/80', 'Positif 1/80', '', '', 1),
+    ('MLC00B6', 3, '1/160', 'Positif 1/160', '', '', 1),
+    ('MLC00B6', 4, '1/320', 'Positif 1/320', '', '', 1),
+    ('MLC00B7', 1, 'Negative', 'Negatif', '', '', 1),
+    ('MLC00B7', 2, '1/80', 'Positif 1/80', '', '', 1),
+    ('MLC00B7', 3, '1/160', 'Positif 1/160', '', '', 1),
+    ('MLC00B7', 4, '1/320', 'Positif 1/320', '', '', 1),
+    ('MLC00B8', 1, 'Negative', 'Negatif', '', '', 1),
+    ('MLC00B8', 2, '1/80', 'Positif 1/80', '', '', 1),
+    ('MLC00B8', 3, '1/160', 'Positif 1/160', '', '', 1),
+    ('MLC00B8', 4, '1/320', 'Positif 1/320', '', '', 1),
+    ('MLC00B9', 1, 'Negative', 'Negatif', '', '', 1),
+    ('MLC00B9', 2, '1/80', 'Positif 1/80', '', '', 1),
+    ('MLC00B9', 3, '1/160', 'Positif 1/160', '', '', 1),
+    ('MLC00B9', 4, '1/320', 'Positif 1/320', '', '', 1),
+    ('MLC00BA', 1, 'Negative', 'Negatif', '', '', 1),
+    ('MLC00BA', 2, '1/80', 'Positif 1/80', '', '', 1),
+    ('MLC00BA', 3, '1/160', 'Positif 1/160', '', '', 1),
+    ('MLC00BA', 4, '1/320', 'Positif 1/320', '', '', 1)
+) AS src (ComponentId, SequenceNo, OptionValue, OptionLabel, TerminologyCode, TerminologySystem, IsActive)
+ON tgt.ComponentId = src.ComponentId AND tgt.SequenceNo = src.SequenceNo
+WHEN NOT MATCHED BY TARGET THEN
+    INSERT (ComponentId, SequenceNo, OptionValue, OptionLabel, TerminologyCode, TerminologySystem, IsActive)
+    VALUES (src.ComponentId, src.SequenceNo, src.OptionValue, src.OptionLabel, src.TerminologyCode, src.TerminologySystem, src.IsActive);
 GO
