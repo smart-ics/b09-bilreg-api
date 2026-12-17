@@ -104,8 +104,8 @@ public class LabResultDocumentDal : ILabResultDocumentDal
                 aa.RecordedDate, aa.RecordedUserId, aa.VerifiedDate, aa.VerifiedUserId,
                 aa.AmendmentReason, aa.AmendedDate, aa.AmendedUserId, aa.PreviousVersionId,
                 aa.ExpertiseNote, aa.CriticalNote,
-                aa.SnomedSpecimenCode, aa.SatuSehatStagingStatus,
-                aa.CrtUser, aa.CrtDate, aa.UpdUser, aa.UpdDate, aa.VodUser, aa.VodDate
+                aa.CrtUser, aa.CrtDate, aa.UpdUser, aa.UpdDate, aa.VodUser, aa.VodDate,
+                aa.SnomedSpecimenCode, aa.SatuSehatStagingStatus
             FROM BILRG_LabResultDocument aa
             WHERE aa.ResultDocumentId = @ResultDocumentId
             """;
@@ -126,8 +126,8 @@ public class LabResultDocumentDal : ILabResultDocumentDal
                 aa.RecordedDate, aa.RecordedUserId, aa.VerifiedDate, aa.VerifiedUserId,
                 aa.AmendmentReason, aa.AmendedDate, aa.AmendedUserId, aa.PreviousVersionId,
                 aa.ExpertiseNote, aa.CriticalNote,
-                aa.SnomedSpecimenCode, aa.SatuSehatStagingStatus,
-                aa.CrtUser, aa.CrtDate, aa.UpdUser, aa.UpdDate, aa.VodUser, aa.VodDate
+                aa.CrtUser, aa.CrtDate, aa.UpdUser, aa.UpdDate, aa.VodUser, aa.VodDate,
+                aa.SnomedSpecimenCode, aa.SatuSehatStagingStatus
             FROM BILRG_LabResultDocument aa
             WHERE aa.OrderId = @OrderId
               AND aa.IsCurrentVersion = 1
