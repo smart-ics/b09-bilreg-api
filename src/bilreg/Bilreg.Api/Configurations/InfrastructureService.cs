@@ -10,6 +10,7 @@ using Bilreg.Application.AdmisiRanapContext.OperationalWorklistFeature;
 using Bilreg.Application.BrgContext.PricingPolicyFeature;
 using Bilreg.Application.ChargeContext.TarifFeature;
 using Bilreg.Application.ChargeContext.TindakanFeature;
+using Bilreg.Application.RadContext.RadExpertiseFeature;
 using Bilreg.Application.RadContext.RadJadwalFeature;
 using Bilreg.Application.RadContext.RadOrderFeature;
 using Bilreg.Application.RadContext.RadOrderFeature.Integration;
@@ -84,6 +85,7 @@ using Bilreg.Infrastructure.LabContext.LabExternalFeature;
 using Bilreg.Infrastructure.LabContext.LabMasterFeature;
 using Bilreg.Infrastructure.LabContext.LabOrderFeature;
 using Bilreg.Infrastructure.LabContext.LabOwareFeature;
+using Bilreg.Infrastructure.RadContext.RadExpertiseFeature;
 using Bilreg.Infrastructure.RadContext.RadJadwalFeature;
 using Bilreg.Infrastructure.RadContext.RadOrderFeature;
 using Bilreg.Infrastructure.RadContext.RadOwareFeature;
@@ -158,6 +160,8 @@ public static class InfrastructureService
             .AddScoped<IRadJadwalDal, RadJadwalDal>()
             .AddScoped<IRadJadwalRescheduleDal, RadJadwalRescheduleDal>()
             .AddScoped<IRadEquipmentDal, RadEquipmentDal>()
+            .AddScoped<IRadScheduleParamDal, RadScheduleParamDal>()
+            .AddScoped<IRadExpertiseTemplateDal, RadExpertiseTemplateDal>()
             .AddScoped<IRadTrackerIntegration, RadTrackerIntegration>()
             .AddScoped<IRadOwareQueueDal, RadOwareQueueDal>()
             .AddScoped<IRadOwareQueueWorklistDal, RadOwareQueueWorklistDal>()

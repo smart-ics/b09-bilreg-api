@@ -141,6 +141,7 @@
     <Folder Include="LabContext\LabMasterFeature\Data\" />
     <Folder Include="AdmisiRanapContext\DigitalSignFeature" />
     <Folder Include="RadContext\" />
+    <Folder Include="RadContext\RadExpertiseFeature\" />
     <Folder Include="RadContext\RadOrderFeature\" />
     <Folder Include="RadContext\RadOwareFeature\" />
     <Folder Include="PurchaseContext\" />
@@ -453,6 +454,7 @@
     <Build Include="ChargeContext\TarifFeature\BILRG_TarifOperationalState.sql" />
     <Build Include="ChargeContext\TindakanFeature\BILRG_TindakanBarang.sql" />
     <Build Include="PaymentContext\DepositFeature\ta_trs_deposit.sql" />
+    <Build Include="RadContext\RadExpertiseFeature\BILRG_RadExpertiseTemplate.sql" />
     <Build Include="RadContext\RadOrderFeature\BILRG_RadOrder.sql" />
     <Build Include="RadContext\RadOrderFeature\BILRG_RadOrderItem.sql" />
     <Build Include="RadContext\RadOrderFeature\BILRG_RadTarifModality.sql" />
