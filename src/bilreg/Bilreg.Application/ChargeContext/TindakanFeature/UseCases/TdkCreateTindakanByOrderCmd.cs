@@ -59,6 +59,7 @@ public class TdkCreateTindakanByOrderHandler : IRequestHandler<TdkCreateTindakan
     private readonly ITglJamProvider _tglJamProvider;
     private readonly IBillingLockValidationService _billingLockValidator;
     private readonly ITindakanTimelineRefreshPublisher? _timelineRefreshPublisher;
+    private readonly IOrderTdkExecutionLock _orderTdkExecutionLock;
     private readonly ILogger<TdkCreateTindakanByOrderHandler>? _logger;
 
     public TdkCreateTindakanByOrderHandler(
@@ -79,7 +80,8 @@ public class TdkCreateTindakanByOrderHandler : IRequestHandler<TdkCreateTindakan
         ITglJamProvider tglJamProvider,
         IBillingLockValidationService billingLockValidator,
         ILogger<TdkCreateTindakanByOrderHandler>? logger = null,
-        ITindakanTimelineRefreshPublisher? timelineRefreshPublisher = null)
+        ITindakanTimelineRefreshPublisher? timelineRefreshPublisher = null,
+        IOrderTdkExecutionLock? orderTdkExecutionLock = null)
     {
         _tindakanRepo = tindakanRepo;
         _emrOrderTdkGateway = emrOrderTdkGateway;
@@ -99,6 +101,7 @@ public class TdkCreateTindakanByOrderHandler : IRequestHandler<TdkCreateTindakan
         _billingLockValidator = billingLockValidator;
         _logger = logger;
         _timelineRefreshPublisher = timelineRefreshPublisher;
+        _orderTdkExecutionLock = orderTdkExecutionLock ?? new NullOrderTdkExecutionLock();
     }
 
     public TdkCreateTindakanByOrderHandler(
@@ -138,6 +141,18 @@ public class TdkCreateTindakanByOrderHandler : IRequestHandler<TdkCreateTindakan
 
         await _billingLockValidator.EnsureCanModifyBillingAsync(request.RegId, cancellationToken);
 
+        await using var executionLock = await _orderTdkExecutionLock.TryAcquireAsync(
+            request.ChartOrderId.Trim(),
+            ct: cancellationToken);
+        if (executionLock is null)
+        {
+            _logger?.LogWarning(
+                "Order tindakan execution lock timeout for RegId {RegId}, ChartId {ChartId}, ChartOrderId {ChartOrderId}, UserId {UserId}.",
+                request.RegId, request.ChartId, request.ChartOrderId, userId);
+            throw new TimeoutException(
+                $"Gagal memperoleh lock eksekusi untuk Order Tindakan '{request.ChartOrderId}'. Silakan coba lagi.");
+        }
+
         var reg = LoadReg(request);
         var layanan = LoadLayanan(request);
         var jaminanKey = reg.TipeJaminan.TipeJaminanId.Length >= 3
@@ -155,10 +170,17 @@ public class TdkCreateTindakanByOrderHandler : IRequestHandler<TdkCreateTindakan
         if (order is null)
             throw new KeyNotFoundException($"Order Tindakan '{request.ChartOrderId}' tidak ditemukan pada Chart '{request.ChartId}'.");
 
+        var activeOrderItemIds = new HashSet<string>(
+            (_tindakanRepo.ListActiveOrderItemIds(request.RegId.Trim()) ?? [])
+                .Where(x => !string.IsNullOrWhiteSpace(x))
+                .Select(x => x.Trim()),
+            StringComparer.OrdinalIgnoreCase);
+
         var pendingItems = order.Items
             .Where(x => !string.IsNullOrWhiteSpace(x.ChartOrderItemId) && string.IsNullOrWhiteSpace(x.ImpleId))
             .Where(x => request.FilterChartOrderItemIds is null ||
                         request.FilterChartOrderItemIds.Contains(x.ChartOrderItemId.Trim(), StringComparer.OrdinalIgnoreCase))
+            .Where(x => !activeOrderItemIds.Contains(x.ChartOrderItemId.Trim()))
             .ToList();
 
         if (pendingItems.Count == 0)

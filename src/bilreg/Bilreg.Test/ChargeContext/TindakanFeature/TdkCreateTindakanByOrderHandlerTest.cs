@@ -50,11 +50,21 @@ public class TdkCreateTindakanByOrderHandlerTest
     private readonly Mock<IMapJaminanJkRepo> _mapJaminanJkRepoMock = new();
     private readonly Mock<IJurnalRepo> _jurnalRepoMock = new();
     private readonly Mock<ITglJamProvider> _tglJamProviderMock = new();
+    private readonly Mock<IOrderTdkExecutionLock> _orderTdkExecutionLockMock = new();
+    private readonly Mock<IAsyncDisposable> _lockHandleMock = new();
 
     private readonly TdkCreateTindakanByOrderHandler _sut;
 
     public TdkCreateTindakanByOrderHandlerTest()
     {
+        _orderTdkExecutionLockMock
+            .Setup(x => x.TryAcquireAsync(It.IsAny<string>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(_lockHandleMock.Object);
+
+        _tindakanRepoMock
+            .Setup(x => x.ListActiveOrderItemIds(It.IsAny<string>()))
+            .Returns([]);
+
         _sut = new TdkCreateTindakanByOrderHandler(
             _tindakanRepoMock.Object,
             _emrOrderTdkGatewayMock.Object,
@@ -71,7 +81,8 @@ public class TdkCreateTindakanByOrderHandlerTest
             _mapJaminanJkRepoMock.Object,
             _jurnalRepoMock.Object,
             _tglJamProviderMock.Object,
-            new NullBillingLockValidationService());
+            new NullBillingLockValidationService(),
+            orderTdkExecutionLock: _orderTdkExecutionLockMock.Object);
 
         _tglJamProviderMock.Setup(x => x.Now).Returns(new DateTime(2026, 10, 16, 10, 0, 0));
         _mapJaminanJkRepoMock.Setup(x => x.LoadEntity(It.IsAny<IJaminanKey>()))
@@ -387,5 +398,104 @@ public class TdkCreateTindakanByOrderHandlerTest
         publisherMock.Verify(
             x => x.PublishRefreshHint("REG-01", "LYN-01", "OrderExecuted", It.IsAny<CancellationToken>()),
             Times.Once);
+    }
+
+    [Fact]
+    public async Task GivenItemAlreadyActiveInBilreg_WhenExecute_ThenSkipsClaimAndSaveChangesAndReleasesLock()
+    {
+        // Arrange
+        SetupBasicMasterData();
+        var order = CreateEmrOrder(items:
+        [
+            new EmrOrderTdkItemDto { ChartOrderItemId = "COI-01", TarifId = "TRF-01", TarifName = "Pemeriksaan Dokter", Qty = 1, ImpleId = "" }
+        ]);
+
+        _emrOrderTdkGatewayMock
+            .Setup(x => x.GetByChartAsync("CH-01", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new EmrOrderTdkQueryResult(true, [order]));
+
+        _tindakanRepoMock
+            .Setup(x => x.ListActiveOrderItemIds("REG-01"))
+            .Returns(["COI-01"]);
+
+        var req = new TdkCreateTindakanByOrderReq("REG-01", "LYN-01", "CH-01", "CO-01", "USER-01");
+
+        // Act
+        var resp = await _sut.Handle(req, CancellationToken.None);
+
+        // Assert
+        resp.ListTindakanId.Should().BeEmpty();
+        _orderTdkExecutionLockMock.Verify(
+            x => x.TryAcquireAsync("CO-01", It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()),
+            Times.Once);
+        _lockHandleMock.Verify(x => x.DisposeAsync(), Times.Once);
+        _emrOrderTdkGatewayMock.Verify(
+            x => x.ClaimAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IReadOnlyCollection<EmrOrderTdkClaimItemReq>>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+        _tindakanRepoMock.Verify(x => x.SaveChanges(It.IsAny<TindakanModel>()), Times.Never);
+        _trsBillingRepoMock.Verify(x => x.SaveChanges(It.IsAny<TrsBillType>()), Times.Never);
+        _jurnalRepoMock.Verify(x => x.SaveChanges(It.IsAny<JurnalType>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task GivenVoidedItemOnly_WhenManualExecute_ThenClaimsAndSavesTindakan()
+    {
+        // Arrange
+        SetupBasicMasterData();
+        var order = CreateEmrOrder(items:
+        [
+            new EmrOrderTdkItemDto { ChartOrderItemId = "COI-VOID", TarifId = "TRF-01", TarifName = "Pemeriksaan Dokter", Qty = 1, ImpleId = "" }
+        ]);
+
+        _emrOrderTdkGatewayMock
+            .Setup(x => x.GetByChartAsync("CH-01", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new EmrOrderTdkQueryResult(true, [order]));
+
+        // ListPriorOrderItemIds includes voided items, but ListActiveOrderItemIds returns empty.
+        _tindakanRepoMock
+            .Setup(x => x.ListPriorOrderItemIds("REG-01"))
+            .Returns(["COI-VOID"]);
+        _tindakanRepoMock
+            .Setup(x => x.ListActiveOrderItemIds("REG-01"))
+            .Returns([]);
+
+        _emrOrderTdkGatewayMock
+            .Setup(x => x.ClaimAsync("CH-01", "CO-01", It.IsAny<IReadOnlyCollection<EmrOrderTdkClaimItemReq>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new EmrOrderTdkClaimResult(EmrOrderTdkClaimStatus.Success));
+
+        var req = new TdkCreateTindakanByOrderReq("REG-01", "LYN-01", "CH-01", "CO-01", "USER-01");
+
+        // Act
+        var resp = await _sut.Handle(req, CancellationToken.None);
+
+        // Assert
+        resp.ListTindakanId.Should().HaveCount(1);
+        _emrOrderTdkGatewayMock.Verify(
+            x => x.ClaimAsync("CH-01", "CO-01", It.Is<IReadOnlyCollection<EmrOrderTdkClaimItemReq>>(c => c.Count == 1), It.IsAny<CancellationToken>()),
+            Times.Once);
+        _tindakanRepoMock.Verify(x => x.SaveChanges(It.IsAny<TindakanModel>()), Times.Once);
+        _lockHandleMock.Verify(x => x.DisposeAsync(), Times.Once);
+    }
+
+    [Fact]
+    public async Task GivenExecutionLockTimeout_WhenExecute_ThenThrowsTimeoutExceptionWithoutCallingGatewayOrRepo()
+    {
+        // Arrange
+        _orderTdkExecutionLockMock
+            .Setup(x => x.TryAcquireAsync("CO-01", It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IAsyncDisposable?)null);
+
+        var req = new TdkCreateTindakanByOrderReq("REG-01", "LYN-01", "CH-01", "CO-01", "USER-01");
+
+        // Act
+        var act = () => _sut.Handle(req, CancellationToken.None);
+
+        // Assert
+        await act.Should().ThrowAsync<TimeoutException>();
+        _emrOrderTdkGatewayMock.Verify(x => x.GetByChartAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        _emrOrderTdkGatewayMock.Verify(
+            x => x.ClaimAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IReadOnlyCollection<EmrOrderTdkClaimItemReq>>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+        _tindakanRepoMock.Verify(x => x.SaveChanges(It.IsAny<TindakanModel>()), Times.Never);
     }
 }

@@ -149,4 +149,33 @@ public class TindakanRepoTest
         result.Should().HaveCount(2);
         result.Should().Contain(["COI-01", "COI-02"]);
     }
+
+    [Fact]
+    public void ListActiveOrderItemIds_ReturnsDistinctTrimmedNonEmptyOrderItemIds()
+    {
+        // Arrange
+        _tindakanDalMock.Setup(x => x.ListActiveOrderItemIds("REG01"))
+            .Returns([" COI-01 ", "COI-02", "coi-01", "", "   "]);
+
+        // Act
+        var result = _sut.ListActiveOrderItemIds("REG01").ToList();
+
+        // Assert
+        result.Should().HaveCount(2);
+        result.Should().Contain(["COI-01", "COI-02"]);
+        _tindakanDalMock.Verify(x => x.ListActiveOrderItemIds("REG01"), Times.Once);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void ListActiveOrderItemIds_GivenBlankRegId_ReturnsEmptyWithoutCallingDal(string regId)
+    {
+        // Act
+        var result = _sut.ListActiveOrderItemIds(regId).ToList();
+
+        // Assert
+        result.Should().BeEmpty();
+        _tindakanDalMock.Verify(x => x.ListActiveOrderItemIds(It.IsAny<string>()), Times.Never);
+    }
 }

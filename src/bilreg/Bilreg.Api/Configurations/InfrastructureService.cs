@@ -245,6 +245,7 @@ public static class InfrastructureService
             .AddScoped<IEmrLabelOutboundGateway, EmrLabelOutboundGateway>()
             .AddScoped<EmrLabelQueueProcessor>()
             .AddScoped<IEmrOrderTdkGateway, EmrOrderTdkGateway>()
+            .AddScoped<IOrderTdkExecutionLock, SqlOrderTdkExecutionLock>()
             .AddScoped<IEmrOrderImpleOutboundQueueDal, EmrOrderImpleOutboundQueueDal>()
             .AddScoped<IEmrOrderImpleOutboundQueueRepo, EmrOrderImpleOutboundQueueRepo>()
             .AddScoped<IEmrOrderImpleOutboundEnqueueService, EmrOrderImpleOutboundEnqueueService>()
