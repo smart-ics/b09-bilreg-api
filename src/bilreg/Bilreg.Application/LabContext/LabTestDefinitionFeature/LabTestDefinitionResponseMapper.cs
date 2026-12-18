@@ -1,3 +1,4 @@
+using Bilreg.Application.LabContext.LabComponentMasterFeature;
 using Bilreg.Domain.LabContext.LabTestDefinitionFeature;
 
 namespace Bilreg.Application.LabContext.LabTestDefinitionFeature;
@@ -20,7 +21,11 @@ internal static class LabTestDefinitionResponseMapper
                 x.ComponentId,
                 x.ReferenceRangeOverride,
                 x.RequiredFlagging,
-                x.IsMandatory)).ToList(),
+                x.IsMandatory,
+                x.ReferenceRangeOverrides
+                    .OrderBy(r => r.RuleNo)
+                    .Select(LabComponentMasterSupport.ToReferenceRangeResponse)
+                    .ToList())).ToList(),
             tarifPrice,
             (int)model.ServiceType,
             model.DisciplineId,
@@ -124,4 +129,5 @@ public record LabTestComponentResponse(
     string ComponentId,
     string ReferenceRangeOverride,
     bool RequiredFlagging,
-    bool IsMandatory);
+    bool IsMandatory,
+    IReadOnlyList<LabReferenceRangeRuleResponse>? ReferenceRangeOverrides = null);

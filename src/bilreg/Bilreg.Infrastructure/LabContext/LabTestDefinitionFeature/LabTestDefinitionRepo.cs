@@ -8,11 +8,16 @@ public class LabTestDefinitionRepo : ILabTestDefinitionRepo
 {
     private readonly ILabTestDefinitionDal _definitionDal;
     private readonly ILabTestComponentDal _componentDal;
+    private readonly ILabTestComponentRefRangeDal? _refRangeDal;
 
-    public LabTestDefinitionRepo(ILabTestDefinitionDal definitionDal, ILabTestComponentDal componentDal)
+    public LabTestDefinitionRepo(
+        ILabTestDefinitionDal definitionDal,
+        ILabTestComponentDal componentDal,
+        ILabTestComponentRefRangeDal? refRangeDal = null)
     {
         _definitionDal = definitionDal;
         _componentDal = componentDal;
+        _refRangeDal = refRangeDal;
     }
 
     public void SaveChanges(LabTestDefinitionModel model)
@@ -29,6 +34,17 @@ public class LabTestDefinitionRepo : ILabTestDefinitionRepo
 
         _componentDal.Delete(model);
         _componentDal.Insert(componentDtos);
+
+        if (_refRangeDal is not null)
+        {
+            var refRangeDtos = model.Components
+                .SelectMany(c => c.ReferenceRangeOverrides.Select(r =>
+                    LabTestComponentRefRangeDto.FromModel(model.TestDefinitionId, c.SequenceNo, r)))
+                .ToList();
+
+            _refRangeDal.Delete(model);
+            _refRangeDal.Insert(refRangeDtos);
+        }
     }
 
     public MayBe<LabTestDefinitionModel> LoadEntity(ILabTestDefinitionKey key)
@@ -37,7 +53,7 @@ public class LabTestDefinitionRepo : ILabTestDefinitionRepo
         if (dto is null)
             return MayBe<LabTestDefinitionModel>.None;
 
-        var components = _componentDal.ListData(key)?.Select(x => x.ToModel()).ToList() ?? [];
+        var components = LoadComponents(key);
         return MayBe.From(dto.ToModel(components));
     }
 
@@ -46,9 +62,7 @@ public class LabTestDefinitionRepo : ILabTestDefinitionRepo
         return (_definitionDal.ListData(filter) ?? Enumerable.Empty<LabTestDefinitionDto>())
             .Select(dto =>
             {
-                var components = _componentDal.ListData(LabTestDefinitionModel.Key(dto.TestDefinitionId))
-                    ?.Select(x => x.ToModel())
-                    .ToList() ?? [];
+                var components = LoadComponents(LabTestDefinitionModel.Key(dto.TestDefinitionId));
                 return dto.ToModel(components);
             });
     }
@@ -82,11 +96,22 @@ public class LabTestDefinitionRepo : ILabTestDefinitionRepo
             return MayBe<LabTestDefinitionModel>.None;
 
         var testDefinitionKey = LabTestDefinitionModel.Key(dto.TestDefinitionId);
-        var listComponentDto = _componentDal.ListData(testDefinitionKey)?.ToList() ?? [];
-        var components = listComponentDto
-            .Select(x => x.ToModel())
-            .ToList() ?? [];
+        var components = LoadComponents(testDefinitionKey);
         return MayBe.From(dto.ToModel(components));
+    }
+
+    private List<LabTestComponentModel> LoadComponents(ILabTestDefinitionKey key)
+    {
+        var componentDtos = _componentDal.ListData(key)?.ToList() ?? [];
+        if (componentDtos.Count == 0)
+            return [];
+
+        var refRangeBySeq = (_refRangeDal?.ListData(key) ?? Enumerable.Empty<LabTestComponentRefRangeDto>())
+            .ToLookup(x => x.SequenceNo, x => x.ToModel());
+
+        return componentDtos
+            .Select(x => x.ToModel(refRangeBySeq[x.SequenceNo]))
+            .ToList();
     }
 
     public bool HasActiveTarifConflict(string tarifId, string? excludeTestDefinitionId) =>

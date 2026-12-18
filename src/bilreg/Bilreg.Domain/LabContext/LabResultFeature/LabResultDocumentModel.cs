@@ -322,7 +322,11 @@ public class LabResultDocumentModel : ILabResultDocumentKey
             i.IsValueFilled,
             i.LoincCode,
             i.LoincScale,
-            i.ResultTerminologyCode)).ToList();
+            i.ResultTerminologyCode,
+            i.RefRangeLow,
+            i.RefRangeHigh,
+            i.CritLow,
+            i.CritHigh)).ToList();
 
     private static List<LabResultItemModel> RenumberItems(IReadOnlyList<LabResultItemModel> items)
     {
@@ -347,7 +351,11 @@ public class LabResultDocumentModel : ILabResultDocumentKey
             i.IsValueFilled,
             i.LoincCode,
             i.LoincScale,
-            i.ResultTerminologyCode)).ToList();
+            i.ResultTerminologyCode,
+            i.RefRangeLow,
+            i.RefRangeHigh,
+            i.CritLow,
+            i.CritHigh)).ToList();
     }
 
     public void RecordResult(LabResultSourceEnum source, IEnumerable<LabResultItemCapture> captures, string userId, DateTime recordedAt = default)
@@ -384,7 +392,16 @@ public class LabResultDocumentModel : ILabResultDocumentKey
                 ? LabResultFlagEnum.Normal
                 : c.FlagStatusOverride.HasValue && Enum.IsDefined(typeof(LabResultFlagEnum), c.FlagStatusOverride.Value)
                     ? c.FlagStatusOverride.Value
-                    : LabResultFlagging.Compute(c.ResultType, c.NumericValue, c.TextValue, c.OptionValue, c.ReferenceRangeText ?? "");
+                    : LabResultFlagging.Compute(
+                        c.ResultType,
+                        c.NumericValue,
+                        c.TextValue,
+                        c.OptionValue,
+                        c.ReferenceRangeText ?? "",
+                        c.RefRangeLow,
+                        c.RefRangeHigh,
+                        c.CritLow,
+                        c.CritHigh);
 
             var narrative = c.NarrativeValue ?? "";
             if (narrative.Length > 4000)
@@ -427,7 +444,11 @@ public class LabResultDocumentModel : ILabResultDocumentKey
                 c.IsValueFilled,
                 NormalizeOptionalCode(c.LoincCode, 20),
                 c.LoincScale,
-                NormalizeOptionalCode(resultTerminologyCode, 50)));
+                NormalizeOptionalCode(resultTerminologyCode, 50),
+                c.RefRangeLow,
+                c.RefRangeHigh,
+                c.CritLow,
+                c.CritHigh));
         }
 
         _items.Clear();

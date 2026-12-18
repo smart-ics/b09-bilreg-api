@@ -11,6 +11,7 @@ public class LabComponentMasterRepoTest
 {
     private readonly Mock<ILabComponentMasterDal> _dalMock = new();
     private readonly Mock<ILabComponentOptionDal> _optionDalMock = new();
+    private readonly Mock<ILabComponentRefRangeDal> _refRangeDalMock = new();
 
     [Fact]
     public void LoadEntity_LoadsOptionsAndMapsLoincScale()
@@ -70,5 +71,64 @@ public class LabComponentMasterRepoTest
         var next = repo.AllocateNextComponentId();
 
         next.Should().Be("MLC00AA");
+    }
+
+    [Fact]
+    public void LoadEntity_LoadsReferenceRanges()
+    {
+        var dto = new LabComponentMasterDto(
+            "MLC0001", "718-7", "HB", "Hemoglobin", "Hemoglobin",
+            (int)LabResultTypeEnum.Numeric, "g/dL", true, true,
+            "SEED", new DateTime(3000, 1, 1), "SEED", new DateTime(3000, 1, 1), "", new DateTime(3000, 1, 1),
+            "Quantitative");
+
+        _dalMock.Setup(d => d.GetData(It.IsAny<ILabComponentMasterKey>())).Returns(dto);
+        _optionDalMock.Setup(d => d.ListData(It.IsAny<ILabComponentMasterKey>())).Returns([]);
+        _refRangeDalMock.Setup(d => d.ListData(It.IsAny<ILabComponentMasterKey>())).Returns([
+            new LabComponentRefRangeDto("MLC0001", 1, "Male", (int)LabAgeUnitEnum.Year, 15m, null, 13.0m, 17.0m, 7.0m, 20.0m, "13.0 - 17.0"),
+            new LabComponentRefRangeDto("MLC0001", 2, "P", (int)LabAgeUnitEnum.Year, 15m, null, 12.0m, 15.0m, 7.0m, 20.0m, "12.0 - 15.0")
+        ]);
+
+        var repo = new LabComponentMasterRepo(_dalMock.Object, _optionDalMock.Object, _refRangeDalMock.Object);
+        var loaded = repo.LoadEntity(LabComponentMasterModel.Key("MLC0001"));
+
+        loaded.HasValue.Should().BeTrue();
+        loaded.Value.ReferenceRanges.Should().HaveCount(2);
+        loaded.Value.ReferenceRanges[0].Gender.Should().Be(LabReferenceGenderEnum.Male);
+        loaded.Value.ReferenceRanges[0].CritLow.Should().Be(7.0m);
+        loaded.Value.ReferenceRanges[1].Gender.Should().Be(LabReferenceGenderEnum.Female);
+    }
+
+    [Fact]
+    public void SaveChanges_WhenNew_ReplacesReferenceRanges()
+    {
+        _dalMock.Setup(d => d.GetData(It.IsAny<ILabComponentMasterKey>())).Returns((LabComponentMasterDto)null!);
+
+        var model = LabComponentMasterModel.Create(
+            "MLC00AB",
+            "718-7",
+            "HB_TEST",
+            "Hemoglobin Test",
+            LabResultTypeEnum.Numeric,
+            "g/dL",
+            false,
+            true,
+            "Hemoglobin Tes",
+            LoincScaleEnum.Quantitative,
+            [],
+            [
+                new LabReferenceRangeRuleModel(1, LabReferenceGenderEnum.Male, LabAgeUnitEnum.Year, 15m, null, 13.0m, 17.0m, 7.0m, 20.0m)
+            ]);
+
+        var repo = new LabComponentMasterRepo(_dalMock.Object, _optionDalMock.Object, _refRangeDalMock.Object);
+        repo.SaveChanges(model);
+
+        _refRangeDalMock.Verify(d => d.Delete(It.Is<ILabComponentMasterKey>(k => k.ComponentId == "MLC00AB")), Times.Once);
+        _refRangeDalMock.Verify(d => d.Insert(It.Is<IEnumerable<LabComponentRefRangeDto>>(list =>
+            list.Count() == 1
+            && list.First().Gender == "Male"
+            && list.First().AgeUnit == (int)LabAgeUnitEnum.Year
+            && list.First().NormalLow == 13.0m
+            && list.First().CritHigh == 20.0m)), Times.Once);
     }
 }

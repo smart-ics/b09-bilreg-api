@@ -33,6 +33,56 @@ internal static class LabComponentMasterSupport
             .ToList();
     }
 
+    public static LabReferenceGenderEnum ParseGender(string? gender)
+    {
+        if (string.IsNullOrWhiteSpace(gender))
+            return LabReferenceGenderEnum.Any;
+
+        return gender.Trim().ToUpperInvariant() switch
+        {
+            "ANY" or "SEMUA" => LabReferenceGenderEnum.Any,
+            "MALE" or "L" => LabReferenceGenderEnum.Male,
+            "FEMALE" or "P" => LabReferenceGenderEnum.Female,
+            _ => throw new ArgumentException(
+                $"Invalid Gender '{gender}'. Allowed values: Any, Male, Female, L, P.",
+                nameof(gender))
+        };
+    }
+
+    public static IReadOnlyList<LabReferenceRangeRuleModel> ToReferenceRangeModels(
+        IEnumerable<LabReferenceRangeRuleInput>? inputs)
+    {
+        if (inputs is null)
+            return [];
+
+        return inputs
+            .Select(x => new LabReferenceRangeRuleModel(
+                x.RuleNo,
+                ParseGender(x.Gender),
+                x.AgeUnit,
+                x.MinAge,
+                x.MaxAge,
+                x.NormalLow,
+                x.NormalHigh,
+                x.CritLow,
+                x.CritHigh,
+                x.ReferenceRangeText))
+            .ToList();
+    }
+
+    public static LabReferenceRangeRuleResponse ToReferenceRangeResponse(LabReferenceRangeRuleModel model) =>
+        new(
+            model.RuleNo,
+            model.Gender.ToString(),
+            (int)model.AgeUnit,
+            model.MinAge,
+            model.MaxAge,
+            model.NormalLow,
+            model.NormalHigh,
+            model.CritLow,
+            model.CritHigh,
+            model.ReferenceRangeText);
+
     public static LabComponentMasterGetResponse ToGetResponse(LabComponentMasterModel model)
     {
         var options = model.Options
@@ -46,6 +96,11 @@ internal static class LabComponentMasterSupport
                 o.IsActive))
             .ToList();
 
+        var referenceRanges = model.ReferenceRanges
+            .OrderBy(r => r.RuleNo)
+            .Select(ToReferenceRangeResponse)
+            .ToList();
+
         return new LabComponentMasterGetResponse(
             model.ComponentId,
             model.LoincCode,
@@ -57,6 +112,7 @@ internal static class LabComponentMasterSupport
             model.IsSystem,
             model.IsActive,
             model.LoincScale?.ToString(),
-            options);
+            options,
+            referenceRanges);
     }
 }

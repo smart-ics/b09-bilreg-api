@@ -1,0 +1,47 @@
+IF COL_LENGTH('BILRG_LabResultItem', 'RefRangeLow') IS NULL
+BEGIN
+    ALTER TABLE BILRG_LabResultItem
+        ADD RefRangeLow DECIMAL(18, 6) NULL;
+END
+ELSE IF COLUMNPROPERTY(OBJECT_ID('BILRG_LabResultItem'), 'RefRangeLow', 'AllowsNull') = 0
+BEGIN
+    ALTER TABLE BILRG_LabResultItem
+        ALTER COLUMN RefRangeLow DECIMAL(18, 6) NULL;
+END;
+GO
+
+IF COL_LENGTH('BILRG_LabResultItem', 'RefRangeHigh') IS NULL
+BEGIN
+    ALTER TABLE BILRG_LabResultItem
+        ADD RefRangeHigh DECIMAL(18, 6) NULL;
+END
+ELSE IF COLUMNPROPERTY(OBJECT_ID('BILRG_LabResultItem'), 'RefRangeHigh', 'AllowsNull') = 0
+BEGIN
+    ALTER TABLE BILRG_LabResultItem
+        ALTER COLUMN RefRangeHigh DECIMAL(18, 6) NULL;
+END;
+GO
+
+IF COL_LENGTH('BILRG_LabResultItem', 'CritLow') IS NULL
+BEGIN
+    ALTER TABLE BILRG_LabResultItem
+        ADD CritLow DECIMAL(18, 6) NULL;
+END
+ELSE IF COLUMNPROPERTY(OBJECT_ID('BILRG_LabResultItem'), 'CritLow', 'AllowsNull') = 0
+BEGIN
+    ALTER TABLE BILRG_LabResultItem
+        ALTER COLUMN CritLow DECIMAL(18, 6) NULL;
+END;
+GO
+
+IF COL_LENGTH('BILRG_LabResultItem', 'CritHigh') IS NULL
+BEGIN
+    ALTER TABLE BILRG_LabResultItem
+        ADD CritHigh DECIMAL(18, 6) NULL;
+END
+ELSE IF COLUMNPROPERTY(OBJECT_ID('BILRG_LabResultItem'), 'CritHigh', 'AllowsNull') = 0
+BEGIN
+    ALTER TABLE BILRG_LabResultItem
+        ALTER COLUMN CritHigh DECIMAL(18, 6) NULL;
+END;
+GO

@@ -645,4 +645,35 @@ public class LabOrderGetHandlerTest
         compRes.LoincCode.Should().Be("718-7");
         compRes.LoincScale.Should().Be("Quantitative");
     }
+
+    [Fact]
+    public async Task Handle_PropagatesStructuredReferenceRangeBoundsToComponentResponse()
+    {
+        var item = LabOrderItemModel.Create(
+            "LTD001", "HB", "Hemoglobin", "TRF001", "T-HB", "Tarif HB",
+            VacutainerTypeEnum.Edta, "Whole Blood", 1);
+        var component = new LabOrderItemComponentModel(
+            1, 1, "CMP001", "HB", "Hemoglobin", (int)LabResultTypeEnum.Numeric,
+            "g/dL", "13.0 - 17.0", 1, true, "718-7", LoincScaleEnum.Quantitative,
+            13.0m, 17.0m, 7.0m, 20.0m);
+
+        var order = LabOrderModel.CreateFromEmr(
+            EmrOrderId,
+            new PatientSnapshotType("REG001", "MR001", "Budi", new DateTime(1990, 1, 1), "L", 36),
+            [new LabOrderModel.ResolvedOrderLine(item, [component])],
+            OrderNo,
+            new AuditInfoType("U1", FixedNow));
+
+        _repo.Setup(r => r.LoadEntity(It.Is<ILabOrderKey>(k => k.OrderId == order.OrderId)))
+            .Returns(MayBe.From(order));
+
+        var result = await _sut.Handle(new LabOrderGetQuery(order.OrderId), CancellationToken.None);
+
+        var compRes = result.ItemComponents.Should().ContainSingle().Subject;
+        compRes.ReferenceRangeText.Should().Be("13.0 - 17.0");
+        compRes.RefRangeLow.Should().Be(13.0m);
+        compRes.RefRangeHigh.Should().Be(17.0m);
+        compRes.CritLow.Should().Be(7.0m);
+        compRes.CritHigh.Should().Be(20.0m);
+    }
 }

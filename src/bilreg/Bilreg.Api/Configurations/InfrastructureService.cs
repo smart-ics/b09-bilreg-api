@@ -103,6 +103,7 @@ using Bilreg.Infrastructure.BedUsageContext.Integration;
 using Bilreg.Application.BedUsageContext.BedOperationalFeature;
 using Bilreg.Infrastructure.BedUsageContext.BedOperationalFeature;
 using Bilreg.Infrastructure.LabContext.LabComponentMasterFeature;
+using Bilreg.Infrastructure.LabContext.LabTestDefinitionFeature;
 
 using Bilreg.Infrastructure.BrgContext.BrgFeature;
 using Bilreg.Infrastructure.BrgContext.PricingPolicyFeature;
@@ -420,6 +421,8 @@ public static class InfrastructureService
         services.AddScoped<ILabSpecimenMasterDal, LabSpecimenMasterDal>();
         services.AddScoped<ILabSpecimenMasterRepo, LabSpecimenMasterRepo>();
         services.AddScoped<ILabComponentOptionDal, LabComponentOptionDal>();
+        services.AddScoped<ILabComponentRefRangeDal, LabComponentRefRangeDal>();
+        services.AddScoped<ILabTestComponentRefRangeDal, LabTestComponentRefRangeDal>();
 
         // PakaiBrgFeature (tb_trs_pakai, tb_trs_pakai2)
         services.AddScoped<IPakaiBrgDal, PakaiBrgDal>();

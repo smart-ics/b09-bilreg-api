@@ -12,6 +12,10 @@ CREATE TABLE BILRG_LabOrderItemComponent
     ResultType INT NOT NULL CONSTRAINT DF_BILRG_LabOrderItemComponent_ResultType DEFAULT(0),
     Unit VARCHAR(30) NOT NULL CONSTRAINT DF_BILRG_LabOrderItemComponent_Unit DEFAULT(''),
     ReferenceRangeText VARCHAR(200) NOT NULL CONSTRAINT DF_BILRG_LabOrderItemComponent_ReferenceRangeText DEFAULT(''),
+    RefRangeLow DECIMAL(18, 6) NULL,
+    RefRangeHigh DECIMAL(18, 6) NULL,
+    CritLow DECIMAL(18, 6) NULL,
+    CritHigh DECIMAL(18, 6) NULL,
     SequenceNo INT NOT NULL CONSTRAINT DF_BILRG_LabOrderItemComponent_SequenceNo DEFAULT(0),
     IsMandatory BIT NOT NULL CONSTRAINT DF_BILRG_LabOrderItemComponent_IsMandatory DEFAULT(0),
 

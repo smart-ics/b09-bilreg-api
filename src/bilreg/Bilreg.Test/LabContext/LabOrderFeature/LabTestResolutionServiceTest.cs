@@ -302,4 +302,67 @@ public class LabTestResolutionServiceTest
         lines[0].Components[0].LoincCode.Should().Be("2345-7");
         lines[0].Components[0].LoincScale.Should().Be(LoincScaleEnum.Quantitative);
     }
+
+    [Fact]
+    public void ResolveByTarifItems_WithDemographics_ResolvesGenderAndAgeSpecificReferenceRangeAndCriticalBounds()
+    {
+        var definition = new LabTestDefinitionModel(
+            "LTD0001",
+            "TR1",
+            "T-HB",
+            "Tarif HB",
+            "HB",
+            "Hemoglobin",
+            "Blood",
+            VacutainerTypeEnum.Edta,
+            true,
+            AuditTrailType.Create("U1", DateTime.Now),
+            [new LabTestComponentModel(1, "MLC0001", "", false, true)]);
+
+        var master = new LabComponentMasterModel(
+            "MLC0001",
+            "718-7",
+            "HB",
+            "Hemoglobin",
+            LabResultTypeEnum.Numeric,
+            "g/dL",
+            true,
+            true,
+            referenceRanges:
+            [
+                new LabReferenceRangeRuleModel(1, LabReferenceGenderEnum.Any, LabAgeUnitEnum.Day, 0m, 28m, 14.0m, 24.0m, 10.0m, 26.0m, "14.0 - 24.0"),
+                new LabReferenceRangeRuleModel(2, LabReferenceGenderEnum.Male, LabAgeUnitEnum.Year, 12m, null, 13.0m, 17.0m, 7.0m, 20.0m, "13.0 - 17.0"),
+                new LabReferenceRangeRuleModel(3, LabReferenceGenderEnum.Female, LabAgeUnitEnum.Year, 12m, null, 12.0m, 15.0m, 7.0m, 20.0m, "12.0 - 15.0")
+            ]);
+
+        _definitionRepo.Setup(r => r.LoadActiveByTarifId("TR1")).Returns(MayBe.From(definition));
+        _componentMasterRepo.Setup(r => r.LoadEntity(It.IsAny<ILabComponentMasterKey>())).Returns(MayBe.From(master));
+
+        var orderTs = new DateTime(2026, 6, 1, 10, 0, 0);
+
+        var maleAdult = _sut.ResolveByTarifItems(
+            [new LabOrderTarifItemInput("TR1", null)],
+            new LabPatientDemographics("L", new DateTime(1995, 1, 1), orderTs));
+        maleAdult[0].Components[0].ReferenceRangeText.Should().Be("13.0 - 17.0");
+        maleAdult[0].Components[0].RefRangeLow.Should().Be(13.0m);
+        maleAdult[0].Components[0].RefRangeHigh.Should().Be(17.0m);
+        maleAdult[0].Components[0].CritLow.Should().Be(7.0m);
+        maleAdult[0].Components[0].CritHigh.Should().Be(20.0m);
+
+        var femaleAdult = _sut.ResolveByTarifItems(
+            [new LabOrderTarifItemInput("TR1", null)],
+            new LabPatientDemographics("P", new DateTime(1995, 1, 1), orderTs));
+        femaleAdult[0].Components[0].ReferenceRangeText.Should().Be("12.0 - 15.0");
+        femaleAdult[0].Components[0].RefRangeLow.Should().Be(12.0m);
+        femaleAdult[0].Components[0].RefRangeHigh.Should().Be(15.0m);
+
+        var newborn = _sut.ResolveByTarifItems(
+            [new LabOrderTarifItemInput("TR1", null)],
+            new LabPatientDemographics("L", orderTs.Date, orderTs));
+        newborn[0].Components[0].ReferenceRangeText.Should().Be("14.0 - 24.0");
+        newborn[0].Components[0].RefRangeLow.Should().Be(14.0m);
+        newborn[0].Components[0].RefRangeHigh.Should().Be(24.0m);
+        newborn[0].Components[0].CritLow.Should().Be(10.0m);
+        newborn[0].Components[0].CritHigh.Should().Be(26.0m);
+    }
 }

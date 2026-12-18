@@ -25,7 +25,7 @@ public class LabOrderCreateExternalPatientHandlerTest
     {
         _sequencer.Setup(s => s.GetNextNoUrut("LAB")).Returns(55);
         _resolution
-            .Setup(r => r.ResolveByTarifItems(It.IsAny<IEnumerable<LabOrderTarifItemInput>>()))
+            .Setup(r => r.ResolveByTarifItems(It.IsAny<IEnumerable<LabOrderTarifItemInput>>(), It.IsAny<LabPatientDemographics>()))
             .Returns([new ResolvedLabOrderLine(LabOrderTestSupport.SampleItem(), [])]);
 
         // Default: active external registration
@@ -430,7 +430,7 @@ public class LabOrderCreateExternalPatientHandlerTest
             requiredTubeCount: 0) with { ServiceType = LaboratoryServiceType.Microbiology };
 
         _resolution
-            .Setup(r => r.ResolveByTarifItems(It.IsAny<IEnumerable<LabOrderTarifItemInput>>()))
+            .Setup(r => r.ResolveByTarifItems(It.IsAny<IEnumerable<LabOrderTarifItemInput>>(), It.IsAny<LabPatientDemographics>()))
             .Returns([
                 new ResolvedLabOrderLine(pkItem, [LabOrderTestSupport.SampleComponent()]),
                 new ResolvedLabOrderLine(paItem, []),
@@ -501,7 +501,7 @@ public class LabOrderCreateExternalPatientHandlerTest
         var paItem = LabOrderTestSupport.SampleItem(tarifId: "TR2") with { ServiceType = LaboratoryServiceType.AnatomicalPathology };
 
         _resolution
-            .Setup(r => r.ResolveByTarifItems(It.IsAny<IEnumerable<LabOrderTarifItemInput>>()))
+            .Setup(r => r.ResolveByTarifItems(It.IsAny<IEnumerable<LabOrderTarifItemInput>>(), It.IsAny<LabPatientDemographics>()))
             .Returns([
                 new ResolvedLabOrderLine(pkItem, []),
                 new ResolvedLabOrderLine(paItem, [])

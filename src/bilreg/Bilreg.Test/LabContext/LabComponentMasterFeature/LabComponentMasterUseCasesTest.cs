@@ -113,4 +113,99 @@ public class LabComponentMasterUseCasesTest
         response.Should().HaveCount(1);
         response[0].LoincScale.Should().Be("Quantitative");
     }
+
+    [Fact]
+    public async Task CreateHandler_WithReferenceRanges_SavesAndReturnsRules()
+    {
+        _repoMock.Setup(r => r.AllocateNextComponentId()).Returns("MLC00AC");
+        _repoMock.Setup(r => r.LoadEntity(It.IsAny<ILabComponentMasterKey>())).Returns(MayBe<LabComponentMasterModel>.None);
+        _repoMock.Setup(r => r.LoadByComponentCode("HB_RULE")).Returns(MayBe<LabComponentMasterModel>.None);
+
+        LabComponentMasterModel? saved = null;
+        _repoMock.Setup(r => r.SaveChanges(It.IsAny<LabComponentMasterModel>()))
+            .Callback<LabComponentMasterModel>(m => saved = m);
+
+        var handler = new LabComponentMasterCreateHandler(_repoMock.Object);
+        var cmd = new LabComponentMasterCreateCmd(
+            null,
+            "718-7",
+            "HB_RULE",
+            "Hemoglobin",
+            "Hemoglobin",
+            LabResultTypeEnum.Numeric,
+            "g/dL",
+            false,
+            true,
+            "Quantitative",
+            null,
+            [
+                new LabReferenceRangeRuleInput(1, "L", LabAgeUnitEnum.Year, 15m, null, 13.0m, 17.0m, 7.0m, 20.0m),
+                new LabReferenceRangeRuleInput(2, "Female", LabAgeUnitEnum.Year, 15m, null, 12.0m, 15.0m, 7.0m, 20.0m)
+            ]);
+
+        var response = await handler.Handle(cmd, CancellationToken.None);
+
+        response.ReferenceRanges.Should().HaveCount(2);
+        response.ReferenceRanges![0].Gender.Should().Be("Male");
+        response.ReferenceRanges[0].ReferenceRangeText.Should().Be("13.0 - 17.0");
+        response.ReferenceRanges[1].Gender.Should().Be("Female");
+        saved.Should().NotBeNull();
+        saved!.ReferenceRanges.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task UpdateHandler_WithReferenceRanges_UpdatesAndReturnsRules()
+    {
+        var existing = LabComponentMasterModel.Create(
+            "MLC0001", "718-7", "HB", "Hemoglobin",
+            LabResultTypeEnum.Numeric, "g/dL", true, true, "Hemoglobin", LoincScaleEnum.Quantitative);
+
+        _repoMock.Setup(r => r.LoadEntity(It.IsAny<ILabComponentMasterKey>())).Returns(MayBe.From(existing));
+        _repoMock.Setup(r => r.LoadByComponentCode("HB")).Returns(MayBe.From(existing));
+
+        var handler = new LabComponentMasterUpdateHandler(_repoMock.Object);
+        var cmd = new LabComponentMasterUpdateCmd(
+            "MLC0001",
+            "718-7",
+            "HB",
+            "Hemoglobin",
+            "Hemoglobin",
+            LabResultTypeEnum.Numeric,
+            "g/dL",
+            true,
+            true,
+            "Quantitative",
+            null,
+            [new LabReferenceRangeRuleInput(1, "Any", LabAgeUnitEnum.Day, 0m, 7m, 14.5m, 22.5m, 10.0m, 25.0m)]);
+
+        var response = await handler.Handle(cmd, CancellationToken.None);
+
+        response.ReferenceRanges.Should().HaveCount(1);
+        response.ReferenceRanges![0].AgeUnit.Should().Be((int)LabAgeUnitEnum.Day);
+        response.ReferenceRanges[0].CritLow.Should().Be(10.0m);
+        _repoMock.Verify(r => r.SaveChanges(It.Is<LabComponentMasterModel>(m => m.ReferenceRanges.Count == 1)), Times.Once);
+    }
+
+    [Fact]
+    public async Task GetHandler_ReturnsOrderedReferenceRanges()
+    {
+        var model = LabComponentMasterModel.Create(
+            "MLC0001", "718-7", "HB", "Hemoglobin",
+            LabResultTypeEnum.Numeric, "g/dL", true, true, "Hemoglobin",
+            LoincScaleEnum.Quantitative,
+            [],
+            [
+                new LabReferenceRangeRuleModel(2, LabReferenceGenderEnum.Female, LabAgeUnitEnum.Year, 15m, null, 12m, 15m),
+                new LabReferenceRangeRuleModel(1, LabReferenceGenderEnum.Male, LabAgeUnitEnum.Year, 15m, null, 13m, 17m)
+            ]);
+
+        _repoMock.Setup(r => r.LoadEntity(It.IsAny<ILabComponentMasterKey>())).Returns(MayBe.From(model));
+
+        var handler = new LabComponentMasterGetHandler(_repoMock.Object);
+        var response = await handler.Handle(new LabComponentMasterGetQuery("MLC0001"), CancellationToken.None);
+
+        response.ReferenceRanges.Should().HaveCount(2);
+        response.ReferenceRanges![0].RuleNo.Should().Be(1);
+        response.ReferenceRanges[1].RuleNo.Should().Be(2);
+    }
 }

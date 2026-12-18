@@ -121,7 +121,9 @@ public class LabResultIngestFromLisHandler : IRequestHandler<LabResultIngestFrom
                 var (numVal, textVal, optVal, narrVal) = ParseIncomingValue(line.ResultType, lisItem.Value);
 
                 var flag = isValueFilled
-                    ? MapLisFlag(lisItem.Flag) ?? LabResultFlagging.Compute(line.ResultType, numVal, textVal, optVal, refRange)
+                    ? MapLisFlag(lisItem.Flag) ?? LabResultFlagging.Compute(
+                        line.ResultType, numVal, textVal, optVal, refRange,
+                        line.RefRangeLow, line.RefRangeHigh, line.CritLow, line.CritHigh)
                     : LabResultFlagEnum.Normal;
 
                 var loincCode = !string.IsNullOrWhiteSpace(lisItem.LoincCode)
@@ -152,7 +154,11 @@ public class LabResultIngestFromLisHandler : IRequestHandler<LabResultIngestFrom
                     isValueFilled,
                     loincCode,
                     line.LoincScale,
-                    resultTerminologyCode));
+                    resultTerminologyCode,
+                    line.RefRangeLow,
+                    line.RefRangeHigh,
+                    line.CritLow,
+                    line.CritHigh));
             }
             else if (existingItemByTestAndComponentId.TryGetValue($"{line.TestDefinitionId}|{line.ComponentId}", out var existingItem) && HasValue(existingItem))
             {
@@ -176,7 +182,11 @@ public class LabResultIngestFromLisHandler : IRequestHandler<LabResultIngestFrom
                     existingItem.IsValueFilled,
                     existingItem.LoincCode ?? line.LoincCode,
                     existingItem.LoincScale ?? line.LoincScale,
-                    existingItem.ResultTerminologyCode));
+                    existingItem.ResultTerminologyCode,
+                    existingItem.RefRangeLow ?? line.RefRangeLow,
+                    existingItem.RefRangeHigh ?? line.RefRangeHigh,
+                    existingItem.CritLow ?? line.CritLow,
+                    existingItem.CritHigh ?? line.CritHigh));
             }
             else
             {
@@ -200,7 +210,11 @@ public class LabResultIngestFromLisHandler : IRequestHandler<LabResultIngestFrom
                     LabResultFlagEnum.Normal,
                     IsValueFilled: false,
                     LoincCode: line.LoincCode,
-                    LoincScale: line.LoincScale));
+                    LoincScale: line.LoincScale,
+                    RefRangeLow: line.RefRangeLow,
+                    RefRangeHigh: line.RefRangeHigh,
+                    CritLow: line.CritLow,
+                    CritHigh: line.CritHigh));
             }
         }
 

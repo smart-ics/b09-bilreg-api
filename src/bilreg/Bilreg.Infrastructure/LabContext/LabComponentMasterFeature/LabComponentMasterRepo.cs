@@ -9,13 +9,16 @@ public class LabComponentMasterRepo : ILabComponentMasterRepo
 {
     private readonly ILabComponentMasterDal _dal;
     private readonly ILabComponentOptionDal? _optionDal;
+    private readonly ILabComponentRefRangeDal? _refRangeDal;
 
     public LabComponentMasterRepo(
         ILabComponentMasterDal dal,
-        ILabComponentOptionDal? optionDal = null)
+        ILabComponentOptionDal? optionDal = null,
+        ILabComponentRefRangeDal? refRangeDal = null)
     {
         _dal = dal;
         _optionDal = optionDal;
+        _refRangeDal = refRangeDal;
     }
 
     public void SaveChanges(LabComponentMasterModel model)
@@ -35,6 +38,16 @@ public class LabComponentMasterRepo : ILabComponentMasterRepo
             _optionDal.Delete(model);
             _optionDal.Insert(optionDtos);
         }
+
+        if (_refRangeDal is not null)
+        {
+            var refRangeDtos = model.ReferenceRanges
+                .Select(x => LabComponentRefRangeDto.FromModel(model.ComponentId, x))
+                .ToList();
+
+            _refRangeDal.Delete(model);
+            _refRangeDal.Insert(refRangeDtos);
+        }
     }
 
     public MayBe<LabComponentMasterModel> LoadEntity(ILabComponentMasterKey key)
@@ -44,7 +57,8 @@ public class LabComponentMasterRepo : ILabComponentMasterRepo
             return MayBe<LabComponentMasterModel>.None;
 
         var options = _optionDal?.ListData(key)?.Select(x => x.ToModel()).ToList();
-        return MayBe.From(dto.ToModel(options));
+        var refRanges = _refRangeDal?.ListData(key)?.Select(x => x.ToModel()).ToList();
+        return MayBe.From(dto.ToModel(options, refRanges));
     }
 
     public MayBe<LabComponentMasterModel> LoadByComponentCode(string componentCode)
@@ -55,7 +69,8 @@ public class LabComponentMasterRepo : ILabComponentMasterRepo
 
         var key = LabComponentMasterModel.Key(dto.ComponentId);
         var options = _optionDal?.ListData(key)?.Select(x => x.ToModel()).ToList();
-        return MayBe.From(dto.ToModel(options));
+        var refRanges = _refRangeDal?.ListData(key)?.Select(x => x.ToModel()).ToList();
+        return MayBe.From(dto.ToModel(options, refRanges));
     }
 
     public IEnumerable<LabComponentMasterModel> ListData()

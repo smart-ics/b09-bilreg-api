@@ -17,4 +17,8 @@ public record LabOrderItemComponentModel(
     int SequenceNo,
     bool IsMandatory,
     string? LoincCode = null,
-    LoincScaleEnum? LoincScale = null);
+    LoincScaleEnum? LoincScale = null,
+    decimal? RefRangeLow = null,
+    decimal? RefRangeHigh = null,
+    decimal? CritLow = null,
+    decimal? CritHigh = null);

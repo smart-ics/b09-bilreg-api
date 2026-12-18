@@ -112,8 +112,8 @@ public class LabEmrOrderIntegrationVerificationTest
             .Returns(() => ++_orderNoSequence);
 
         // Setup Tarif Resolution
-        _resolutionMock.Setup(r => r.ResolveByTarifItems(It.IsAny<IEnumerable<LabOrderTarifItemInput>>()))
-            .Returns((IEnumerable<LabOrderTarifItemInput> items) =>
+        _resolutionMock.Setup(r => r.ResolveByTarifItems(It.IsAny<IEnumerable<LabOrderTarifItemInput>>(), It.IsAny<LabPatientDemographics>()))
+            .Returns((IEnumerable<LabOrderTarifItemInput> items, LabPatientDemographics _) =>
                 items.Select(i => new ResolvedLabOrderLine(
                     LabOrderItemModel.Create(
                         "LTD-" + i.TarifId,

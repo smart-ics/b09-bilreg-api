@@ -156,7 +156,12 @@ public class LabOrderCreateExternalPatientHandler
             request.BirthDateYmd ?? "",
             request.Gender ?? "",
             audit.Timestamp);
-        var lines = LabOrderCreateHelper.MapResolvedLines(_resolutionService.ResolveByTarifItems(request.Items));
+        var demographics = new LabPatientDemographics(
+            snapshot.Gender,
+            snapshot.BirthDate,
+            audit.Timestamp);
+        var lines = LabOrderCreateHelper.MapResolvedLines(
+            _resolutionService.ResolveByTarifItems(request.Items, demographics));
 
         // 3. Deteksi duplikasi 24 jam menggunakan _labOrderDal.ListActiveTestsByPatientWithinHours
         var activeTests = _labOrderDal.ListActiveTestsByPatientWithinHours(patientId, 24, _tglJamProvider.Now)?.ToList() ?? [];

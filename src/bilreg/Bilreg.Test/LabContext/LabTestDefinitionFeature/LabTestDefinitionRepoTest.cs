@@ -14,11 +14,12 @@ public class LabTestDefinitionRepoTest
 {
     private readonly Mock<ILabTestDefinitionDal> _definitionDalMock = new();
     private readonly Mock<ILabTestComponentDal> _componentDalMock = new();
+    private readonly Mock<ILabTestComponentRefRangeDal> _refRangeDalMock = new();
     private readonly LabTestDefinitionRepo _sut;
 
     public LabTestDefinitionRepoTest()
     {
-        _sut = new LabTestDefinitionRepo(_definitionDalMock.Object, _componentDalMock.Object);
+        _sut = new LabTestDefinitionRepo(_definitionDalMock.Object, _componentDalMock.Object, _refRangeDalMock.Object);
     }
 
     private static LabTestDefinitionModel CreateSampleModel(
@@ -113,5 +114,58 @@ public class LabTestDefinitionRepoTest
         list[1].ServiceType.Should().Be(3);
         list[1].DisciplineId.Should().Be("DISC-MIK");
         list[1].TestGroupId.Should().Be("GRP-MIC");
+    }
+
+    [Fact]
+    public void SaveChanges_PersistsComponentReferenceRangeOverrides()
+    {
+        var model = LabTestDefinitionModel.CreateNew(
+            "LTD0010", "TR1", "T01", "Tarif HB", "LAB-HB", "Hemoglobin", "Darah",
+            VacutainerTypeEnum.Edta, true, "admin", new DateTime(2026, 11, 4),
+            [
+                new LabTestComponentModel(1, "MLC0001", "Legacy 12-16", true, true,
+                    [new LabReferenceRangeRuleModel(1, LabReferenceGenderEnum.Male, LabAgeUnitEnum.Year, 15m, null, 13.5m, 17.5m, 7.0m, 20.0m)])
+            ],
+            new Dictionary<string, LabComponentMasterModel>
+            {
+                ["MLC0001"] = new("MLC0001", null, "HB", "Hemoglobin", LabResultTypeEnum.Numeric, "g/dL", true, true)
+            });
+
+        _definitionDalMock.Setup(d => d.GetData(It.IsAny<ILabTestDefinitionKey>())).Returns((LabTestDefinitionDto?)null);
+
+        _sut.SaveChanges(model);
+
+        _refRangeDalMock.Verify(d => d.Delete(It.Is<ILabTestDefinitionKey>(k => k.TestDefinitionId == "LTD0010")), Times.Once);
+        _refRangeDalMock.Verify(d => d.Insert(It.Is<IEnumerable<LabTestComponentRefRangeDto>>(list =>
+            list.Count() == 1
+            && list.First().TestDefinitionId == "LTD0010"
+            && list.First().SequenceNo == 1
+            && list.First().NormalLow == 13.5m
+            && list.First().CritHigh == 20.0m)), Times.Once);
+    }
+
+    [Fact]
+    public void LoadEntity_RestoresComponentReferenceRangeOverrides()
+    {
+        var model = CreateSampleModel();
+        var dto = LabTestDefinitionDto.FromModel(model);
+
+        _definitionDalMock.Setup(d => d.GetData(It.IsAny<ILabTestDefinitionKey>())).Returns(dto);
+        _componentDalMock.Setup(c => c.ListData(It.IsAny<ILabTestDefinitionKey>())).Returns([
+            new LabTestComponentDto("LTD0001", 1, "MLC0001", "Legacy Text", true, true)
+        ]);
+        _refRangeDalMock.Setup(r => r.ListData(It.IsAny<ILabTestDefinitionKey>())).Returns([
+            new LabTestComponentRefRangeDto("LTD0001", 1, 1, "Female", (int)LabAgeUnitEnum.Year, 15m, null, 12.0m, 15.0m, 7.0m, 20.0m, "12.0 - 15.0")
+        ]);
+
+        var result = _sut.LoadEntity(LabTestDefinitionModel.Key("LTD0001"));
+
+        result.HasValue.Should().BeTrue();
+        result.Value.Components.Should().HaveCount(1);
+        var component = result.Value.Components.First();
+        component.ReferenceRangeOverride.Should().Be("Legacy Text");
+        component.ReferenceRangeOverrides.Should().HaveCount(1);
+        component.ReferenceRangeOverrides[0].Gender.Should().Be(LabReferenceGenderEnum.Female);
+        component.ReferenceRangeOverrides[0].NormalHigh.Should().Be(15.0m);
     }
 }

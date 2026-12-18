@@ -24,7 +24,11 @@ public record LabResultItemDto(
     bool IsValueFilled = true,
     string? LoincCode = null,
     string? LoincScale = null,
-    string? ResultTerminologyCode = null)
+    string? ResultTerminologyCode = null,
+    decimal? RefRangeLow = null,
+    decimal? RefRangeHigh = null,
+    decimal? CritLow = null,
+    decimal? CritHigh = null)
 {
     public static LabResultItemDto FromModel(string resultDocumentId, LabResultItemModel model)
         => new(
@@ -48,7 +52,11 @@ public record LabResultItemDto(
             model.IsValueFilled,
             model.LoincCode,
             model.LoincScale?.ToString(),
-            model.ResultTerminologyCode);
+            model.ResultTerminologyCode,
+            model.RefRangeLow,
+            model.RefRangeHigh,
+            model.CritLow,
+            model.CritHigh);
 
     public LabResultItemModel ToModel()
         => new(
@@ -71,5 +79,9 @@ public record LabResultItemDto(
             IsValueFilled,
             string.IsNullOrWhiteSpace(LoincCode) ? null : LoincCode.Trim(),
             Enum.TryParse<LoincScaleEnum>(LoincScale, ignoreCase: true, out var scale) ? scale : null,
-            string.IsNullOrWhiteSpace(ResultTerminologyCode) ? null : ResultTerminologyCode.Trim());
+            string.IsNullOrWhiteSpace(ResultTerminologyCode) ? null : ResultTerminologyCode.Trim(),
+            RefRangeLow,
+            RefRangeHigh,
+            CritLow,
+            CritHigh);
 }

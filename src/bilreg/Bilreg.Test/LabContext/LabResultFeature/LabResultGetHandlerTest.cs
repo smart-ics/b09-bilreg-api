@@ -209,4 +209,34 @@ public class LabResultGetHandlerTest
         result.Items.ElementAt(0).IsValueFilled.Should().BeTrue();
         result.Items.ElementAt(1).IsValueFilled.Should().BeFalse();
     }
+
+    [Fact]
+    public async Task Handle_PropagatesStructuredReferenceRangeBoundsToItemView()
+    {
+        var order = SampleOrder("LBO000000001");
+        var audit = new AuditInfoType("U_CREATOR", new DateTime(2026, 5, 18, 8, 0, 0));
+        var doc = LabResultDocumentModel.CreateInitial(order.OrderId, audit);
+
+        var capture = new LabResultItemCapture(
+            "MLC0001", "LTD0001", "Hematologi", "HB", "Hemoglobin", 1,
+            LabResultTypeEnum.Numeric, 6.5m, "", "", "", "g/dL", "13.0 - 17.0",
+            IsMandatory: true, IsValueFilled: true,
+            RefRangeLow: 13.0m, RefRangeHigh: 17.0m, CritLow: 7.0m, CritHigh: 20.0m);
+
+        doc.RecordResult(LabResultSourceEnum.Manual, [capture], "U_ANALYST");
+        doc.MarkRecorded("U_ANALYST");
+
+        _orderRepo.Setup(x => x.LoadEntity(It.IsAny<ILabOrderKey>())).Returns(MayBe.From(order));
+        _documentRepo.Setup(x => x.LoadByOrderId(order.OrderId)).Returns(MayBe.From(doc));
+
+        var result = await _sut.Handle(new LabResultGetQuery(order.OrderId), CancellationToken.None);
+
+        var item = result.Items.Should().ContainSingle().Subject;
+        item.ReferenceRangeText.Should().Be("13.0 - 17.0");
+        item.RefRangeLow.Should().Be(13.0m);
+        item.RefRangeHigh.Should().Be(17.0m);
+        item.CritLow.Should().Be(7.0m);
+        item.CritHigh.Should().Be(20.0m);
+        item.FlagStatus.Should().Be((int)LabResultFlagEnum.Critical);
+    }
 }

@@ -16,7 +16,11 @@ public record LabOrderItemComponentDto(
     int SequenceNo,
     bool IsMandatory,
     string? LoincCode = null,
-    string? LoincScale = null)
+    string? LoincScale = null,
+    decimal? RefRangeLow = null,
+    decimal? RefRangeHigh = null,
+    decimal? CritLow = null,
+    decimal? CritHigh = null)
 {
     public static LabOrderItemComponentDto FromModel(string orderId, LabOrderItemComponentModel model)
         => new(
@@ -32,7 +36,11 @@ public record LabOrderItemComponentDto(
             model.SequenceNo,
             model.IsMandatory,
             model.LoincCode,
-            model.LoincScale?.ToString());
+            model.LoincScale?.ToString(),
+            model.RefRangeLow,
+            model.RefRangeHigh,
+            model.CritLow,
+            model.CritHigh);
 
     public LabOrderItemComponentModel ToModel()
     {
@@ -56,6 +64,10 @@ public record LabOrderItemComponentDto(
             SequenceNo,
             IsMandatory,
             string.IsNullOrWhiteSpace(LoincCode) ? null : LoincCode.Trim(),
-            scale);
+            scale,
+            RefRangeLow,
+            RefRangeHigh,
+            CritLow,
+            CritHigh);
     }
 }
