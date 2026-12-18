@@ -190,6 +190,11 @@ internal static class RadJadwalCommandSupport
             throw new InvalidOperationException(
                 $"Mesin radiologi '{equipment.EquipmentId}' ({equipment.EquipmentName}) sedang tidak aktif.");
 
+        if (!string.IsNullOrWhiteSpace(equipment.OperationalStatus)
+            && !string.Equals(equipment.OperationalStatus, nameof(RadEquipmentOperationalStatusEnum.Active), StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException(
+                $"Mesin radiologi '{equipment.EquipmentId}' ({equipment.EquipmentName}) sedang dalam status '{equipment.OperationalStatus}'.");
+
         if (!TryParseModality(equipment.Modality, out var equipmentModality) || equipmentModality != expectedModality)
             throw new InvalidOperationException(
                 $"Modalitas mesin '{equipment.EquipmentId}' ({equipment.Modality}) tidak sesuai dengan modalitas '{expectedModality}'.");
