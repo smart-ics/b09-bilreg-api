@@ -93,6 +93,13 @@ public class LabTestDefinitionController : ControllerBase
         await _mediator.Send(new LabTestDefinitionDeactivateCmd(testDefinitionId, body.UserId));
         return Ok(new JSendOk("Done"));
     }
+
+    [HttpDelete("definitions/{testDefinitionId}")]
+    public async Task<IActionResult> DeleteDefinition(string testDefinitionId)
+    {
+        await _mediator.Send(new LabTestDefinitionDeleteCmd(testDefinitionId));
+        return Ok(new JSendOk("Done"));
+    }
 }
 
 public record LabTestDefinitionUpdateBody(

@@ -83,4 +83,11 @@ public class LabMasterController : ControllerBase
         var response = await _mediator.Send(effectiveCmd);
         return Ok(new JSendOk(response));
     }
+
+    [HttpDelete("specimens/{specimenId}")]
+    public async Task<IActionResult> DeleteSpecimen(string specimenId)
+    {
+        await _mediator.Send(new LabSpecimenMasterDeleteCmd(specimenId));
+        return Ok(new JSendOk("Done"));
+    }
 }

@@ -12,12 +12,14 @@ namespace Bilreg.Infrastructure.LabContext.LabComponentMasterFeature;
 public interface ILabComponentMasterDal :
     IInsert<LabComponentMasterDto>,
     IUpdate<LabComponentMasterDto>,
+    IDelete<ILabComponentMasterKey>,
     IGetData<LabComponentMasterDto, ILabComponentMasterKey>,
     IListData<LabComponentMasterDto>,
     IListData<LabComponentMasterDto, LabComponentMasterListFilter>
 {
     LabComponentMasterDto? GetByComponentCode(string componentCode);
     string? GetMaxComponentId();
+    bool IsUsed(ILabComponentMasterKey key);
 }
 
 public class LabComponentMasterDal : ILabComponentMasterDal
@@ -87,6 +89,39 @@ public class LabComponentMasterDal : ILabComponentMasterDal
 
         using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
         conn.Execute(sql, BuildParams(dto));
+    }
+
+    public void Delete(ILabComponentMasterKey key)
+    {
+        const string sql = """
+            DELETE FROM BILRG_LabComponentMaster
+            WHERE ComponentId = @ComponentId
+            """;
+
+        var dp = new DynamicParameters();
+        dp.AddParam("@ComponentId", key.ComponentId, SqlDbType.VarChar);
+
+        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
+        conn.Execute(sql, dp);
+    }
+
+    public bool IsUsed(ILabComponentMasterKey key)
+    {
+        const string sql = """
+            SELECT CASE WHEN EXISTS (
+                SELECT 1 FROM BILRG_LabTestComponent WHERE ComponentId = @ComponentId
+                UNION ALL
+                SELECT 1 FROM BILRG_LabOrderItemComponent WHERE ComponentId = @ComponentId
+                UNION ALL
+                SELECT 1 FROM BILRG_LabResultItem WHERE ComponentId = @ComponentId
+            ) THEN 1 ELSE 0 END
+            """;
+
+        var dp = new DynamicParameters();
+        dp.AddParam("@ComponentId", key.ComponentId, SqlDbType.VarChar);
+
+        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
+        return conn.ExecuteScalar<int>(sql, dp) == 1;
     }
 
     public LabComponentMasterDto GetData(ILabComponentMasterKey key)

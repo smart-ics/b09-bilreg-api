@@ -80,6 +80,23 @@ public class LabSpecimenMasterDal : ILabSpecimenMasterDal
         conn.Execute(sql, dp);
     }
 
+    public bool IsUsed(ILabSpecimenKey key)
+    {
+        const string sql = """
+            SELECT CASE WHEN EXISTS (
+                SELECT 1 FROM BILRG_LabTestDefinition WHERE SpecimenId = @SpecimenId
+                UNION ALL
+                SELECT 1 FROM BILRG_LabOrderItem WHERE SpecimenId = @SpecimenId
+            ) THEN 1 ELSE 0 END
+            """;
+
+        var dp = new DynamicParameters();
+        dp.AddParam("@SpecimenId", key.SpecimenId, SqlDbType.VarChar);
+
+        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
+        return conn.ExecuteScalar<int>(sql, dp) == 1;
+    }
+
     public LabSpecimenMasterDto? GetData(ILabSpecimenKey key)
     {
         var sql = $"""

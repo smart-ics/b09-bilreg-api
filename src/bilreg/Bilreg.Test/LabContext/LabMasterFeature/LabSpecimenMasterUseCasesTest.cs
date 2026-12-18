@@ -124,4 +124,31 @@ public class LabSpecimenMasterUseCasesTest
         result[0].SnomedCode.Should().Be("119364003");
         result[1].SnomedCode.Should().Be("122575003");
     }
+
+    [Fact]
+    public async Task DeleteHandler_WhenUnused_DeletesSpecimen()
+    {
+        var existing = LabSpecimenMasterModel.Create("SPM-URINE", "URINE", "Urine", "122575003", true, "u1", FixedNow);
+        _repoMock.Setup(r => r.LoadEntity(It.IsAny<ILabSpecimenKey>())).Returns(MayBe.From(existing));
+        _repoMock.Setup(r => r.IsUsed(It.IsAny<ILabSpecimenKey>())).Returns(false);
+
+        var handler = new LabSpecimenMasterDeleteHandler(_repoMock.Object);
+        await handler.Handle(new LabSpecimenMasterDeleteCmd("SPM-URINE"), CancellationToken.None);
+
+        _repoMock.Verify(r => r.Delete(It.Is<ILabSpecimenKey>(k => k.SpecimenId == "SPM-URINE")), Times.Once);
+    }
+
+    [Fact]
+    public async Task DeleteHandler_WhenUsed_ThrowsInvalidOperationException()
+    {
+        var existing = LabSpecimenMasterModel.Create("SPM-URINE", "URINE", "Urine", "122575003", true, "u1", FixedNow);
+        _repoMock.Setup(r => r.LoadEntity(It.IsAny<ILabSpecimenKey>())).Returns(MayBe.From(existing));
+        _repoMock.Setup(r => r.IsUsed(It.IsAny<ILabSpecimenKey>())).Returns(true);
+
+        var handler = new LabSpecimenMasterDeleteHandler(_repoMock.Object);
+        var act = () => handler.Handle(new LabSpecimenMasterDeleteCmd("SPM-URINE"), CancellationToken.None);
+
+        await act.Should().ThrowAsync<InvalidOperationException>();
+        _repoMock.Verify(r => r.Delete(It.IsAny<ILabSpecimenKey>()), Times.Never);
+    }
 }

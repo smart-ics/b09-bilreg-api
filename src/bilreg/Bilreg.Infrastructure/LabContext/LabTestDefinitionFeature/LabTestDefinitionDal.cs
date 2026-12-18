@@ -20,6 +20,7 @@ public interface ILabTestDefinitionDal :
     string? GetMaxTestDefinitionId();
     LabTestDefinitionDto? GetActiveByTarifId(string tarifId, string? excludeTestDefinitionId);
     IEnumerable<LabTestDefinitionViewDto> ListProjected(LabTestDefinitionListFilter filter);
+    bool IsUsed(ILabTestDefinitionKey key);
 }
 
 public class LabTestDefinitionDal : ILabTestDefinitionDal
@@ -112,6 +113,21 @@ public class LabTestDefinitionDal : ILabTestDefinitionDal
 
         using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
         conn.Execute(sql, dp);
+    }
+
+    public bool IsUsed(ILabTestDefinitionKey key)
+    {
+        const string sql = """
+            SELECT CASE WHEN EXISTS (
+                SELECT 1 FROM BILRG_LabOrderItem WHERE TestDefinitionId = @TestDefinitionId
+            ) THEN 1 ELSE 0 END
+            """;
+
+        var dp = new DynamicParameters();
+        dp.AddParam("@TestDefinitionId", key.TestDefinitionId, SqlDbType.VarChar);
+
+        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
+        return conn.ExecuteScalar<int>(sql, dp) == 1;
     }
 
     public LabTestDefinitionDto? GetData(ILabTestDefinitionKey key)

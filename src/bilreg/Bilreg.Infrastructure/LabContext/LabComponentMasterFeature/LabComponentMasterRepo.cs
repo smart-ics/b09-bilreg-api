@@ -100,4 +100,16 @@ public class LabComponentMasterRepo : ILabComponentMasterRepo
 
         return $"MLC{next:X4}";
     }
+
+    public void Delete(ILabComponentMasterKey key)
+    {
+        _optionDal?.Delete(key);
+        _refRangeDal?.Delete(key);
+        _dal.Delete(key);
+    }
+
+    public bool IsUsed(ILabComponentMasterKey key)
+    {
+        return _dal.IsUsed(key);
+    }
 }
