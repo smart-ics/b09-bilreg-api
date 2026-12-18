@@ -58,12 +58,20 @@ public class PharmacyServicePointModel : IPharmacyServicePointKey
         bool active)
     {
         var id = NormalizeRequired(servicePointId, nameof(servicePointId));
-        var layanan = NormalizeRequired(layananId, nameof(layananId));
-        var name = NormalizeRequired(displayName, nameof(displayName));
-        var (normalizedPrefix, validatedScope) = ValidateStageAndScope(serviceStage, intakeScope, queuePrefix);
+        var layanan = layananId?.Trim() ?? string.Empty;
+        var name = string.IsNullOrWhiteSpace(displayName) ? id : displayName.Trim();
+        var stage = Enum.IsDefined(serviceStage) ? serviceStage : ServiceStageEnum.Intake;
+        var scope = stage == ServiceStageEnum.Handover
+            ? IntakeScopeEnum.None
+            : (Enum.IsDefined(intakeScope) && intakeScope != IntakeScopeEnum.None
+                ? intakeScope
+                : IntakeScopeEnum.All);
+        var prefix = stage == ServiceStageEnum.Handover
+            ? string.Empty
+            : (queuePrefix?.Trim().ToUpperInvariant() ?? string.Empty);
 
         return new PharmacyServicePointModel(
-            id, layanan, name, normalizedPrefix, serviceStage, validatedScope, active);
+            id, layanan, name, prefix, stage, scope, active);
     }
 
     public void Deactivate() => Active = false;

@@ -54,7 +54,6 @@ BEGIN
     SELECT DISTINCT LEFT(LTRIM(RTRIM(ConfigValue)), 5)
     FROM BILRG_AptConfig
     WHERE ConfigKey = 'LAYANAN_APOTEK'
-      AND Active = 1
       AND LTRIM(RTRIM(ConfigValue)) <> '';
 END;
 

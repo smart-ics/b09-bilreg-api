@@ -48,12 +48,13 @@ public class PharmacyWorkstationModel : IPharmacyWorkstationKey
         bool active)
     {
         var id = NormalizeRequired(workstationId, nameof(workstationId), 50);
-        var layanan = NormalizeRequired(layananId, nameof(layananId), 5);
-        if (!Enum.IsDefined(workstationType))
-            throw new ArgumentException("Invalid workstation type.", nameof(workstationType));
-        var name = NormalizeRequired(displayName, nameof(displayName), 50);
+        var layanan = layananId?.Trim() ?? string.Empty;
+        if (layanan.Length > 5) layanan = layanan[..5];
+        var type = Enum.IsDefined(workstationType) ? workstationType : WorkstationTypeEnum.Operator;
+        var name = string.IsNullOrWhiteSpace(displayName) ? id : displayName.Trim();
+        if (name.Length > 50) name = name[..50];
 
-        return new PharmacyWorkstationModel(id, layanan, workstationType, name, active);
+        return new PharmacyWorkstationModel(id, layanan, type, name, active);
     }
 
     public void Update(string layananId, WorkstationTypeEnum workstationType, string displayName)
