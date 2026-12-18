@@ -89,7 +89,12 @@ public class PharmacyServicePointDal : IPharmacyServicePointDal
     {
         using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
         return conn.QueryFirstOrDefault<PharmacyServicePointDto>(
-            "SELECT * FROM BILRG_AptServicePoint WHERE ServicePointId = @ServicePointId AND VodDate = '3000-01-01'",
+            """
+            SELECT ServicePointId, LayananId, DisplayName, QueuePrefix, ServiceStage, IntakeScope, Active,
+                   CrtUser, CrtDate, UpdUser, UpdDate, VodUser, VodDate
+            FROM BILRG_AptServicePoint
+            WHERE ServicePointId = @ServicePointId AND VodDate = '3000-01-01'
+            """,
             new { key.ServicePointId })!;
     }
 
@@ -97,7 +102,12 @@ public class PharmacyServicePointDal : IPharmacyServicePointDal
     {
         using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
         return conn.QueryFirstOrDefault<PharmacyServicePointDto>(
-            "SELECT * FROM BILRG_AptServicePoint WHERE ServicePointId = @servicePointId AND VodDate = '3000-01-01'",
+            """
+            SELECT ServicePointId, LayananId, DisplayName, QueuePrefix, ServiceStage, IntakeScope, Active,
+                   CrtUser, CrtDate, UpdUser, UpdDate, VodUser, VodDate
+            FROM BILRG_AptServicePoint
+            WHERE ServicePointId = @servicePointId AND VodDate = '3000-01-01'
+            """,
             new { servicePointId });
     }
 
@@ -105,8 +115,20 @@ public class PharmacyServicePointDal : IPharmacyServicePointDal
     {
         using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
         var sql = activeOnly
-            ? "SELECT * FROM BILRG_AptServicePoint WHERE LayananId = @layananId AND Active = 1 AND VodDate = '3000-01-01' ORDER BY ServiceStage, ServicePointId"
-            : "SELECT * FROM BILRG_AptServicePoint WHERE LayananId = @layananId AND VodDate = '3000-01-01' ORDER BY ServiceStage, ServicePointId";
+            ? """
+              SELECT ServicePointId, LayananId, DisplayName, QueuePrefix, ServiceStage, IntakeScope, Active,
+                     CrtUser, CrtDate, UpdUser, UpdDate, VodUser, VodDate
+              FROM BILRG_AptServicePoint
+              WHERE LayananId = @layananId AND Active = 1 AND VodDate = '3000-01-01'
+              ORDER BY ServiceStage, ServicePointId
+              """
+            : """
+              SELECT ServicePointId, LayananId, DisplayName, QueuePrefix, ServiceStage, IntakeScope, Active,
+                     CrtUser, CrtDate, UpdUser, UpdDate, VodUser, VodDate
+              FROM BILRG_AptServicePoint
+              WHERE LayananId = @layananId AND VodDate = '3000-01-01'
+              ORDER BY ServiceStage, ServicePointId
+              """;
         return conn.Query<PharmacyServicePointDto>(sql, new { layananId });
     }
 
@@ -114,8 +136,20 @@ public class PharmacyServicePointDal : IPharmacyServicePointDal
     {
         using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
         var sql = activeOnly
-            ? "SELECT * FROM BILRG_AptServicePoint WHERE Active = 1 AND VodDate = '3000-01-01' ORDER BY LayananId, ServiceStage, ServicePointId"
-            : "SELECT * FROM BILRG_AptServicePoint WHERE VodDate = '3000-01-01' ORDER BY LayananId, ServiceStage, ServicePointId";
+            ? """
+              SELECT ServicePointId, LayananId, DisplayName, QueuePrefix, ServiceStage, IntakeScope, Active,
+                     CrtUser, CrtDate, UpdUser, UpdDate, VodUser, VodDate
+              FROM BILRG_AptServicePoint
+              WHERE Active = 1 AND VodDate = '3000-01-01'
+              ORDER BY LayananId, ServiceStage, ServicePointId
+              """
+            : """
+              SELECT ServicePointId, LayananId, DisplayName, QueuePrefix, ServiceStage, IntakeScope, Active,
+                     CrtUser, CrtDate, UpdUser, UpdDate, VodUser, VodDate
+              FROM BILRG_AptServicePoint
+              WHERE VodDate = '3000-01-01'
+              ORDER BY LayananId, ServiceStage, ServicePointId
+              """;
         return conn.Query<PharmacyServicePointDto>(sql);
     }
 

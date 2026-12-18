@@ -83,7 +83,12 @@ public class PharmacyWorkstationDal : IPharmacyWorkstationDal
     {
         using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
         return conn.QueryFirstOrDefault<PharmacyWorkstationDto>(
-            "SELECT * FROM BILRG_AptWorkstation WHERE WorkstationId = @WorkstationId AND VodDate = '3000-01-01'",
+            """
+            SELECT WorkstationId, LayananId, WorkstationType, DisplayName, Active,
+                   CrtUser, CrtDate, UpdUser, UpdDate, VodUser, VodDate
+            FROM BILRG_AptWorkstation
+            WHERE WorkstationId = @WorkstationId AND VodDate = '3000-01-01'
+            """,
             new { key.WorkstationId })!;
     }
 
@@ -92,7 +97,9 @@ public class PharmacyWorkstationDal : IPharmacyWorkstationDal
         using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
         return conn.Query<PharmacyWorkstationDto>(
             """
-            SELECT * FROM BILRG_AptWorkstation
+            SELECT WorkstationId, LayananId, WorkstationType, DisplayName, Active,
+                   CrtUser, CrtDate, UpdUser, UpdDate, VodUser, VodDate
+            FROM BILRG_AptWorkstation
             WHERE VodDate = '3000-01-01'
               AND (@layananId IS NULL OR LayananId = @layananId)
               AND (@workstationType IS NULL OR WorkstationType = @workstationType)
