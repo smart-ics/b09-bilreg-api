@@ -208,4 +208,50 @@ public class LabComponentMasterUseCasesTest
         response.ReferenceRanges![0].RuleNo.Should().Be(1);
         response.ReferenceRanges[1].RuleNo.Should().Be(2);
     }
+
+    [Fact]
+    public async Task DeleteHandler_WhenUnusedAndNotSystem_DeletesComponent()
+    {
+        var model = LabComponentMasterModel.Create(
+            "MLC0099", "718-7", "CUSTOM", "Custom Test",
+            LabResultTypeEnum.Numeric, "g/dL", false, true);
+        _repoMock.Setup(r => r.LoadEntity(It.IsAny<ILabComponentMasterKey>())).Returns(MayBe.From(model));
+        _repoMock.Setup(r => r.IsUsed(It.IsAny<ILabComponentMasterKey>())).Returns(false);
+
+        var handler = new LabComponentMasterDeleteHandler(_repoMock.Object);
+        await handler.Handle(new LabComponentMasterDeleteCmd("MLC0099"), CancellationToken.None);
+
+        _repoMock.Verify(r => r.Delete(It.Is<ILabComponentMasterKey>(k => k.ComponentId == "MLC0099")), Times.Once);
+    }
+
+    [Fact]
+    public async Task DeleteHandler_WhenSystemComponent_ThrowsInvalidOperationException()
+    {
+        var model = LabComponentMasterModel.Create(
+            "MLC0001", "718-7", "HB", "Hemoglobin",
+            LabResultTypeEnum.Numeric, "g/dL", true, true);
+        _repoMock.Setup(r => r.LoadEntity(It.IsAny<ILabComponentMasterKey>())).Returns(MayBe.From(model));
+
+        var handler = new LabComponentMasterDeleteHandler(_repoMock.Object);
+        var act = () => handler.Handle(new LabComponentMasterDeleteCmd("MLC0001"), CancellationToken.None);
+
+        await act.Should().ThrowAsync<InvalidOperationException>();
+        _repoMock.Verify(r => r.Delete(It.IsAny<ILabComponentMasterKey>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task DeleteHandler_WhenUsed_ThrowsInvalidOperationException()
+    {
+        var model = LabComponentMasterModel.Create(
+            "MLC0099", "718-7", "CUSTOM", "Custom Test",
+            LabResultTypeEnum.Numeric, "g/dL", false, true);
+        _repoMock.Setup(r => r.LoadEntity(It.IsAny<ILabComponentMasterKey>())).Returns(MayBe.From(model));
+        _repoMock.Setup(r => r.IsUsed(It.IsAny<ILabComponentMasterKey>())).Returns(true);
+
+        var handler = new LabComponentMasterDeleteHandler(_repoMock.Object);
+        var act = () => handler.Handle(new LabComponentMasterDeleteCmd("MLC0099"), CancellationToken.None);
+
+        await act.Should().ThrowAsync<InvalidOperationException>();
+        _repoMock.Verify(r => r.Delete(It.IsAny<ILabComponentMasterKey>()), Times.Never);
+    }
 }

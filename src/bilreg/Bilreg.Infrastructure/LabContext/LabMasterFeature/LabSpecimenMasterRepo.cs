@@ -40,4 +40,14 @@ public class LabSpecimenMasterRepo : ILabSpecimenMasterRepo
     {
         return (_dal.ListData(search, isActive) ?? Enumerable.Empty<LabSpecimenMasterDto>()).Select(x => x.ToModel());
     }
+
+    public void Delete(ILabSpecimenKey key)
+    {
+        _dal.Delete(key);
+    }
+
+    public bool IsUsed(ILabSpecimenKey key)
+    {
+        return _dal.IsUsed(key);
+    }
 }

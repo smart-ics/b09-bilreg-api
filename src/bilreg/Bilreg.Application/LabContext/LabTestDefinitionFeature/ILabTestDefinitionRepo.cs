@@ -13,4 +13,6 @@ public interface ILabTestDefinitionRepo :
     bool HasActiveTarifConflict(string tarifId, string? excludeTestDefinitionId);
     string AllocateNextTestDefinitionId();
     IEnumerable<LabTestDefinitionListResponse> ListProjected(LabTestDefinitionListFilter filter);
+    void Delete(ILabTestDefinitionKey key);
+    bool IsUsed(ILabTestDefinitionKey key);
 }

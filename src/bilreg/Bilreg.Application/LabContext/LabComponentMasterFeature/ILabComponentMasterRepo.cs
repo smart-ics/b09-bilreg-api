@@ -12,4 +12,6 @@ public interface ILabComponentMasterRepo :
 {
     MayBe<LabComponentMasterModel> LoadByComponentCode(string componentCode);
     string AllocateNextComponentId();
+    void Delete(ILabComponentMasterKey key);
+    bool IsUsed(ILabComponentMasterKey key);
 }

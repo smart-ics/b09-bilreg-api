@@ -11,4 +11,5 @@ public interface ILabSpecimenMasterDal :
     IListData<LabSpecimenMasterDto>
 {
     IEnumerable<LabSpecimenMasterDto> ListData(string? search, bool? isActive = null);
+    bool IsUsed(ILabSpecimenKey key);
 }

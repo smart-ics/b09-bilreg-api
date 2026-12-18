@@ -63,6 +63,13 @@ public class LabComponentMasterController : ControllerBase
         var response = await _mediator.Send(cmd);
         return Ok(new JSendOk(response));
     }
+
+    [HttpDelete("components/{componentId}")]
+    public async Task<IActionResult> DeleteComponent(string componentId)
+    {
+        await _mediator.Send(new LabComponentMasterDeleteCmd(componentId));
+        return Ok(new JSendOk("Done"));
+    }
 }
 
 public record LabComponentMasterUpdateBody(

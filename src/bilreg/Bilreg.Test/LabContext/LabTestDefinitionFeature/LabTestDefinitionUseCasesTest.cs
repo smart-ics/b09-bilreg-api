@@ -275,4 +275,51 @@ public class LabTestDefinitionUseCasesTest
         result.Components[0].ReferenceRangeOverrides![0].Gender.Should().Be("Female");
         result.Components[0].ReferenceRangeOverrides[0].CritLow.Should().Be(7.0m);
     }
+
+    [Fact]
+    public async Task DeleteHandler_WhenUnused_DeletesDefinition()
+    {
+        var model = LabTestDefinitionModel.CreateNew(
+            "LTD0012", "TR1", "T01", "Tarif HB", "HB", "Hemoglobin", "Darah",
+            VacutainerTypeEnum.Edta, true, "admin", FixedNow,
+            [new LabTestComponentModel(1, "MLC0001", "", true, true)],
+            new Dictionary<string, LabComponentMasterModel>
+            {
+                ["MLC0001"] = new("MLC0001", null, "HB", "Hemoglobin", LabResultTypeEnum.Numeric, "g/dL", true, true)
+            });
+
+        _definitionRepoMock.Setup(r => r.LoadEntity(It.Is<ILabTestDefinitionKey>(k => k.TestDefinitionId == "LTD0012")))
+            .Returns(MayBe.From(model));
+        _definitionRepoMock.Setup(r => r.IsUsed(It.Is<ILabTestDefinitionKey>(k => k.TestDefinitionId == "LTD0012")))
+            .Returns(false);
+
+        var sut = new LabTestDefinitionDeleteHandler(_definitionRepoMock.Object);
+        await sut.Handle(new LabTestDefinitionDeleteCmd("LTD0012"), CancellationToken.None);
+
+        _definitionRepoMock.Verify(r => r.Delete(It.Is<ILabTestDefinitionKey>(k => k.TestDefinitionId == "LTD0012")), Times.Once);
+    }
+
+    [Fact]
+    public async Task DeleteHandler_WhenUsed_ThrowsInvalidOperationException()
+    {
+        var model = LabTestDefinitionModel.CreateNew(
+            "LTD0012", "TR1", "T01", "Tarif HB", "HB", "Hemoglobin", "Darah",
+            VacutainerTypeEnum.Edta, true, "admin", FixedNow,
+            [new LabTestComponentModel(1, "MLC0001", "", true, true)],
+            new Dictionary<string, LabComponentMasterModel>
+            {
+                ["MLC0001"] = new("MLC0001", null, "HB", "Hemoglobin", LabResultTypeEnum.Numeric, "g/dL", true, true)
+            });
+
+        _definitionRepoMock.Setup(r => r.LoadEntity(It.Is<ILabTestDefinitionKey>(k => k.TestDefinitionId == "LTD0012")))
+            .Returns(MayBe.From(model));
+        _definitionRepoMock.Setup(r => r.IsUsed(It.Is<ILabTestDefinitionKey>(k => k.TestDefinitionId == "LTD0012")))
+            .Returns(true);
+
+        var sut = new LabTestDefinitionDeleteHandler(_definitionRepoMock.Object);
+        var act = () => sut.Handle(new LabTestDefinitionDeleteCmd("LTD0012"), CancellationToken.None);
+
+        await act.Should().ThrowAsync<InvalidOperationException>();
+        _definitionRepoMock.Verify(r => r.Delete(It.IsAny<ILabTestDefinitionKey>()), Times.Never);
+    }
 }

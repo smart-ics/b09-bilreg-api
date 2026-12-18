@@ -117,6 +117,16 @@ public class LabTestDefinitionRepo : ILabTestDefinitionRepo
     public bool HasActiveTarifConflict(string tarifId, string? excludeTestDefinitionId) =>
         _definitionDal.GetActiveByTarifId(tarifId, excludeTestDefinitionId) is not null;
 
+    public void Delete(ILabTestDefinitionKey key)
+    {
+        _refRangeDal?.Delete(key);
+        _componentDal.Delete(key);
+        _definitionDal.Delete(key);
+    }
+
+    public bool IsUsed(ILabTestDefinitionKey key) =>
+        _definitionDal.IsUsed(key);
+
     public string AllocateNextTestDefinitionId()
     {
         var maxId = _definitionDal.GetMaxTestDefinitionId();

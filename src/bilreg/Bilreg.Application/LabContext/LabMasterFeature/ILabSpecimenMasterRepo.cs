@@ -9,4 +9,6 @@ public interface ILabSpecimenMasterRepo :
     IListData<LabSpecimenMasterModel>
 {
     IEnumerable<LabSpecimenMasterModel> ListData(string? search, bool? isActive = null);
+    void Delete(ILabSpecimenKey key);
+    bool IsUsed(ILabSpecimenKey key);
 }
