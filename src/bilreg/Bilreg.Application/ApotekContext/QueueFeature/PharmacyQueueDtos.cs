@@ -296,3 +296,17 @@ public record UpdateLoketServicePointsReq(
 
 #endregion
 
+#region Loket List DTOs
+
+/// <summary>
+/// Proyeksi identitas loket fisik farmasi untuk daftar konfigurasi workstation.
+/// Field sesi volatil (antrian, noUrut, claimState, rowVersion, timestamp) sengaja tidak termasuk.
+/// </summary>
+public record PharmacyLoketListItemResponse(
+    string LoketKey,
+    string DisplayName,
+    LoketTypeEnum LoketType,
+    string LayananId);
+
+#endregion
+

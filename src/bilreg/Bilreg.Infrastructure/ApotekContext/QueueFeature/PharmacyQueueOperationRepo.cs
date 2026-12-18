@@ -56,6 +56,20 @@ public sealed class PharmacyQueueOperationRepo : IPharmacyQueueOperationRepo
         return dtos.Select(d => d.ToSession()).ToList();
     }
 
+    public IReadOnlyList<PharmacyLoketSession> ListLoket()
+    {
+        const string sql = """
+            SELECT LoketKey, LoketType, DisplayName, LayananId, AntrianId, NoUrut,
+                   ClaimState, IsActive, AnnouncementVersion, CalledAt, ServiceStartedAt, ReleasedAt, RowVersion
+            FROM BILRG_AptLoketCurrentCall
+            ORDER BY LoketType, LoketKey;
+            """;
+
+        using var c = Open();
+        var dtos = c.Query<AptLoketCurrentCallDto>(sql);
+        return dtos.Select(d => d.ToSession()).ToList();
+    }
+
     public bool TryCallLoket(
         string loketKey,
         string antrianId,

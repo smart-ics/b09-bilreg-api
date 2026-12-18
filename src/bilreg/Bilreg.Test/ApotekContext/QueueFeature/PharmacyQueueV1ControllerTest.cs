@@ -142,6 +142,18 @@ public class PharmacyQueueV1ControllerTest
         auth!.Policy.Should().Be(Bilreg.Api.Authorization.ApotekConfigPolicies.PolicyName);
     }
 
+    [Fact]
+    public void ListLoketsEndpoint_UsesLoketsCollectionRoute_And_InheritsControllerAuthorization()
+    {
+        var method = typeof(PharmacyQueueV1Controller)
+            .GetMethod(nameof(PharmacyQueueV1Controller.ListLokets));
+
+        method.Should().NotBeNull();
+        method!.GetCustomAttribute<HttpGetAttribute>().Should().NotBeNull();
+        method.GetCustomAttribute<HttpGetAttribute>()!.Template.Should().Be("lokets");
+        method.GetCustomAttribute<AllowAnonymousAttribute>().Should().BeNull();
+    }
+
     #endregion
 
     #region 2. Functional Endpoint Delegation Tests
@@ -651,6 +663,34 @@ public class PharmacyQueueV1ControllerTest
         var act = () => _sut.GetLoketServicePoints("");
         await act.Should().ThrowAsync<ApotekDomainException>()
             .WithMessage("*Loket Key wajib diisi*");
+    }
+
+    [Fact]
+    public async Task ListLokets_WhenValid_DispatchesQueryAndReturnsJSendOk()
+    {
+        // Arrange
+        ListLoketsQry? capturedQry = null;
+        var expectedItems = new List<PharmacyLoketListItemResponse>
+        {
+            new("APT-RCV-01", "Loket Penerimaan 1", LoketTypeEnum.PenerimaanResep, "LYAPT"),
+            new("APT-SRH-01", "Loket Serah 1", LoketTypeEnum.SerahObat, "LYAPT")
+        };
+
+        _mediator
+            .Setup(x => x.Send(It.IsAny<ListLoketsQry>(), It.IsAny<CancellationToken>()))
+            .Callback<IRequest<IReadOnlyList<PharmacyLoketListItemResponse>>, CancellationToken>((req, _) =>
+                capturedQry = (ListLoketsQry)req)
+            .ReturnsAsync(expectedItems);
+
+        // Act
+        var result = await _sut.ListLokets();
+
+        // Assert
+        var ok = result.Should().BeOfType<OkObjectResult>().Subject;
+        var jsend = ok.Value.Should().BeOfType<JSendOk>().Subject;
+        jsend.data.Should().BeEquivalentTo(expectedItems);
+
+        capturedQry.Should().NotBeNull();
     }
 
     [Fact]

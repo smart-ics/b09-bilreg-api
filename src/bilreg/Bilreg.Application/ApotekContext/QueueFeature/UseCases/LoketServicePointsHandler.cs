@@ -37,6 +37,12 @@ public record GetLoketServicePointsQry(string LoketKey) : IRequest<LoketServiceP
 /// </summary>
 public record GetLoketStatusQry(string LoketKey) : IRequest<PharmacyLoketStatusResponse>;
 
+/// <summary>
+/// Query membaca daftar identitas seluruh loket fisik farmasi untuk konfigurasi workstation.
+/// Tidak menerima parameter; mengembalikan proyeksi identitas berurutan LoketType, LoketKey.
+/// </summary>
+public record ListLoketsQry : IRequest<IReadOnlyList<PharmacyLoketListItemResponse>>;
+
 #endregion
 
 #region Handlers
@@ -210,6 +216,37 @@ public class GetLoketStatusQryHandler
             RowVersion: loket.RowVersion);
 
         return Task.FromResult(response);
+    }
+}
+
+/// <summary>
+/// Handler untuk query daftar identitas seluruh loket fisik farmasi.
+/// Read-only: mendelegasikan ke repository dan memetakan sesi menjadi proyeksi identitas, tanpa penerbitan, audit, atau logika row-version.
+/// </summary>
+public class ListLoketsQryHandler
+    : IRequestHandler<ListLoketsQry, IReadOnlyList<PharmacyLoketListItemResponse>>
+{
+    private readonly IPharmacyQueueOperationRepo _operations;
+
+    public ListLoketsQryHandler(IPharmacyQueueOperationRepo operations)
+    {
+        _operations = operations;
+    }
+
+    public Task<IReadOnlyList<PharmacyLoketListItemResponse>> Handle(
+        ListLoketsQry request,
+        CancellationToken cancellationToken)
+    {
+        IReadOnlyList<PharmacyLoketListItemResponse> items = _operations
+            .ListLoket()
+            .Select(s => new PharmacyLoketListItemResponse(
+                s.LoketKey,
+                s.DisplayName,
+                s.LoketType,
+                s.LayananId))
+            .ToList();
+
+        return Task.FromResult(items);
     }
 }
 

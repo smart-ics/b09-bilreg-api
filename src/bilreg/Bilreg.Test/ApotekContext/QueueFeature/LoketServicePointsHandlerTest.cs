@@ -37,6 +37,9 @@ public class LoketServicePointsHandlerTest
     private GetLoketServicePointsQryHandler CreateGetHandler()
         => new(_loketServicePoints.Object, _operations.Object);
 
+    private ListLoketsQryHandler CreateListLoketsHandler()
+        => new(_operations.Object);
+
     private static PharmacyLoketSession CreateLoketSession(string loketKey = "APT-RCV-01", string depoId = "LYAPT")
         => new(
             LoketKey: loketKey,
@@ -166,6 +169,46 @@ public class LoketServicePointsHandlerTest
         result.LoketKey.Should().Be("APT-RCV-01");
         result.ServicePointIds.Should().ContainSingle().Which.Should().Be("SP-FAR-BPJS");
         result.RowVersion.Should().BeEquivalentTo(_tokenV1);
+    }
+
+    #endregion
+
+    #region ListLokets Tests
+
+    [Fact]
+    public async Task ListLokets_ReturnsIdentityProjection_PreservingOrder()
+    {
+        var reception = CreateLoketSession("APT-RCV-01", "LYAPT");
+        var handover = CreateLoketSession("APT-SRH-01", "LYAPT")
+            with { LoketType = LoketTypeEnum.SerahObat, DisplayName = "Loket Serah 1" };
+
+        _operations.Setup(x => x.ListLoket()).Returns([reception, handover]);
+
+        var sut = CreateListLoketsHandler();
+
+        var result = await sut.Handle(new ListLoketsQry(), CancellationToken.None);
+
+        result.Should().HaveCount(2);
+        result[0].LoketKey.Should().Be("APT-RCV-01");
+        result[0].DisplayName.Should().Be("Loket Penerimaan 1");
+        result[0].LoketType.Should().Be(LoketTypeEnum.PenerimaanResep);
+        result[0].LayananId.Should().Be("LYAPT");
+        result[1].LoketKey.Should().Be("APT-SRH-01");
+        result[1].DisplayName.Should().Be("Loket Serah 1");
+        result[1].LoketType.Should().Be(LoketTypeEnum.SerahObat);
+        result[1].LayananId.Should().Be("LYAPT");
+    }
+
+    [Fact]
+    public async Task ListLokets_ReturnsEmptyList_When_NoLokets()
+    {
+        _operations.Setup(x => x.ListLoket()).Returns(Array.Empty<PharmacyLoketSession>());
+
+        var sut = CreateListLoketsHandler();
+
+        var result = await sut.Handle(new ListLoketsQry(), CancellationToken.None);
+
+        result.Should().BeEmpty();
     }
 
     #endregion

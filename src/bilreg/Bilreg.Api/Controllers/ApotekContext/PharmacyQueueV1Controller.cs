@@ -436,6 +436,18 @@ public class PharmacyQueueV1Controller : ControllerBase
     }
 
     /// <summary>
+    /// GET /api/v1/pharmacy-queue/lokets: Mengembalikan daftar identitas seluruh loket fisik farmasi
+    /// untuk konfigurasi workstation (proyeksi statis loketKey, displayName, loketType, layananId).
+    /// Tidak menerima parameter query.
+    /// </summary>
+    [HttpGet("lokets")]
+    public async Task<IActionResult> ListLokets()
+    {
+        var result = await _mediator.Send(new ListLoketsQry());
+        return Ok(new JSendOk(result));
+    }
+
+    /// <summary>
     /// GET /api/v1/pharmacy-queue/lokets/{loketKey}: Membaca status sesi pemanggilan terkini pada suatu loket fisik farmasi.
     /// </summary>
     [HttpGet("lokets/{loketKey}")]

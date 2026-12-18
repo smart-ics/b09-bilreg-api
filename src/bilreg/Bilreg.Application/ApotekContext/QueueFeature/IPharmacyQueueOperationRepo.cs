@@ -37,6 +37,11 @@ public interface IPharmacyQueueOperationRepo
     IReadOnlyList<PharmacyLoketSession> ListLoketByDepo(string LayananId);
 
     /// <summary>
+    /// Mengambil identitas seluruh loket fisik farmasi terdaftar untuk daftar konfigurasi workstation.
+    /// </summary>
+    IReadOnlyList<PharmacyLoketSession> ListLoket();
+
+    /// <summary>
     /// Mencoba mengklaim pemanggilan nomor tiket antrean ke loket fisik farmasi dengan proteksi token ROWVERSION.
     /// </summary>
     bool TryCallLoket(
