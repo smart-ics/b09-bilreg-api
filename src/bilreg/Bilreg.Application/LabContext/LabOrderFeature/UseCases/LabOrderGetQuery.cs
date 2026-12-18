@@ -127,7 +127,11 @@ public record LabOrderItemComponentResponse(
     string? LoincCode = null,
     string? LoincScale = null,
     IReadOnlyList<string>? OptionChoices = null,
-    IReadOnlyList<LabComponentTerminologyOptionResponse>? TerminologyOptions = null);
+    IReadOnlyList<LabComponentTerminologyOptionResponse>? TerminologyOptions = null,
+    decimal? RefRangeLow = null,
+    decimal? RefRangeHigh = null,
+    decimal? CritLow = null,
+    decimal? CritHigh = null);
 
 public class LabOrderGetHandler : IRequestHandler<LabOrderGetQuery, LabOrderGetResponse>
 {
@@ -242,7 +246,11 @@ public class LabOrderGetHandler : IRequestHandler<LabOrderGetQuery, LabOrderGetR
                 string.IsNullOrWhiteSpace(x.LoincCode) ? master?.LoincCode : x.LoincCode,
                 x.LoincScale?.ToString() ?? master?.LoincScale?.ToString(),
                 optionChoices,
-                terminologyOptions);
+                terminologyOptions,
+                x.RefRangeLow,
+                x.RefRangeHigh,
+                x.CritLow,
+                x.CritHigh);
         }).ToList();
 
         var response = new LabOrderGetResponse(

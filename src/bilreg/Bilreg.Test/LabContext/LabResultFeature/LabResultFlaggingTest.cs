@@ -66,4 +66,62 @@ public class LabResultFlaggingTest
         LabResultFlagging.Compute(LabResultTypeEnum.Narrative, 0m, "Positif", "Positif", "Negatif")
             .Should().Be(LabResultFlagEnum.Normal);
     }
+
+    [Theory]
+    [InlineData(6.9, 13.0, 17.0, 7.0, 20.0, LabResultFlagEnum.Critical)]
+    [InlineData(7.0, 13.0, 17.0, 7.0, 20.0, LabResultFlagEnum.Low)]
+    [InlineData(12.9, 13.0, 17.0, 7.0, 20.0, LabResultFlagEnum.Low)]
+    [InlineData(13.0, 13.0, 17.0, 7.0, 20.0, LabResultFlagEnum.Normal)]
+    [InlineData(17.0, 13.0, 17.0, 7.0, 20.0, LabResultFlagEnum.Normal)]
+    [InlineData(17.1, 13.0, 17.0, 7.0, 20.0, LabResultFlagEnum.High)]
+    [InlineData(20.0, 13.0, 17.0, 7.0, 20.0, LabResultFlagEnum.High)]
+    [InlineData(20.1, 13.0, 17.0, 7.0, 20.0, LabResultFlagEnum.Critical)]
+    public void Compute_StructuredBounds_EvaluatesCriticalThenNormal(
+        decimal value,
+        decimal refLow,
+        decimal refHigh,
+        decimal critLow,
+        decimal critHigh,
+        LabResultFlagEnum expected)
+    {
+        LabResultFlagging.Compute(
+                LabResultTypeEnum.Numeric,
+                value,
+                null,
+                null,
+                "ignored-when-structured",
+                refLow,
+                refHigh,
+                critLow,
+                critHigh)
+            .Should().Be(expected);
+    }
+
+    [Fact]
+    public void Compute_NullStructuredNormalBounds_FallsBackToTextParsing()
+    {
+        LabResultFlagging.Compute(
+                LabResultTypeEnum.Numeric,
+                18.0m,
+                null,
+                null,
+                "13.0 - 17.0",
+                null,
+                null,
+                7.0m,
+                20.0m)
+            .Should().Be(LabResultFlagEnum.High);
+
+        LabResultFlagging.Compute(
+                LabResultTypeEnum.Numeric,
+                21.0m,
+                null,
+                null,
+                "13.0 - 17.0",
+                null,
+                null,
+                7.0m,
+                20.0m)
+            .Should().Be(LabResultFlagEnum.Critical);
+    }
 }

@@ -59,7 +59,11 @@ public record LabResultItemView(
     string? LoincScale = null,
     string? ResultTerminologyCode = null,
     IReadOnlyList<string>? OptionChoices = null,
-    IReadOnlyList<LabComponentTerminologyOptionResponse>? TerminologyOptions = null);
+    IReadOnlyList<LabComponentTerminologyOptionResponse>? TerminologyOptions = null,
+    decimal? RefRangeLow = null,
+    decimal? RefRangeHigh = null,
+    decimal? CritLow = null,
+    decimal? CritHigh = null);
 
 public class LabResultGetHandler : IRequestHandler<LabResultGetQuery, LabResultView>
 {
@@ -163,7 +167,11 @@ public class LabResultGetHandler : IRequestHandler<LabResultGetQuery, LabResultV
                             x.LoincScale?.ToString(),
                             x.ResultTerminologyCode,
                             optionChoices,
-                            terminologyOptions);
+                            terminologyOptions,
+                            x.RefRangeLow,
+                            x.RefRangeHigh,
+                            x.CritLow,
+                            x.CritHigh);
                     }).ToList(),
                     m.ExpertiseNote ?? string.Empty,
                     m.CriticalNote ?? string.Empty,

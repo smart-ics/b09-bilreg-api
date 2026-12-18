@@ -34,6 +34,11 @@ public class LabTestResolutionService : ILabTestResolutionService
     }
 
     public IReadOnlyList<ResolvedLabOrderLine> ResolveByTarifItems(IEnumerable<LabOrderTarifItemInput> items)
+        => ResolveByTarifItems(items, new LabPatientDemographics(null, new DateTime(3000, 1, 1), DateTime.Today));
+
+    public IReadOnlyList<ResolvedLabOrderLine> ResolveByTarifItems(
+        IEnumerable<LabOrderTarifItemInput> items,
+        LabPatientDemographics demographics)
     {
         var inputList = items?.ToList() ?? [];
         if (inputList.Count == 0)
@@ -89,6 +94,13 @@ public class LabTestResolutionService : ILabTestResolutionService
                 .Select(line =>
                 {
                     var master = catalog[line.ComponentId];
+                    var resolvedRange = LabReferenceRangeResolver.Resolve(
+                        master,
+                        line,
+                        demographics?.Gender,
+                        demographics?.BirthDate ?? new DateTime(3000, 1, 1),
+                        demographics?.OrderTimestamp ?? DateTime.Today);
+
                     return new LabOrderItemComponentModel(
                         ItemNo: 0,
                         ComponentNo: 0,
@@ -97,11 +109,15 @@ public class LabTestResolutionService : ILabTestResolutionService
                         ComponentName: master.ComponentName,
                         ResultType: (int)master.ResultType,
                         Unit: master.DefaultUnit,
-                        ReferenceRangeText: line.ReferenceRangeOverride,
+                        ReferenceRangeText: resolvedRange.ReferenceRangeText,
                         SequenceNo: line.SequenceNo,
                         IsMandatory: line.IsMandatory,
                         LoincCode: master.LoincCode,
-                        LoincScale: master.LoincScale);
+                        LoincScale: master.LoincScale,
+                        RefRangeLow: resolvedRange.RefRangeLow,
+                        RefRangeHigh: resolvedRange.RefRangeHigh,
+                        CritLow: resolvedRange.CritLow,
+                        CritHigh: resolvedRange.CritHigh);
                 })
                 .ToList();
 

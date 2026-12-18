@@ -40,7 +40,9 @@ public record LabComponentMasterDto(
             VodDate: new DateTime(3000, 1, 1),
             LoincScale: model.LoincScale?.ToString());
 
-    public LabComponentMasterModel ToModel(IEnumerable<LabComponentOptionModel>? options = null)
+    public LabComponentMasterModel ToModel(
+        IEnumerable<LabComponentOptionModel>? options = null,
+        IEnumerable<LabReferenceRangeRuleModel>? referenceRanges = null)
     {
         LoincScaleEnum? scale = null;
         if (!string.IsNullOrWhiteSpace(LoincScale)
@@ -61,6 +63,7 @@ public record LabComponentMasterDto(
             isActive: IsActive,
             componentNameIndonesia: ComponentNameIndonesia,
             loincScale: scale,
-            options: options);
+            options: options,
+            referenceRanges: referenceRanges);
     }
 }

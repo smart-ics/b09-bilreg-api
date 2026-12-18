@@ -92,7 +92,13 @@ public class LabOrderCreateFromEmrHandler : IRequestHandler<LabOrderCreateFromEm
                 .ToList();
             var targetOrders = activeExistingOrders.Count > 0 ? activeExistingOrders : existingOrders;
 
-            var incomingLines = LabOrderCreateHelper.MapResolvedLines(_resolutionService.ResolveByTarifItems(request.Items));
+            var refOrder = targetOrders[0];
+            var existingDemographics = new LabPatientDemographics(
+                refOrder.Patient.Gender,
+                refOrder.Patient.BirthDate,
+                _tglJamProvider.Now);
+            var incomingLines = LabOrderCreateHelper.MapResolvedLines(
+                _resolutionService.ResolveByTarifItems(request.Items, existingDemographics));
             var incomingUrgency = (LabOrderUrgencyEnum)request.Urgency;
 
             if (IsPayloadUnchanged(targetOrders, incomingLines, incomingUrgency, request.ClinicalNote))
@@ -172,7 +178,12 @@ public class LabOrderCreateFromEmrHandler : IRequestHandler<LabOrderCreateFromEm
             birthDateYmd,
             gender,
             audit.Timestamp);
-        var lines = LabOrderCreateHelper.MapResolvedLines(_resolutionService.ResolveByTarifItems(request.Items));
+        var demographics = new LabPatientDemographics(
+            snapshot.Gender,
+            snapshot.BirthDate,
+            audit.Timestamp);
+        var lines = LabOrderCreateHelper.MapResolvedLines(
+            _resolutionService.ResolveByTarifItems(request.Items, demographics));
 
         // 3. Deteksi tes duplikat 24 jam (EX-05)
         CheckDuplicates(patientId, lines, request.AllowDuplicateConfirmation, excludedOrderIds: null);

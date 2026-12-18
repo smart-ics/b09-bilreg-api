@@ -363,4 +363,68 @@ public class LabResultIngestFromLisHandlerTest
         _orderRepo.Verify(x => x.SaveChanges(It.IsAny<LabOrderModel>()), Times.Never);
         _resultRepo.Verify(x => x.SaveChanges(It.IsAny<LabResultDocumentModel>()), Times.Never);
     }
+
+    [Fact]
+    public async Task Handle_WhenLisFlagEmpty_UsesStructuredBoundsForCriticalFlagAndPreservesBounds()
+    {
+        var comp = new LabOrderItemComponentModel(
+            1, 1, "MLC0001", "HB", "Hemoglobin", (int)LabResultTypeEnum.Numeric,
+            "g/dL", "13.0 - 17.0", 1, true,
+            RefRangeLow: 13.0m, RefRangeHigh: 17.0m, CritLow: 7.0m, CritHigh: 20.0m);
+        var order = CreateChargedOrderWithComponents("LAB00000010", comp);
+
+        _orderRepo.Setup(x => x.LoadEntity(It.IsAny<ILabOrderKey>())).Returns(MayBe.From(order));
+        _resultRepo.Setup(x => x.LoadByOrderId(order.OrderId)).Returns(MayBe<LabResultDocumentModel>.None);
+
+        var cmd = new LabResultIngestFromLisCmd(
+            order.OrderId,
+            "LIS-CRIT-01",
+            "Dr. Validator LIS",
+            new DateTime(2026, 6, 1, 10, 0, 0),
+            [
+                new LabResultIngestItemDto("HB", "6.2", "g/dL", "", "")
+            ]);
+
+        await _sut.Handle(cmd, CancellationToken.None);
+
+        _resultRepo.Verify(x => x.SaveChanges(It.Is<LabResultDocumentModel>(r =>
+            r.Items.Count == 1 &&
+            r.Items[0].FlagStatus == LabResultFlagEnum.Critical &&
+            r.Items[0].ReferenceRangeText == "13.0 - 17.0" &&
+            r.Items[0].RefRangeLow == 13.0m &&
+            r.Items[0].RefRangeHigh == 17.0m &&
+            r.Items[0].CritLow == 7.0m &&
+            r.Items[0].CritHigh == 20.0m)), Times.Once);
+    }
+
+    [Fact]
+    public async Task Handle_WhenLisFlagProvided_PreservesLisFlagAndReferenceRangeTextPriority()
+    {
+        var comp = new LabOrderItemComponentModel(
+            1, 1, "MLC0001", "HB", "Hemoglobin", (int)LabResultTypeEnum.Numeric,
+            "g/dL", "13.0 - 17.0", 1, true,
+            RefRangeLow: 13.0m, RefRangeHigh: 17.0m, CritLow: 7.0m, CritHigh: 20.0m);
+        var order = CreateChargedOrderWithComponents("LAB00000011", comp);
+
+        _orderRepo.Setup(x => x.LoadEntity(It.IsAny<ILabOrderKey>())).Returns(MayBe.From(order));
+        _resultRepo.Setup(x => x.LoadByOrderId(order.OrderId)).Returns(MayBe<LabResultDocumentModel>.None);
+
+        var cmd = new LabResultIngestFromLisCmd(
+            order.OrderId,
+            "LIS-PRIO-01",
+            "Dr. Validator LIS",
+            new DateTime(2026, 6, 1, 10, 0, 0),
+            [
+                new LabResultIngestItemDto("HB", "6.2", "g/dL", "12.0 - 16.0", "L")
+            ]);
+
+        await _sut.Handle(cmd, CancellationToken.None);
+
+        _resultRepo.Verify(x => x.SaveChanges(It.Is<LabResultDocumentModel>(r =>
+            r.Items.Count == 1 &&
+            r.Items[0].FlagStatus == LabResultFlagEnum.Low &&
+            r.Items[0].ReferenceRangeText == "12.0 - 16.0" &&
+            r.Items[0].RefRangeLow == 13.0m &&
+            r.Items[0].CritLow == 7.0m)), Times.Once);
+    }
 }

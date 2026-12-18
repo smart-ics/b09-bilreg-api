@@ -51,8 +51,13 @@ public class LabOrderUpdateHandler : IRequestHandler<LabOrderUpdateCmd, LabOrder
             throw new InvalidOperationException(
                 $"LabOrder {order.OrderId} berstatus {order.LabOrderStatus}; update hanya diperbolehkan dari Ordered.");
 
+        var occurredAt = _tglJamProvider.Now;
+        var demographics = new LabPatientDemographics(
+            order.Patient.Gender,
+            order.Patient.BirthDate,
+            occurredAt);
         var resolvedLines = LabOrderCreateHelper.MapResolvedLines(
-            _resolutionService.ResolveByTarifItems(request.Items));
+            _resolutionService.ResolveByTarifItems(request.Items, demographics));
 
         // Deteksi tes duplikat 24 jam (EX-05), mengecualikan order yang sedang diedit
         if (_labOrderDal is not null)
@@ -89,7 +94,6 @@ public class LabOrderUpdateHandler : IRequestHandler<LabOrderUpdateCmd, LabOrder
             }
         }
 
-        var occurredAt = _tglJamProvider.Now;
         order.UpdateItems(
             resolvedLines,
             request.Urgency,

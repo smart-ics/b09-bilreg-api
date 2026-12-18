@@ -19,4 +19,8 @@ public record LabResultScaffoldLine(
     string? LoincCode = null,
     LoincScaleEnum? LoincScale = null,
     string? SnomedSpecimenCode = null,
-    IReadOnlyList<LabComponentOptionModel>? Options = null);
+    IReadOnlyList<LabComponentOptionModel>? Options = null,
+    decimal? RefRangeLow = null,
+    decimal? RefRangeHigh = null,
+    decimal? CritLow = null,
+    decimal? CritHigh = null);

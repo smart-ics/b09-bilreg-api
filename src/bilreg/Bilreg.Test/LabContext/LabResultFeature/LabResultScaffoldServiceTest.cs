@@ -348,4 +348,33 @@ public class LabResultScaffoldServiceTest
         captures[1].ComponentId.Should().Be("MLC0002");
         captures[1].IsValueFilled.Should().BeFalse();
     }
+
+    [Fact]
+    public void BuildFromOrder_And_BuildCaptures_PropagateStructuredReferenceRangeBounds()
+    {
+        var item = LabOrderTestSupport.SampleItem("LTD001", "HB", "Hemoglobin");
+        var comp = new LabOrderItemComponentModel(
+            1, 1, "MLC0001", "HB", "Hemoglobin", (int)LabResultTypeEnum.Numeric,
+            "g/dL", "13.0 - 17.0", 1, true,
+            RefRangeLow: 13.0m, RefRangeHigh: 17.0m, CritLow: 7.0m, CritHigh: 20.0m);
+        var order = LabOrderTestSupport.CreateEmrOrder(lines: [LabOrderTestSupport.ResolvedLine(item, [comp])]);
+
+        var scaffold = _sut.BuildFromOrder(order);
+
+        scaffold.Should().ContainSingle();
+        scaffold[0].RefRangeLow.Should().Be(13.0m);
+        scaffold[0].RefRangeHigh.Should().Be(17.0m);
+        scaffold[0].CritLow.Should().Be(7.0m);
+        scaffold[0].CritHigh.Should().Be(20.0m);
+
+        var captures = _sut.BuildCaptures(
+            scaffold,
+            [new LabResultRecordValueDto("MLC0001", "6.5")]);
+
+        captures.Should().ContainSingle();
+        captures[0].RefRangeLow.Should().Be(13.0m);
+        captures[0].RefRangeHigh.Should().Be(17.0m);
+        captures[0].CritLow.Should().Be(7.0m);
+        captures[0].CritHigh.Should().Be(20.0m);
+    }
 }

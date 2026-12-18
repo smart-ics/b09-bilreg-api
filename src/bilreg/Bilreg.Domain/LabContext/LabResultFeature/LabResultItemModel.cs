@@ -22,4 +22,8 @@ public record LabResultItemModel(
     bool IsValueFilled = true,
     string? LoincCode = null,
     LoincScaleEnum? LoincScale = null,
-    string? ResultTerminologyCode = null);
+    string? ResultTerminologyCode = null,
+    decimal? RefRangeLow = null,
+    decimal? RefRangeHigh = null,
+    decimal? CritLow = null,
+    decimal? CritHigh = null);

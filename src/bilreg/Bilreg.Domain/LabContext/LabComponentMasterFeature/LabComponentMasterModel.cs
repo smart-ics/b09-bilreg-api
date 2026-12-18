@@ -7,6 +7,7 @@ namespace Bilreg.Domain.LabContext.LabComponentMasterFeature;
 public record LabComponentMasterModel : ILabComponentMasterKey
 {
     private readonly List<LabComponentOptionModel> _options;
+    private readonly List<LabReferenceRangeRuleModel> _referenceRanges;
 
     #region CREATION
 
@@ -21,7 +22,8 @@ public record LabComponentMasterModel : ILabComponentMasterKey
         bool isActive,
         string? componentNameIndonesia = null,
         LoincScaleEnum? loincScale = null,
-        IEnumerable<LabComponentOptionModel>? options = null)
+        IEnumerable<LabComponentOptionModel>? options = null,
+        IEnumerable<LabReferenceRangeRuleModel>? referenceRanges = null)
     {
         Guard.Against.NullOrWhiteSpace(componentId, nameof(componentId));
         Guard.Against.NullOrWhiteSpace(componentCode, nameof(componentCode));
@@ -35,6 +37,9 @@ public record LabComponentMasterModel : ILabComponentMasterKey
             throw new InvalidOperationException(
                 "LAB_DUPLICATE_OPTION_SEQUENCE: Option SequenceNo must be unique within a LabComponentMaster.");
 
+        var referenceRangeList = referenceRanges?.ToList() ?? [];
+        LabReferenceRangeRuleModel.ValidateRules(referenceRangeList);
+
         ComponentId = componentId;
         LoincCode = string.IsNullOrWhiteSpace(loincCode) ? null : loincCode.Trim();
         LoincScale = loincScale;
@@ -46,6 +51,7 @@ public record LabComponentMasterModel : ILabComponentMasterKey
         IsSystem = isSystem;
         IsActive = isActive;
         _options = optionList;
+        _referenceRanges = referenceRangeList;
     }
 
     public static LabComponentMasterModel Default =>
@@ -65,7 +71,8 @@ public record LabComponentMasterModel : ILabComponentMasterKey
         bool isActive,
         string? componentNameIndonesia = null,
         LoincScaleEnum? loincScale = null,
-        IEnumerable<LabComponentOptionModel>? options = null)
+        IEnumerable<LabComponentOptionModel>? options = null,
+        IEnumerable<LabReferenceRangeRuleModel>? referenceRanges = null)
         => new(
             componentId,
             loincCode,
@@ -77,7 +84,8 @@ public record LabComponentMasterModel : ILabComponentMasterKey
             isActive,
             componentNameIndonesia,
             loincScale,
-            options);
+            options,
+            referenceRanges);
 
     public LabComponentMasterModel ApplyUpdate(
         string? loincCode,
@@ -89,7 +97,8 @@ public record LabComponentMasterModel : ILabComponentMasterKey
         bool isActive,
         string? componentNameIndonesia = null,
         LoincScaleEnum? loincScale = null,
-        IEnumerable<LabComponentOptionModel>? options = null)
+        IEnumerable<LabComponentOptionModel>? options = null,
+        IEnumerable<LabReferenceRangeRuleModel>? referenceRanges = null)
         => new(
             ComponentId,
             loincCode,
@@ -101,7 +110,8 @@ public record LabComponentMasterModel : ILabComponentMasterKey
             isActive,
             componentNameIndonesia,
             loincScale,
-            options);
+            options,
+            referenceRanges);
 
     #endregion
 
@@ -116,6 +126,7 @@ public record LabComponentMasterModel : ILabComponentMasterKey
     public bool IsSystem { get; init; }
     public bool IsActive { get; init; }
     public IReadOnlyList<LabComponentOptionModel> Options => _options;
+    public IReadOnlyList<LabReferenceRangeRuleModel> ReferenceRanges => _referenceRanges;
 }
 
 public interface ILabComponentMasterKey

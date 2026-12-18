@@ -55,6 +55,10 @@ public class LabResultItemDal : ILabResultItemDal
         bcp.AddMap("LoincCode", "LoincCode");
         bcp.AddMap("LoincScale", "LoincScale");
         bcp.AddMap("ResultTerminologyCode", "ResultTerminologyCode");
+        bcp.AddMap("RefRangeLow", "RefRangeLow");
+        bcp.AddMap("RefRangeHigh", "RefRangeHigh");
+        bcp.AddMap("CritLow", "CritLow");
+        bcp.AddMap("CritHigh", "CritHigh");
 
         bcp.BatchSize = fetched.Count;
         bcp.DestinationTableName = "BILRG_LabResultItem";
@@ -85,7 +89,8 @@ public class LabResultItemDal : ILabResultItemDal
                 aa.ResultType, aa.NumericValue,
                 aa.TextValue, aa.OptionValue, aa.NarrativeValue,
                 aa.Unit, aa.ReferenceRangeText, aa.IsMandatory, aa.FlagStatus, aa.IsValueFilled,
-                aa.LoincCode, aa.LoincScale, aa.ResultTerminologyCode
+                aa.LoincCode, aa.LoincScale, aa.ResultTerminologyCode,
+                aa.RefRangeLow, aa.RefRangeHigh, aa.CritLow, aa.CritHigh
             FROM BILRG_LabResultItem aa
             WHERE aa.ResultDocumentId = @ResultDocumentId
             ORDER BY aa.ItemNo

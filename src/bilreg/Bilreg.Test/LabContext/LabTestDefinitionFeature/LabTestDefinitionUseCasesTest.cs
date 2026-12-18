@@ -212,4 +212,67 @@ public class LabTestDefinitionUseCasesTest
         saved!.SpecimenId.Should().Be("SPM-SERUM");
         saved.SnomedSpecimenCode.Should().Be("119364003");
     }
+
+    [Fact]
+    public async Task CreateHandler_WithReferenceRangeOverrides_SavesStructuredOverrides()
+    {
+        SetupComponentMaster("MLC0001");
+        _definitionRepoMock.Setup(r => r.AllocateNextTestDefinitionId()).Returns("LTD0011");
+
+        LabTestDefinitionModel? saved = null;
+        _definitionRepoMock.Setup(r => r.SaveChanges(It.IsAny<LabTestDefinitionModel>()))
+            .Callback<LabTestDefinitionModel>(m => saved = m);
+
+        var sut = new LabTestDefinitionCreateHandler(
+            _definitionRepoMock.Object,
+            _componentMasterRepoMock.Object,
+            _clock);
+
+        var cmd = new LabTestDefinitionCreateCmd(
+            "TR01", "T01", "Tarif", "HB", "Hemoglobin", "Darah",
+            VacutainerTypeEnum.Edta, true, "admin1",
+            [
+                new LabTestComponentInput(
+                    1, "MLC0001", "Legacy 12-16", true, true,
+                    [new LabReferenceRangeRuleInput(1, "Male", LabAgeUnitEnum.Year, 15m, null, 13.5m, 17.5m, 7.0m, 20.0m)])
+            ]);
+
+        var response = await sut.Handle(cmd, CancellationToken.None);
+
+        response.TestDefinitionId.Should().Be("LTD0011");
+        saved.Should().NotBeNull();
+        var component = saved!.Components.First();
+        component.ReferenceRangeOverride.Should().Be("Legacy 12-16");
+        component.ReferenceRangeOverrides.Should().HaveCount(1);
+        component.ReferenceRangeOverrides[0].NormalLow.Should().Be(13.5m);
+    }
+
+    [Fact]
+    public async Task GetHandler_ReturnsComponentReferenceRangeOverrides()
+    {
+        var model = LabTestDefinitionModel.CreateNew(
+            "LTD0012", "TR1", "T01", "Tarif HB", "HB", "Hemoglobin", "Darah",
+            VacutainerTypeEnum.Edta, true, "admin", FixedNow,
+            [
+                new LabTestComponentModel(
+                    1, "MLC0001", "Legacy Text", true, true,
+                    [new LabReferenceRangeRuleModel(1, LabReferenceGenderEnum.Female, LabAgeUnitEnum.Year, 15m, null, 12.0m, 15.0m, 7.0m, 20.0m)])
+            ],
+            new Dictionary<string, LabComponentMasterModel>
+            {
+                ["MLC0001"] = new("MLC0001", null, "HB", "Hemoglobin", LabResultTypeEnum.Numeric, "g/dL", true, true)
+            });
+
+        _definitionRepoMock.Setup(r => r.LoadEntity(It.Is<ILabTestDefinitionKey>(k => k.TestDefinitionId == "LTD0012")))
+            .Returns(MayBe.From(model));
+
+        var sut = new LabTestDefinitionGetHandler(_definitionRepoMock.Object, _nilaiTarifRepoMock.Object);
+        var result = await sut.Handle(new LabTestDefinitionGetQuery("LTD0012"), CancellationToken.None);
+
+        result.Components.Should().HaveCount(1);
+        result.Components[0].ReferenceRangeOverride.Should().Be("Legacy Text");
+        result.Components[0].ReferenceRangeOverrides.Should().HaveCount(1);
+        result.Components[0].ReferenceRangeOverrides![0].Gender.Should().Be("Female");
+        result.Components[0].ReferenceRangeOverrides[0].CritLow.Should().Be(7.0m);
+    }
 }

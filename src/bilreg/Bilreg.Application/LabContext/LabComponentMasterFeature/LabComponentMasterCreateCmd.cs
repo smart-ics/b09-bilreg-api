@@ -16,7 +16,8 @@ public record LabComponentMasterCreateCmd(
     bool IsSystem,
     bool IsActive,
     string? LoincScale = null,
-    IReadOnlyList<LabComponentOptionInput>? Options = null)
+    IReadOnlyList<LabComponentOptionInput>? Options = null,
+    IReadOnlyList<LabReferenceRangeRuleInput>? ReferenceRanges = null)
     : IRequest<LabComponentMasterGetResponse>;
 
 public class LabComponentMasterCreateHandler
@@ -50,6 +51,7 @@ public class LabComponentMasterCreateHandler
 
         var loincScale = LabComponentMasterSupport.ParseLoincScale(request.LoincScale);
         var options = LabComponentMasterSupport.ToOptionModels(request.Options);
+        var referenceRanges = LabComponentMasterSupport.ToReferenceRangeModels(request.ReferenceRanges);
 
         var model = LabComponentMasterModel.Create(
             componentId,
@@ -62,7 +64,8 @@ public class LabComponentMasterCreateHandler
             request.IsActive,
             request.ComponentNameIndonesia,
             loincScale,
-            options);
+            options,
+            referenceRanges);
 
         _repo.SaveChanges(model);
         return Task.FromResult(LabComponentMasterSupport.ToGetResponse(model));

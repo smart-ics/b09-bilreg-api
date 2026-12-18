@@ -19,7 +19,8 @@ public record LabComponentMasterGetResponse(
     bool IsSystem,
     bool IsActive,
     string? LoincScale = null,
-    IReadOnlyList<LabComponentOptionResponse>? Options = null);
+    IReadOnlyList<LabComponentOptionResponse>? Options = null,
+    IReadOnlyList<LabReferenceRangeRuleResponse>? ReferenceRanges = null);
 
 public class LabComponentMasterGetHandler
     : IRequestHandler<LabComponentMasterGetQuery, LabComponentMasterGetResponse>
@@ -40,30 +41,6 @@ public class LabComponentMasterGetHandler
         var component = _repo.LoadEntity(request)
             .GetValueOrThrow($"LabComponentMaster '{request.ComponentId}' not found");
 
-        var options = component.Options
-            .OrderBy(o => o.SequenceNo)
-            .Select(o => new LabComponentOptionResponse(
-                o.SequenceNo,
-                o.OptionValue,
-                o.OptionLabel,
-                o.TerminologyCode,
-                o.TerminologySystem,
-                o.IsActive))
-            .ToList();
-
-        var response = new LabComponentMasterGetResponse(
-            component.ComponentId,
-            component.LoincCode,
-            component.ComponentCode,
-            component.ComponentName,
-            component.ComponentNameIndonesia,
-            (int)component.ResultType,
-            component.DefaultUnit,
-            component.IsSystem,
-            component.IsActive,
-            component.LoincScale?.ToString(),
-            options);
-
-        return Task.FromResult(response);
+        return Task.FromResult(LabComponentMasterSupport.ToGetResponse(component));
     }
 }

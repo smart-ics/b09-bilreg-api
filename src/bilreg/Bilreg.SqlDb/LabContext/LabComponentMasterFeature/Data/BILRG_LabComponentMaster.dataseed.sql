@@ -177,9 +177,9 @@ USING (
 ON tgt.ComponentId = src.ComponentId
 WHEN MATCHED THEN
     UPDATE SET
-        tgt.LoincCode = COALESCE(tgt.LoincCode, src.LoincCode),
-        tgt.LoincScale = COALESCE(tgt.LoincScale, src.LoincScale),
-        tgt.UpdUser = CASE WHEN tgt.LoincScale IS NULL THEN 'SEED' ELSE tgt.UpdUser END
+        tgt.LoincCode = COALESCE(NULLIF(LTRIM(RTRIM(tgt.LoincCode)), ''), src.LoincCode),
+        tgt.LoincScale = COALESCE(NULLIF(LTRIM(RTRIM(tgt.LoincScale)), ''), src.LoincScale),
+        tgt.UpdUser = CASE WHEN NULLIF(LTRIM(RTRIM(tgt.LoincScale)), '') IS NULL THEN 'SEED' ELSE tgt.UpdUser END
 WHEN NOT MATCHED BY TARGET THEN
     INSERT (
         ComponentId, LoincCode, LoincScale, ComponentCode, ComponentName, ComponentNameIndonesia, ResultType, DefaultUnit,

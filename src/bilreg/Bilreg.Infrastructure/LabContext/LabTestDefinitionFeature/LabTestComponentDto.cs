@@ -1,3 +1,4 @@
+using Bilreg.Domain.LabContext.LabComponentMasterFeature;
 using Bilreg.Domain.LabContext.LabTestDefinitionFeature;
 
 namespace Bilreg.Infrastructure.LabContext.LabTestDefinitionFeature;
@@ -19,11 +20,12 @@ public record LabTestComponentDto(
             model.RequiredFlagging,
             model.IsMandatory);
 
-    public LabTestComponentModel ToModel() =>
+    public LabTestComponentModel ToModel(IEnumerable<LabReferenceRangeRuleModel>? referenceRangeOverrides = null) =>
         new(
             SequenceNo,
             ComponentId,
             ReferenceRangeOverride,
             RequiredFlagging,
-            IsMandatory);
+            IsMandatory,
+            referenceRangeOverrides);
 }

@@ -58,7 +58,8 @@ public class LabComponentMasterController : ControllerBase
             body.IsSystem,
             body.IsActive,
             body.LoincScale,
-            body.Options);
+            body.Options,
+            body.ReferenceRanges);
         var response = await _mediator.Send(cmd);
         return Ok(new JSendOk(response));
     }
@@ -74,4 +75,5 @@ public record LabComponentMasterUpdateBody(
     bool IsSystem,
     bool IsActive,
     string? LoincScale = null,
-    IReadOnlyList<LabComponentOptionInput>? Options = null);
+    IReadOnlyList<LabComponentOptionInput>? Options = null,
+    IReadOnlyList<LabReferenceRangeRuleInput>? ReferenceRanges = null);

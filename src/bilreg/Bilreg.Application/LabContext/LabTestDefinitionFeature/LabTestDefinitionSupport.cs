@@ -34,7 +34,8 @@ internal static class LabTestDefinitionSupport
             x.ComponentId,
             x.ReferenceRangeOverride ?? string.Empty,
             x.RequiredFlagging,
-            x.IsMandatory));
+            x.IsMandatory,
+            LabComponentMasterSupport.ToReferenceRangeModels(x.ReferenceRangeOverrides)));
 
     public static void EnsureNoActiveTarifConflict(
         ILabTestDefinitionRepo repo,

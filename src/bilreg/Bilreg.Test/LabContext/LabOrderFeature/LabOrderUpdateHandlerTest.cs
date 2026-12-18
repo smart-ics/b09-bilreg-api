@@ -50,7 +50,7 @@ public class LabOrderUpdateHandlerTest
         var resolvedLine = new ResolvedLabOrderLine(item1, [comp1]);
 
         _resolutionService
-            .Setup(r => r.ResolveByTarifItems(It.IsAny<IEnumerable<LabOrderTarifItemInput>>()))
+            .Setup(r => r.ResolveByTarifItems(It.IsAny<IEnumerable<LabOrderTarifItemInput>>(), It.IsAny<LabPatientDemographics>()))
             .Returns([resolvedLine]);
 
         LabOrderModel? savedOrder = null;
@@ -190,7 +190,7 @@ public class LabOrderUpdateHandlerTest
         var resolvedLine = new ResolvedLabOrderLine(item1, [comp1]);
 
         _resolutionService
-            .Setup(r => r.ResolveByTarifItems(It.IsAny<IEnumerable<LabOrderTarifItemInput>>()))
+            .Setup(r => r.ResolveByTarifItems(It.IsAny<IEnumerable<LabOrderTarifItemInput>>(), It.IsAny<LabPatientDemographics>()))
             .Returns([resolvedLine]);
 
         var dalMock = new Mock<ILabOrderDal>();
@@ -237,7 +237,7 @@ public class LabOrderUpdateHandlerTest
         var resolvedLine = new ResolvedLabOrderLine(item1, [comp1]);
 
         _resolutionService
-            .Setup(r => r.ResolveByTarifItems(It.IsAny<IEnumerable<LabOrderTarifItemInput>>()))
+            .Setup(r => r.ResolveByTarifItems(It.IsAny<IEnumerable<LabOrderTarifItemInput>>(), It.IsAny<LabPatientDemographics>()))
             .Returns([resolvedLine]);
 
         var dalMock = new Mock<ILabOrderDal>();
@@ -283,7 +283,7 @@ public class LabOrderUpdateHandlerTest
         var resolvedLine = new ResolvedLabOrderLine(item1, [comp1]);
 
         _resolutionService
-            .Setup(r => r.ResolveByTarifItems(It.IsAny<IEnumerable<LabOrderTarifItemInput>>()))
+            .Setup(r => r.ResolveByTarifItems(It.IsAny<IEnumerable<LabOrderTarifItemInput>>(), It.IsAny<LabPatientDemographics>()))
             .Returns([resolvedLine]);
 
         var dalMock = new Mock<ILabOrderDal>();

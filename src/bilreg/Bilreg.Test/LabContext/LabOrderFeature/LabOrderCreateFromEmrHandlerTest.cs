@@ -34,7 +34,7 @@ public class LabOrderCreateFromEmrHandlerTest
     {
         _sequencer.Setup(s => s.GetNextNoUrut("LAB")).Returns(42);
         _resolution
-            .Setup(r => r.ResolveByTarifItems(It.IsAny<IEnumerable<LabOrderTarifItemInput>>()))
+            .Setup(r => r.ResolveByTarifItems(It.IsAny<IEnumerable<LabOrderTarifItemInput>>(), It.IsAny<LabPatientDemographics>()))
             .Returns([new ResolvedLabOrderLine(LabOrderTestSupport.SampleItem(), [])]);
 
         // Default: active registration
@@ -148,7 +148,7 @@ public class LabOrderCreateFromEmrHandlerTest
         persisted.Patient.Gender.Should().Be("L");
         persisted.Patient.AgeAtOrder.Should().Be(34);
 
-        _resolution.Verify(r => r.ResolveByTarifItems(It.IsAny<IEnumerable<LabOrderTarifItemInput>>()), Times.Once);
+        _resolution.Verify(r => r.ResolveByTarifItems(It.IsAny<IEnumerable<LabOrderTarifItemInput>>(), It.IsAny<LabPatientDemographics>()), Times.Once);
         _repo.Verify(r => r.SaveChanges(It.IsAny<LabOrderModel>()), Times.Once);
     }
 
@@ -360,7 +360,7 @@ public class LabOrderCreateFromEmrHandlerTest
     public async Task Handle_TarifNotMapped_ThrowsLabTestDefinitionNotFound()
     {
         _resolution
-            .Setup(r => r.ResolveByTarifItems(It.IsAny<IEnumerable<LabOrderTarifItemInput>>()))
+            .Setup(r => r.ResolveByTarifItems(It.IsAny<IEnumerable<LabOrderTarifItemInput>>(), It.IsAny<LabPatientDemographics>()))
             .Throws(new InvalidOperationException("LAB_TEST_DEFINITION_NOT_FOUND: No active LabTestDefinition for TarifId 'TR-UNMAPPED'."));
 
         var act = async () => await _sut.Handle(ValidCmd(), CancellationToken.None);
@@ -422,7 +422,7 @@ public class LabOrderCreateFromEmrHandlerTest
             requiredTubeCount: 0) with { ServiceType = LaboratoryServiceType.Microbiology };
 
         _resolution
-            .Setup(r => r.ResolveByTarifItems(It.IsAny<IEnumerable<LabOrderTarifItemInput>>()))
+            .Setup(r => r.ResolveByTarifItems(It.IsAny<IEnumerable<LabOrderTarifItemInput>>(), It.IsAny<LabPatientDemographics>()))
             .Returns([
                 new ResolvedLabOrderLine(pkItem, [LabOrderTestSupport.SampleComponent()]),
                 new ResolvedLabOrderLine(paItem, []),
@@ -493,7 +493,7 @@ public class LabOrderCreateFromEmrHandlerTest
         var paItem = LabOrderTestSupport.SampleItem(tarifId: "TR2") with { ServiceType = LaboratoryServiceType.AnatomicalPathology };
 
         _resolution
-            .Setup(r => r.ResolveByTarifItems(It.IsAny<IEnumerable<LabOrderTarifItemInput>>()))
+            .Setup(r => r.ResolveByTarifItems(It.IsAny<IEnumerable<LabOrderTarifItemInput>>(), It.IsAny<LabPatientDemographics>()))
             .Returns([
                 new ResolvedLabOrderLine(pkItem, []),
                 new ResolvedLabOrderLine(paItem, [])
@@ -550,7 +550,7 @@ public class LabOrderCreateFromEmrHandlerTest
             serviceType: LaboratoryServiceType.AnatomicalPathology);
 
         _resolution
-            .Setup(r => r.ResolveByTarifItems(It.IsAny<IEnumerable<LabOrderTarifItemInput>>()))
+            .Setup(r => r.ResolveByTarifItems(It.IsAny<IEnumerable<LabOrderTarifItemInput>>(), It.IsAny<LabPatientDemographics>()))
             .Returns([
                 new ResolvedLabOrderLine(pkItem, []),
                 new ResolvedLabOrderLine(paItem, [])
@@ -597,7 +597,7 @@ public class LabOrderCreateFromEmrHandlerTest
         _repo.Setup(r => r.LoadByEmrOrderId("EMR-ORDER-001"))
             .Returns(MayBe.From(existingOrder));
         _resolution
-            .Setup(r => r.ResolveByTarifItems(It.IsAny<IEnumerable<LabOrderTarifItemInput>>()))
+            .Setup(r => r.ResolveByTarifItems(It.IsAny<IEnumerable<LabOrderTarifItemInput>>(), It.IsAny<LabPatientDemographics>()))
             .Returns([new ResolvedLabOrderLine(updatedItem, [LabOrderTestSupport.SampleComponent()])]);
 
         LabOrderModel? saved = null;
@@ -640,7 +640,7 @@ public class LabOrderCreateFromEmrHandlerTest
         _repo.Setup(r => r.LoadByEmrOrderId("EMR-ORDER-001"))
             .Returns(MayBe.From(existingOrder));
         _resolution
-            .Setup(r => r.ResolveByTarifItems(It.IsAny<IEnumerable<LabOrderTarifItemInput>>()))
+            .Setup(r => r.ResolveByTarifItems(It.IsAny<IEnumerable<LabOrderTarifItemInput>>(), It.IsAny<LabPatientDemographics>()))
             .Returns([
                 new ResolvedLabOrderLine(item1, []),
                 new ResolvedLabOrderLine(item2, [])
@@ -705,7 +705,7 @@ public class LabOrderCreateFromEmrHandlerTest
         _repo.Setup(r => r.LoadByEmrOrderId("EMR-ORDER-001"))
             .Returns(MayBe.From(existingOrder));
         _resolution
-            .Setup(r => r.ResolveByTarifItems(It.IsAny<IEnumerable<LabOrderTarifItemInput>>()))
+            .Setup(r => r.ResolveByTarifItems(It.IsAny<IEnumerable<LabOrderTarifItemInput>>(), It.IsAny<LabPatientDemographics>()))
             .Returns([new ResolvedLabOrderLine(newItem, [])]);
 
         var cmd = ValidCmd() with { Items = [new("TR2", "Tarif GDP")] };
@@ -737,7 +737,7 @@ public class LabOrderCreateFromEmrHandlerTest
         _repo.Setup(r => r.LoadByEmrOrderId("EMR-ORDER-001"))
             .Returns(MayBe.From(existingPk));
         _resolution
-            .Setup(r => r.ResolveByTarifItems(It.IsAny<IEnumerable<LabOrderTarifItemInput>>()))
+            .Setup(r => r.ResolveByTarifItems(It.IsAny<IEnumerable<LabOrderTarifItemInput>>(), It.IsAny<LabPatientDemographics>()))
             .Returns([
                 new ResolvedLabOrderLine(pkItem, []),
                 new ResolvedLabOrderLine(paItem, [])
@@ -791,7 +791,7 @@ public class LabOrderCreateFromEmrHandlerTest
         _repo.Setup(r => r.ListByEmrOrderIdPrefix("EMR-ORDER-001"))
             .Returns([existingPk, existingPa]);
         _resolution
-            .Setup(r => r.ResolveByTarifItems(It.IsAny<IEnumerable<LabOrderTarifItemInput>>()))
+            .Setup(r => r.ResolveByTarifItems(It.IsAny<IEnumerable<LabOrderTarifItemInput>>(), It.IsAny<LabPatientDemographics>()))
             .Returns([new ResolvedLabOrderLine(pkItem, [])]);
 
         var cmd = ValidCmd() with { Items = [new("TR1", "Tarif HB")] };

@@ -19,10 +19,14 @@ public static class LabResultFlagging
         decimal numericValue,
         string? textValue,
         string? optionValue,
-        string referenceRangeText)
+        string referenceRangeText,
+        decimal? refRangeLow = null,
+        decimal? refRangeHigh = null,
+        decimal? critLow = null,
+        decimal? critHigh = null)
     {
         if (resultType == LabResultTypeEnum.Numeric)
-            return ComputeNumeric(numericValue, referenceRangeText);
+            return ComputeNumeric(numericValue, referenceRangeText, refRangeLow, refRangeHigh, critLow, critHigh);
 
         if (resultType == LabResultTypeEnum.Text || resultType == LabResultTypeEnum.Option)
             return ComputeQualitative(resultType, textValue, optionValue, referenceRangeText);
@@ -78,8 +82,27 @@ public static class LabResultFlagging
         return LabResultFlagEnum.High;
     }
 
-    private static LabResultFlagEnum ComputeNumeric(decimal numericValue, string referenceRangeText)
+    private static LabResultFlagEnum ComputeNumeric(
+        decimal numericValue,
+        string referenceRangeText,
+        decimal? refRangeLow,
+        decimal? refRangeHigh,
+        decimal? critLow,
+        decimal? critHigh)
     {
+        if (critLow.HasValue && numericValue < critLow.Value)
+            return LabResultFlagEnum.Critical;
+        if (critHigh.HasValue && numericValue > critHigh.Value)
+            return LabResultFlagEnum.Critical;
+
+        if (refRangeLow.HasValue || refRangeHigh.HasValue)
+        {
+            if (refRangeLow.HasValue && numericValue < refRangeLow.Value)
+                return LabResultFlagEnum.Low;
+            if (refRangeHigh.HasValue && numericValue > refRangeHigh.Value)
+                return LabResultFlagEnum.High;
+            return LabResultFlagEnum.Normal;
+        }
 
         var text = (referenceRangeText ?? string.Empty).Trim();
         if (text.Length == 0)

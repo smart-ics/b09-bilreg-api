@@ -93,7 +93,11 @@ public class LabResultScaffoldService : ILabResultScaffoldService
                         loincCode,
                         loincScale,
                         itemSpecimen,
-                        options));
+                        options,
+                        comp.RefRangeLow,
+                        comp.RefRangeHigh,
+                        comp.CritLow,
+                        comp.CritHigh));
                 }
             }
 
@@ -147,7 +151,11 @@ public class LabResultScaffoldService : ILabResultScaffoldService
                         loincCode,
                         loincScale,
                         itemSpecimen,
-                        options));
+                        options,
+                        comp.RefRangeLow,
+                        comp.RefRangeHigh,
+                        comp.CritLow,
+                        comp.CritHigh));
                 }
             }
 
@@ -188,7 +196,11 @@ public class LabResultScaffoldService : ILabResultScaffoldService
                 loincCode,
                 loincScale,
                 itemSpecimen,
-                options));
+                options,
+                component.RefRangeLow,
+                component.RefRangeHigh,
+                component.CritLow,
+                component.CritHigh));
         }
 
         return stdLines;
@@ -318,7 +330,11 @@ public class LabResultScaffoldService : ILabResultScaffoldService
                 entryData.FlagOverride,
                 loincCode,
                 loincScale,
-                resultTerminologyCode));
+                resultTerminologyCode,
+                line.RefRangeLow,
+                line.RefRangeHigh,
+                line.CritLow,
+                line.CritHigh));
         }
 
         foreach (var ast in dynamicAstValues)
@@ -471,7 +487,11 @@ public class LabResultScaffoldService : ILabResultScaffoldService
                     ParseFlagStatusOverride(explicitItem.FlagStatus),
                     loincCode,
                     loincScale,
-                    resultTerminologyCode));
+                    resultTerminologyCode,
+                    line.RefRangeLow,
+                    line.RefRangeHigh,
+                    line.CritLow,
+                    line.CritHigh));
             }
             else
             {
@@ -506,7 +526,11 @@ public class LabResultScaffoldService : ILabResultScaffoldService
                     line.IsMandatory,
                     IsValueFilled: false,
                     LoincCode: line.LoincCode,
-                    LoincScale: line.LoincScale));
+                    LoincScale: line.LoincScale,
+                    RefRangeLow: line.RefRangeLow,
+                    RefRangeHigh: line.RefRangeHigh,
+                    CritLow: line.CritLow,
+                    CritHigh: line.CritHigh));
             }
         }
 

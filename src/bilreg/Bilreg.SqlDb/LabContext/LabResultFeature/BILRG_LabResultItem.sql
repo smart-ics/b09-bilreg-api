@@ -19,6 +19,10 @@ CREATE TABLE BILRG_LabResultItem (
 
     Unit VARCHAR(30) NOT NULL CONSTRAINT DF_BILRG_LabResultItem_Unit DEFAULT(''),
     ReferenceRangeText VARCHAR(200) NOT NULL CONSTRAINT DF_BILRG_LabResultItem_ReferenceRangeText DEFAULT(''),
+    RefRangeLow DECIMAL(18, 6) NULL,
+    RefRangeHigh DECIMAL(18, 6) NULL,
+    CritLow DECIMAL(18, 6) NULL,
+    CritHigh DECIMAL(18, 6) NULL,
     IsMandatory BIT NOT NULL CONSTRAINT DF_BILRG_LabResultItem_IsMandatory DEFAULT(0),
     IsValueFilled BIT NOT NULL CONSTRAINT DF_BILRG_LabResultItem_IsValueFilled DEFAULT(1),
 

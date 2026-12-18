@@ -17,7 +17,8 @@ public record LabComponentMasterUpdateCmd(
     bool IsSystem,
     bool IsActive,
     string? LoincScale = null,
-    IReadOnlyList<LabComponentOptionInput>? Options = null)
+    IReadOnlyList<LabComponentOptionInput>? Options = null,
+    IReadOnlyList<LabReferenceRangeRuleInput>? ReferenceRanges = null)
     : IRequest<LabComponentMasterGetResponse>, ILabComponentMasterKey;
 
 public class LabComponentMasterUpdateHandler
@@ -47,6 +48,7 @@ public class LabComponentMasterUpdateHandler
 
         var loincScale = LabComponentMasterSupport.ParseLoincScale(request.LoincScale);
         var options = LabComponentMasterSupport.ToOptionModels(request.Options);
+        var referenceRanges = LabComponentMasterSupport.ToReferenceRangeModels(request.ReferenceRanges);
 
         var updated = existing.ApplyUpdate(
             request.LoincCode,
@@ -58,7 +60,8 @@ public class LabComponentMasterUpdateHandler
             request.IsActive,
             request.ComponentNameIndonesia,
             loincScale,
-            options);
+            options,
+            referenceRanges);
 
         _repo.SaveChanges(updated);
         return Task.FromResult(LabComponentMasterSupport.ToGetResponse(updated));
