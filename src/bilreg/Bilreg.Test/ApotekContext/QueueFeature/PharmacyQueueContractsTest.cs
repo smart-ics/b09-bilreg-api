@@ -52,6 +52,11 @@ public class PharmacyQueueContractsTest
     {
         public PharmacyServicePointModel? SavedModel { get; private set; }
         public void SaveChanges(PharmacyServicePointModel entity) => SavedModel = entity;
+        public void DeleteEntity(IPharmacyServicePointKey key)
+        {
+            if (SavedModel is not null && SavedModel.ServicePointId == key.ServicePointId)
+                SavedModel = null;
+        }
         public MayBe<PharmacyServicePointModel> LoadEntity(IPharmacyServicePointKey key)
         {
             if (SavedModel is not null && SavedModel.ServicePointId == key.ServicePointId)
@@ -59,18 +64,24 @@ public class PharmacyQueueContractsTest
             return MayBe<PharmacyServicePointModel>.None;
         }
 
-        public IReadOnlyList<PharmacyServicePointModel> ListActive()
-            => SavedModel is not null && SavedModel.Active ? new List<PharmacyServicePointModel> { SavedModel } : new List<PharmacyServicePointModel>();
+        public IReadOnlyList<PharmacyServicePointModel> ListData(string layananId, bool activeOnly = false)
+            => SavedModel is not null && SavedModel.LayananId == layananId && (!activeOnly || SavedModel.Active)
+                ? new List<PharmacyServicePointModel> { SavedModel }
+                : new List<PharmacyServicePointModel>();
 
-        public IReadOnlyList<PharmacyServicePointModel> ListByLayanan(string LayananId)
-            => SavedModel is not null && SavedModel.LayananId == LayananId ? new List<PharmacyServicePointModel> { SavedModel } : new List<PharmacyServicePointModel>();
+        public IReadOnlyList<PharmacyServicePointModel> ListAll(bool activeOnly = false)
+            => SavedModel is not null && (!activeOnly || SavedModel.Active)
+                ? new List<PharmacyServicePointModel> { SavedModel }
+                : new List<PharmacyServicePointModel>();
+
+        public bool IsInUse(string servicePointId) => false;
     }
 
     [Fact]
     public void PharmacyServicePointRepo_default_methods_delegate_correctly()
     {
         IPharmacyServicePointRepo repo = new TestServicePointRepo();
-        var model = PharmacyServicePointModel.Create("SP-01", "DEPO-RAJAL", "Resep Non Racik", "A");
+        var model = PharmacyServicePointModel.Create("SP-01", "DEPO-RAJAL", "Resep Non Racik", "A", ServiceStageEnum.Intake, IntakeScopeEnum.All);
 
         repo.Save(model);
         var loaded = repo.Get("SP-01");
@@ -120,41 +131,6 @@ public class PharmacyQueueContractsTest
         repo.SetPasienHadir(QueueDemandKindEnum.Resep, "KP001", "user1", DateTime.Now).Should().BeFalse();
     }
 
-    private class TestDisplayLoketRepo : IPharmacyDisplayLoketRepo
-    {
-        private readonly List<PharmacyDisplayLoketModel> _mappings = new();
-
-        public IReadOnlyList<PharmacyDisplayLoketModel> ListByDisplayId(string displayId)
-            => _mappings.Where(x => x.DisplayId == displayId).OrderBy(x => x.SortOrder).ToList();
-
-        public void SaveMapping(string displayId, string loketKey, int sortOrder)
-        {
-            _mappings.RemoveAll(x => x.DisplayId == displayId && x.LoketKey == loketKey);
-            _mappings.Add(new PharmacyDisplayLoketModel(displayId, loketKey, sortOrder));
-        }
-
-        public void DeleteMapping(string displayId, string loketKey)
-        {
-            _mappings.RemoveAll(x => x.DisplayId == displayId && x.LoketKey == loketKey);
-        }
-    }
-
-    [Fact]
-    public void PharmacyDisplayLoketRepo_can_save_list_and_delete()
-    {
-        var repo = new TestDisplayLoketRepo();
-        repo.SaveMapping("DISP-01", "LOK-01", 1);
-        repo.SaveMapping("DISP-01", "LOK-02", 2);
-
-        var list = repo.ListByDisplayId("DISP-01");
-        list.Should().HaveCount(2);
-        list[0].LoketKey.Should().Be("LOK-01");
-        list[1].LoketKey.Should().Be("LOK-02");
-
-        repo.DeleteMapping("DISP-01", "LOK-01");
-        repo.ListByDisplayId("DISP-01").Should().ContainSingle().Which.LoketKey.Should().Be("LOK-02");
-    }
-
     #endregion
 
     #region External Ports Tests
@@ -177,7 +153,7 @@ public class PharmacyQueueContractsTest
         var publisher = new NullPharmacyQueuePublisher();
 
         var worklistTask = publisher.PublishWorklistRefresh("DEPO-01");
-        var displayTask = publisher.PublishDisplayRefresh("LOK-01", 101);
+        var displayTask = publisher.PublishDisplayRefresh("WS-01", "DEPO-01", "SP-01", 101);
 
         await Task.WhenAll(worklistTask, displayTask);
         worklistTask.IsCompletedSuccessfully.Should().BeTrue();
@@ -238,31 +214,14 @@ public class PharmacyQueueContractsTest
     public void Calling_operation_dtos_preserve_rowversion_and_flags()
     {
         var rowVersion = new byte[] { 0, 0, 0, 0, 0, 0, 1, 2 };
-        var callReq = new PharmacyQueueCallReq("LOK-01", "ANT-01", 5, rowVersion, "user1");
-        callReq.LoketKey.Should().Be("LOK-01");
-        callReq.AntrianId.Should().Be("ANT-01");
-        callReq.NoUrut.Should().Be(5);
-        callReq.ExpectedRowVersion.Should().BeEquivalentTo(rowVersion);
-
-        var recallReq = new PharmacyQueueRecallReq("LOK-01", rowVersion, "user1");
-        recallReq.RowVersion.Should().BeEquivalentTo(rowVersion);
-
-        var startReq = new PharmacyQueueStartServiceReq("LOK-01", rowVersion, "user1");
-        startReq.RowVersion.Should().BeEquivalentTo(rowVersion);
-
-        var releaseReq = new PharmacyQueueReleaseReq("LOK-01", rowVersion, "user1");
-        releaseReq.RowVersion.Should().BeEquivalentTo(rowVersion);
-
-        var skipReq = new PharmacyQueueSkipReq("LOK-01", "Pasien tidak hadir", rowVersion, "user1");
-        skipReq.Reason.Should().Be("Pasien tidak hadir");
-
-        var callResp = new PharmacyQueueLoketCallResponse(
-            "LOK-01", "Loket Penerimaan 1", LoketTypeEnum.PenerimaanResep, "ANT-01", 5, "A005",
-            LoketClaimStateEnum.Called, 101, new DateTime(2026, 10, 18, 9, 20, 0), rowVersion, true, "Success");
+        var callResp = new PharmacyWorkstationCallMutationResponse(
+            "WS-01", "Loket Penerimaan 1", "LYAPT", "ANT-01", 5, "A005", "SP-FAR-BPJS",
+            WorkstationClaimStateEnum.Called, true, 101, new DateTime(2026, 10, 18, 9, 20, 0), rowVersion, true, "Success");
 
         callResp.AnnouncementVersion.Should().Be(101);
         callResp.Success.Should().BeTrue();
         callResp.RowVersion.Should().BeEquivalentTo(rowVersion);
+        callResp.CalledServicePointId.Should().Be("SP-FAR-BPJS");
     }
 
     [Fact]

@@ -144,6 +144,38 @@ public class PharmacyConfigLocalTests
             It.IsAny<DateTime>()), Times.Once);
     }
 
+    [Theory]
+    [InlineData(AptConfigKeys.PrinterProxyPort, "9100")]
+    [InlineData(AptConfigKeys.AudioEnabled, "true")]
+    [InlineData(AptConfigKeys.PollIntervalMs, "15000")]
+    [InlineData(AptConfigKeys.LocationName, "Apotek Rawat Jalan")]
+    public async Task ReplaceAptConfigLocal_WhenPredefinedDeviceKeyValid_ShouldSave(string key, string value)
+    {
+        var sut = new ReplaceAptConfigLocalHandler(_repo.Object, _layananRepo.Object);
+        var result = await sut.Handle(
+            new ReplaceAptConfigLocalCmd(key, "WS-APT-01", [value], "APT01"),
+            CancellationToken.None);
+
+        result.ConfigKey.Should().Be(key);
+        result.Values.Should().Equal(value);
+    }
+
+    [Theory]
+    [InlineData("LOKET_LOCATION", "Loket 1")]
+    [InlineData(AptConfigKeys.PrinterProxyPort, "70000")]
+    [InlineData(AptConfigKeys.PrinterProxyPort, "abc")]
+    [InlineData(AptConfigKeys.AudioEnabled, "yes")]
+    [InlineData(AptConfigKeys.PollIntervalMs, "500")]
+    public async Task ReplaceAptConfigLocal_WhenPredefinedDeviceKeyInvalid_ShouldThrowArgumentException(string key, string value)
+    {
+        var sut = new ReplaceAptConfigLocalHandler(_repo.Object, _layananRepo.Object);
+        var act = () => sut.Handle(
+            new ReplaceAptConfigLocalCmd(key, "WS-APT-01", [value], "APT01"),
+            CancellationToken.None);
+
+        await act.Should().ThrowAsync<ArgumentException>();
+    }
+
     [Fact]
     public async Task PharmacyConfigLocalController_ShouldExposeExpectedEndpointsAndAuth()
     {

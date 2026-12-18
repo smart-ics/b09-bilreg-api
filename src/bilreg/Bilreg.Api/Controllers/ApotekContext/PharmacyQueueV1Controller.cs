@@ -15,63 +15,66 @@ namespace Bilreg.Api.Controllers.ApotekContext;
 
 #region Request DTOs
 
-/// <summary>
-/// HTTP Request body untuk endpoint intake tiket kiosk mandiri antrean farmasi.
-/// </summary>
 public record PharmacyQueueIntakeRequest(
     string? ServicePointId = null,
     string? LayananId = null,
     string? UserId = null,
-    string? RegId = null);
+    string? RegId = null,
+    string? WorkstationId = null);
 
-/// <summary>
-/// HTTP Request body untuk pembaruan daftar titik layanan (Service Point) yang dilayani loket fisik.
-/// </summary>
-public record PharmacyQueueUpdateLoketServicePointsRequest(
-    IReadOnlyList<string>? ServicePointIds = null,
-    object? RowVersion = null);
+public record CreateServicePointRequest(
+    string ServicePointId,
+    string LayananId,
+    string DisplayName,
+    string QueuePrefix = "",
+    ServiceStageEnum ServiceStage = ServiceStageEnum.Intake,
+    IntakeScopeEnum IntakeScope = IntakeScopeEnum.All);
 
-/// <summary>
-/// HTTP Request body untuk operasi pemanggilan loket fisik (Call Next dan Call Serah).
-/// </summary>
+public record UpdateServicePointRequest(
+    string DisplayName,
+    string QueuePrefix = "",
+    ServiceStageEnum ServiceStage = ServiceStageEnum.Intake,
+    IntakeScopeEnum IntakeScope = IntakeScopeEnum.All,
+    bool Active = true);
+
+public record CreateWorkstationRequest(
+    string WorkstationId,
+    string LayananId,
+    WorkstationTypeEnum WorkstationType,
+    string DisplayName);
+
+public record UpdateWorkstationRequest(
+    string LayananId,
+    WorkstationTypeEnum WorkstationType,
+    string DisplayName,
+    bool Active = true);
+
+public record UpdateWorkstationServicePointsRequest(
+    IReadOnlyList<string>? ServicePointIds = null);
+
 public record PharmacyQueueCallRequest(
-    string LoketKey,
+    string WorkstationId,
     string? AntrianId = null,
     int? NoUrut = null,
     object? ExpectedRowVersion = null);
 
-/// <summary>
-/// HTTP Request body untuk pemanggilan ulang (Recall) nomor antrean aktif di loket fisik.
-/// </summary>
 public record PharmacyQueueRecallRequest(
-    string LoketKey,
+    string WorkstationId,
     object? RowVersion = null);
 
-/// <summary>
-/// HTTP Request body untuk melewati (Skip) antrean aktif di loket fisik.
-/// </summary>
 public record PharmacyQueueSkipRequest(
-    string LoketKey,
+    string WorkstationId,
     string Reason,
     object? RowVersion = null);
 
-/// <summary>
-/// HTTP Request body untuk memulai pelayanan tatap muka di loket fisik (Start Service).
-/// </summary>
 public record PharmacyQueueStartServiceRequest(
-    string LoketKey,
+    string WorkstationId,
     object? RowVersion = null);
 
-/// <summary>
-/// HTTP Request body untuk melepaskan klaim loket fisik kembali ke status Idle (Release).
-/// </summary>
 public record PharmacyQueueReleaseRequest(
-    string LoketKey,
+    string WorkstationId,
     object? RowVersion = null);
 
-/// <summary>
-/// HTTP Request body untuk mengaitkan tiket antrean ke e-resep aktif pasien (Demand Mapping).
-/// </summary>
 public record PharmacyQueueMapDemandRequest(
     string AntrianId,
     int NoUrut,
@@ -81,18 +84,12 @@ public record PharmacyQueueMapDemandRequest(
     string PasienTrackerId = "",
     QueueMappingMethodEnum MappingMethod = QueueMappingMethodEnum.Manual);
 
-/// <summary>
-/// HTTP Request body untuk menandai kehadiran fisik pasien di depan loket penerimaan.
-/// </summary>
 public record PharmacyQueueFlagPasienHadirRequest(
     string AntrianId,
     int NoUrut,
     QueueDemandKindEnum DemandKind = QueueDemandKindEnum.Resep,
     string DemandId = "");
 
-/// <summary>
-/// HTTP Request body untuk penyelesaian penyerahan fisik obat di Loket 2 (Complete Handover).
-/// </summary>
 public record PharmacyQueueCompleteHandoverRequest(
     string AntrianId,
     int NoUrut,
@@ -101,17 +98,11 @@ public record PharmacyQueueCompleteHandoverRequest(
     bool IsPaymentOverridden = false,
     string PaymentOverrideReason = "",
     string PaymentOverridePharmacistId = "",
-    string? LoketKey = null,
-    object? ExpectedLoketRowVersion = null);
+    string? WorkstationId = null,
+    object? ExpectedRowVersion = null);
 
 #endregion
 
-/// <summary>
-/// HTTP RESTful API Controller untuk pengelolaan antrean farmasi (Pharmacy Queue System).
-/// Menyediakan rute berotorisasi di bawah /api/v1/pharmacy-queue/* untuk intake kiosk,
-/// pemuatan worklist, pemanggilan loket fisik, demand mapping, penandaan kehadiran pasien,
-/// penyerahan obat di Loket 2, dan query titik layanan.
-/// </summary>
 [Route("api/v1/pharmacy-queue")]
 [ApiController]
 [Authorize]
@@ -132,11 +123,8 @@ public class PharmacyQueueV1Controller : ControllerBase
         _tglJamProvider = tglJamProvider;
     }
 
-    /// <summary>
-    /// POST /api/v1/pharmacy-queue/intake: Endpoint intake tiket mesin kiosk mandiri.
-    /// Mengalokasikan nomor antrean sekuensial on-demand langsung berstatus TAKEN.
-    /// Mendukung alur scan nomor registrasi (RegId) untuk klasifikasi otomatis BPJS/Umum.
-    /// </summary>
+    #region Public Kiosk & Display Endpoints
+
     [HttpPost("intake")]
     [AllowAnonymous]
     public async Task<IActionResult> Intake([FromBody] PharmacyQueueIntakeRequest request)
@@ -144,8 +132,12 @@ public class PharmacyQueueV1Controller : ControllerBase
         if (request == null)
             throw new ApotekDomainException("Request body intake wajib diisi.");
 
-        if (string.IsNullOrWhiteSpace(request.ServicePointId) && string.IsNullOrWhiteSpace(request.RegId))
-            throw new ApotekDomainException("Service point ID atau Reg ID wajib diisi.");
+        if (string.IsNullOrWhiteSpace(request.WorkstationId) &&
+            string.IsNullOrWhiteSpace(request.ServicePointId) &&
+            string.IsNullOrWhiteSpace(request.RegId))
+        {
+            throw new ApotekDomainException("Workstation ID, Service point ID, atau Reg ID wajib diisi.");
+        }
 
         var actor = !string.IsNullOrWhiteSpace(request.UserId) && request.UserId != "KIOSK"
             ? request.UserId
@@ -155,33 +147,88 @@ public class PharmacyQueueV1Controller : ControllerBase
             ServicePointId: request.ServicePointId ?? string.Empty,
             LayananId: request.LayananId ?? string.Empty,
             RegId: request.RegId ?? string.Empty,
-            UserId: actor);
+            UserId: actor,
+            WorkstationId: request.WorkstationId ?? string.Empty);
 
         var result = await _mediator.Send(cmd);
         return Ok(new JSendOk(result));
     }
 
-    /// <summary>
-    /// GET /api/v1/pharmacy-queue/worklist: Endpoint pemuatan worklist antrean aktif petugas farmasi.
-    /// Mendukung filter tab: Menunggu, Menunggu Telaah, Dilewati, Siap Penjualan, Siap Serah.
-    /// Mendukung penyaringan daftar titik layanan spesifik loket (servicePointIds).
-    /// </summary>
+    [HttpGet("service-points")]
+    [AllowAnonymous]
+    public async Task<IActionResult> ListServicePoints(
+        [FromQuery] string? layananId,
+        [FromQuery] string? depoId,
+        [FromQuery] ServiceStageEnum? serviceStage = null,
+        [FromQuery] bool activeOnly = true)
+    {
+        var targetLayanan = !string.IsNullOrWhiteSpace(layananId) ? layananId : depoId;
+        var result = await _mediator.Send(new PharmacyQueueServicePointsQry(targetLayanan, activeOnly, serviceStage));
+        return Ok(new JSendOk(result));
+    }
+
+    [HttpGet("workstations/{workstationId}")]
+    [AllowAnonymous]
+    public async Task<IActionResult> GetWorkstation([FromRoute] string workstationId)
+    {
+        if (string.IsNullOrWhiteSpace(workstationId))
+            throw new ApotekDomainException("Workstation ID wajib diisi.");
+
+        var result = await _mediator.Send(new GetWorkstationQry(workstationId));
+        return Ok(new JSendOk(result));
+    }
+
+    [HttpGet("displays/{workstationId}/snapshot")]
+    [AllowAnonymous]
+    public async Task<IActionResult> GetDisplaySnapshot([FromRoute] string workstationId)
+    {
+        if (string.IsNullOrWhiteSpace(workstationId))
+            throw new ApotekDomainException("Workstation ID wajib diisi.");
+
+        var result = await _mediator.Send(new GetPharmacyDisplaySnapshotQry(workstationId));
+        return Ok(new JSendOk(result));
+    }
+
+    #endregion
+
+    #region Authenticated Officer Endpoints
+
+    [HttpGet("workstations")]
+    public async Task<IActionResult> ListWorkstations(
+        [FromQuery] string? layananId = null,
+        [FromQuery] WorkstationTypeEnum? type = null,
+        [FromQuery] bool activeOnly = false)
+    {
+        var result = await _mediator.Send(new ListWorkstationsQry(layananId, type, activeOnly));
+        return Ok(new JSendOk(result));
+    }
+
+    [HttpGet("workstations/{workstationId}/service-points")]
+    public async Task<IActionResult> GetWorkstationServicePoints([FromRoute] string workstationId)
+    {
+        if (string.IsNullOrWhiteSpace(workstationId))
+            throw new ApotekDomainException("Workstation ID wajib diisi.");
+
+        var result = await _mediator.Send(new GetWorkstationServicePointsQry(workstationId));
+        return Ok(new JSendOk(result));
+    }
+
     [HttpGet("worklist")]
     public async Task<IActionResult> Worklist(
-        [FromQuery] string? LayananId,
+        [FromQuery] string? layananId,
         [FromQuery] string? depoId,
         [FromQuery] string? filterTab,
         [FromQuery] ApotekPhaseEnum? phase,
         [FromQuery] string[]? servicePointIds = null)
     {
-        var targetDepo = !string.IsNullOrWhiteSpace(LayananId) ? LayananId : depoId;
+        var targetDepo = !string.IsNullOrWhiteSpace(layananId) ? layananId : depoId;
         if (string.IsNullOrWhiteSpace(targetDepo))
             throw new ApotekDomainException("Depo Farmasi ID wajib diisi.");
 
         var filterIds = servicePointIds;
         if ((filterIds == null || filterIds.Length == 0) && Request.Query.TryGetValue("servicePointIds[]", out var bracketValues))
         {
-            filterIds = bracketValues.ToArray();
+            filterIds = bracketValues.ToArray()!;
         }
 
         if (filterIds != null && filterIds.Length > 0)
@@ -200,19 +247,15 @@ public class PharmacyQueueV1Controller : ControllerBase
         return Ok(new JSendOk(result));
     }
 
-    /// <summary>
-    /// POST /api/v1/pharmacy-queue/call-next: Memanggil antrean berikutnya di loket (Loket 1 Penerimaan).
-    /// Dapat memanggil tiket TAKEN berikutnya atau tiket spesifik terproteksi token RowVersion.
-    /// </summary>
     [HttpPost("call-next")]
     public async Task<IActionResult> CallNext([FromBody] PharmacyQueueCallRequest request)
     {
-        if (request == null || string.IsNullOrWhiteSpace(request.LoketKey))
-            throw new ApotekDomainException("Loket Key wajib diisi.");
+        if (request == null || string.IsNullOrWhiteSpace(request.WorkstationId))
+            throw new ApotekDomainException("Workstation ID wajib diisi.");
 
         var expectedVersion = ParseRowVersion(request.ExpectedRowVersion);
-        var cmd = new PharmacyQueueCallPenerimaanCmd(
-            LoketKey: request.LoketKey,
+        var cmd = new PharmacyQueueCallNextCmd(
+            WorkstationId: request.WorkstationId,
             AntrianId: request.AntrianId,
             NoUrut: request.NoUrut,
             ExpectedRowVersion: expectedVersion,
@@ -222,20 +265,35 @@ public class PharmacyQueueV1Controller : ControllerBase
         return Ok(new JSendOk(result));
     }
 
-    /// <summary>
-    /// POST /api/v1/pharmacy-queue/recall: Memanggil ulang antrean aktif di Loket 1 Penerimaan.
-    /// </summary>
+    [HttpPost("call-serah")]
+    public async Task<IActionResult> CallSerah([FromBody] PharmacyQueueCallRequest request)
+    {
+        if (request == null || string.IsNullOrWhiteSpace(request.WorkstationId))
+            throw new ApotekDomainException("Workstation ID wajib diisi.");
+
+        var expectedVersion = ParseRowVersion(request.ExpectedRowVersion);
+        var cmd = new PharmacyQueueCallSerahWorkstationCmd(
+            WorkstationId: request.WorkstationId,
+            AntrianId: request.AntrianId,
+            NoUrut: request.NoUrut,
+            ExpectedRowVersion: expectedVersion,
+            UserId: AptActor.Require(_user));
+
+        var result = await _mediator.Send(cmd);
+        return Ok(new JSendOk(result));
+    }
+
     [HttpPost("recall")]
     public async Task<IActionResult> Recall([FromBody] PharmacyQueueRecallRequest request)
     {
-        if (request == null || string.IsNullOrWhiteSpace(request.LoketKey))
-            throw new ApotekDomainException("Loket Key wajib diisi.");
+        if (request == null || string.IsNullOrWhiteSpace(request.WorkstationId))
+            throw new ApotekDomainException("Workstation ID wajib diisi.");
 
         var rowVersion = ParseRowVersion(request.RowVersion)
             ?? throw new ApotekDomainException("RowVersion token wajib diisi.");
 
-        var cmd = new PharmacyQueueRecallPenerimaanCmd(
-            LoketKey: request.LoketKey,
+        var cmd = new PharmacyQueueRecallWorkstationCmd(
+            WorkstationId: request.WorkstationId,
             RowVersion: rowVersion,
             UserId: AptActor.Require(_user));
 
@@ -243,22 +301,19 @@ public class PharmacyQueueV1Controller : ControllerBase
         return Ok(new JSendOk(result));
     }
 
-    /// <summary>
-    /// POST /api/v1/pharmacy-queue/skip: Melewati antrean yang tidak merespons di Loket 1 Penerimaan.
-    /// </summary>
     [HttpPost("skip")]
     public async Task<IActionResult> Skip([FromBody] PharmacyQueueSkipRequest request)
     {
-        if (request == null || string.IsNullOrWhiteSpace(request.LoketKey))
-            throw new ApotekDomainException("Loket Key wajib diisi.");
+        if (request == null || string.IsNullOrWhiteSpace(request.WorkstationId))
+            throw new ApotekDomainException("Workstation ID wajib diisi.");
         if (string.IsNullOrWhiteSpace(request.Reason))
             throw new ApotekDomainException("Alasan lewati antrean (Reason) wajib diisi.");
 
         var rowVersion = ParseRowVersion(request.RowVersion)
             ?? throw new ApotekDomainException("RowVersion token wajib diisi.");
 
-        var cmd = new PharmacyQueueSkipPenerimaanCmd(
-            LoketKey: request.LoketKey,
+        var cmd = new PharmacyQueueSkipWorkstationCmd(
+            WorkstationId: request.WorkstationId,
             Reason: request.Reason,
             RowVersion: rowVersion,
             UserId: AptActor.Require(_user));
@@ -267,20 +322,17 @@ public class PharmacyQueueV1Controller : ControllerBase
         return Ok(new JSendOk(result));
     }
 
-    /// <summary>
-    /// POST /api/v1/pharmacy-queue/start-service: Menandai dimulainya pelayanan tatap muka di Loket 1 (InService).
-    /// </summary>
     [HttpPost("start-service")]
     public async Task<IActionResult> StartService([FromBody] PharmacyQueueStartServiceRequest request)
     {
-        if (request == null || string.IsNullOrWhiteSpace(request.LoketKey))
-            throw new ApotekDomainException("Loket Key wajib diisi.");
+        if (request == null || string.IsNullOrWhiteSpace(request.WorkstationId))
+            throw new ApotekDomainException("Workstation ID wajib diisi.");
 
         var rowVersion = ParseRowVersion(request.RowVersion)
             ?? throw new ApotekDomainException("RowVersion token wajib diisi.");
 
-        var cmd = new PharmacyQueueStartPenerimaanCmd(
-            LoketKey: request.LoketKey,
+        var cmd = new PharmacyQueueStartServiceWorkstationCmd(
+            WorkstationId: request.WorkstationId,
             RowVersion: rowVersion,
             UserId: AptActor.Require(_user));
 
@@ -288,22 +340,19 @@ public class PharmacyQueueV1Controller : ControllerBase
         return Ok(new JSendOk(result));
     }
 
-    /// <summary>
-    /// POST /api/v1/pharmacy-queue/release: Melepaskan klaim loket fisik kembali ke status Idle.
-    /// </summary>
     [HttpPost("release")]
     public async Task<IActionResult> Release([FromBody] PharmacyQueueReleaseRequest request)
     {
-        if (request == null || string.IsNullOrWhiteSpace(request.LoketKey))
-            throw new ApotekDomainException("Loket Key wajib diisi.");
+        if (request == null || string.IsNullOrWhiteSpace(request.WorkstationId))
+            throw new ApotekDomainException("Workstation ID wajib diisi.");
 
         var rowVersion = ParseRowVersion(request.RowVersion);
         if (rowVersion == null || rowVersion.Length == 0)
         {
             try
             {
-                var currentStatus = await _mediator.Send(new GetLoketStatusQry(request.LoketKey));
-                rowVersion = currentStatus?.RowVersion;
+                var detail = await _mediator.Send(new GetWorkstationQry(request.WorkstationId));
+                rowVersion = detail?.ActiveCall?.RowVersion;
             }
             catch
             {
@@ -314,8 +363,8 @@ public class PharmacyQueueV1Controller : ControllerBase
         if (rowVersion == null || rowVersion.Length == 0)
             throw new ApotekDomainException("RowVersion token wajib diisi.");
 
-        var cmd = new PharmacyQueueReleasePenerimaanCmd(
-            LoketKey: request.LoketKey,
+        var cmd = new PharmacyQueueReleaseWorkstationCmd(
+            WorkstationId: request.WorkstationId,
             RowVersion: rowVersion,
             UserId: AptActor.Require(_user));
 
@@ -323,9 +372,6 @@ public class PharmacyQueueV1Controller : ControllerBase
         return Ok(new JSendOk(result));
     }
 
-    /// <summary>
-    /// POST /api/v1/pharmacy-queue/map-demand: Menautkan tiket antrean fisik ke satu atau beberapa e-resep aktif pasien.
-    /// </summary>
     [HttpPost("map-demand")]
     public async Task<IActionResult> MapDemand([FromBody] PharmacyQueueMapDemandRequest request)
     {
@@ -348,9 +394,6 @@ public class PharmacyQueueV1Controller : ControllerBase
         return Ok(new JSendOk(result));
     }
 
-    /// <summary>
-    /// POST /api/v1/pharmacy-queue/flag-pasien-hadir: Menandai kehadiran fisik pasien dan menyiarkan prioritas ke Telaah Resep.
-    /// </summary>
     [HttpPost("flag-pasien-hadir")]
     public async Task<IActionResult> FlagPasienHadir([FromBody] PharmacyQueueFlagPasienHadirRequest request)
     {
@@ -370,30 +413,6 @@ public class PharmacyQueueV1Controller : ControllerBase
         return Ok(new JSendOk(result));
     }
 
-    /// <summary>
-    /// POST /api/v1/pharmacy-queue/call-serah: Memanggil nomor antrean di Loket 2 (Serah Obat).
-    /// </summary>
-    [HttpPost("call-serah")]
-    public async Task<IActionResult> CallSerah([FromBody] PharmacyQueueCallRequest request)
-    {
-        if (request == null || string.IsNullOrWhiteSpace(request.LoketKey))
-            throw new ApotekDomainException("Loket Key wajib diisi.");
-
-        var expectedVersion = ParseRowVersion(request.ExpectedRowVersion);
-        var cmd = new PharmacyQueueCallSerahCmd(
-            LoketKey: request.LoketKey,
-            AntrianId: request.AntrianId,
-            NoUrut: request.NoUrut,
-            ExpectedRowVersion: expectedVersion,
-            UserId: AptActor.Require(_user));
-
-        var result = await _mediator.Send(cmd);
-        return Ok(new JSendOk(result));
-    }
-
-    /// <summary>
-    /// POST /api/v1/pharmacy-queue/complete-handover: Menyelesaikan penyerahan fisik obat di Loket 2 dengan evaluasi kasir/SEP.
-    /// </summary>
     [HttpPost("complete-handover")]
     public async Task<IActionResult> CompleteHandover([FromBody] PharmacyQueueCompleteHandoverRequest request)
     {
@@ -402,7 +421,7 @@ public class PharmacyQueueV1Controller : ControllerBase
         if (request.NoUrut <= 0)
             throw new ApotekDomainException("Nomor urut antrean harus lebih besar dari 0.");
 
-        var expectedVersion = ParseRowVersion(request.ExpectedLoketRowVersion);
+        var expectedVersion = ParseRowVersion(request.ExpectedRowVersion);
         var cmd = new PharmacyQueueCompleteHandoverCmd(
             AntrianId: request.AntrianId,
             NoUrut: request.NoUrut,
@@ -412,96 +431,121 @@ public class PharmacyQueueV1Controller : ControllerBase
             PaymentOverrideReason: request.PaymentOverrideReason ?? string.Empty,
             PaymentOverridePharmacistId: request.PaymentOverridePharmacistId ?? string.Empty,
             UserId: AptActor.Require(_user),
-            LoketKey: request.LoketKey,
-            ExpectedLoketRowVersion: expectedVersion);
+            WorkstationId: request.WorkstationId,
+            ExpectedWorkstationRowVersion: expectedVersion);
 
         var result = await _mediator.Send(cmd);
         return Ok(new JSendOk(result));
     }
 
-    /// <summary>
-    /// GET /api/v1/pharmacy-queue/service-points: Mengembalikan daftar service point titik layanan depo farmasi.
-    /// Dapat diakses secara publik oleh mesin kiosk mandiri antrean farmasi.
-    /// </summary>
-    [HttpGet("service-points")]
-    [AllowAnonymous]
-    public async Task<IActionResult> ListServicePoints(
-        [FromQuery] string? LayananId,
-        [FromQuery] string? depoId,
-        [FromQuery] bool activeOnly = true)
-    {
-        var targetDepo = !string.IsNullOrWhiteSpace(LayananId) ? LayananId : depoId;
-        var result = await _mediator.Send(new PharmacyQueueServicePointsQry(targetDepo, activeOnly));
-        return Ok(new JSendOk(result));
-    }
+    #endregion
 
-    /// <summary>
-    /// GET /api/v1/pharmacy-queue/lokets/{loketKey}: Membaca status sesi pemanggilan terkini pada suatu loket fisik farmasi.
-    /// </summary>
-    [HttpGet("lokets/{loketKey}")]
-    public async Task<IActionResult> GetLoketStatus([FromRoute] string loketKey)
-    {
-        if (string.IsNullOrWhiteSpace(loketKey))
-            throw new ApotekDomainException("Loket Key wajib diisi.");
+    #region Admin / Supervisor Configuration Endpoints
 
-        var result = await _mediator.Send(new GetLoketStatusQry(loketKey));
-        return Ok(new JSendOk(result));
-    }
-
-    /// <summary>
-    /// GET /api/v1/pharmacy-queue/lokets/{loketKey}/service-points: Membaca daftar service point yang dilayani oleh suatu loket fisik.
-    /// </summary>
-    [HttpGet("lokets/{loketKey}/service-points")]
-    public async Task<IActionResult> GetLoketServicePoints([FromRoute] string loketKey)
-    {
-        if (string.IsNullOrWhiteSpace(loketKey))
-            throw new ApotekDomainException("Loket Key wajib diisi.");
-
-        var result = await _mediator.Send(new GetLoketServicePointsQry(loketKey));
-        return Ok(new JSendOk(result));
-    }
-
-    /// <summary>
-    /// PUT /api/v1/pharmacy-queue/lokets/{loketKey}/service-points: Memperbarui daftar titik layanan (Service Point) yang dilayani loket fisik.
-    /// Dibatasi hanya untuk peran Administrator dan ApotekerSupervisor.
-    /// </summary>
-    [HttpPut("lokets/{loketKey}/service-points")]
+    [HttpPost("service-points")]
     [Authorize(Policy = ApotekConfigPolicies.PolicyName)]
-    public async Task<IActionResult> UpdateLoketServicePoints(
-        [FromRoute] string loketKey,
-        [FromBody] PharmacyQueueUpdateLoketServicePointsRequest request)
+    public async Task<IActionResult> CreateServicePoint([FromBody] CreateServicePointRequest request)
     {
-        if (string.IsNullOrWhiteSpace(loketKey))
-            throw new ApotekDomainException("Loket Key wajib diisi.");
         if (request == null)
             throw new ApotekDomainException("Request body wajib diisi.");
 
-        var rowVersion = ParseRowVersion(request.RowVersion);
-        if (rowVersion == null || rowVersion.Length == 0)
-        {
-            try
-            {
-                var current = await _mediator.Send(new GetLoketServicePointsQry(loketKey));
-                rowVersion = current?.RowVersion;
-            }
-            catch
-            {
-                // If query fails or loket is not found, rowVersion remains null
-            }
-        }
-
-        if (rowVersion == null || rowVersion.Length == 0)
-            throw new ApotekDomainException("RowVersion token wajib diisi.");
-
-        var cmd = new UpdateLoketServicePointsCmd(
-            LoketKey: loketKey,
-            ServicePointIds: request.ServicePointIds ?? [],
-            RowVersion: rowVersion,
-            UserId: AptActor.Require(_user));
-
-        var result = await _mediator.Send(cmd);
+        var result = await _mediator.Send(new CreateServicePointCmd(
+            request.ServicePointId,
+            request.LayananId,
+            request.DisplayName,
+            request.QueuePrefix,
+            request.ServiceStage,
+            request.IntakeScope));
         return Ok(new JSendOk(result));
     }
+
+    [HttpPut("service-points/{servicePointId}")]
+    [Authorize(Policy = ApotekConfigPolicies.PolicyName)]
+    public async Task<IActionResult> UpdateServicePoint(
+        [FromRoute] string servicePointId,
+        [FromBody] UpdateServicePointRequest request)
+    {
+        if (request == null)
+            throw new ApotekDomainException("Request body wajib diisi.");
+
+        var result = await _mediator.Send(new UpdateServicePointCmd(
+            servicePointId,
+            request.DisplayName,
+            request.QueuePrefix,
+            request.ServiceStage,
+            request.IntakeScope,
+            request.Active));
+        return Ok(new JSendOk(result));
+    }
+
+    [HttpDelete("service-points/{servicePointId}")]
+    [Authorize(Policy = ApotekConfigPolicies.PolicyName)]
+    public async Task<IActionResult> DeleteServicePoint([FromRoute] string servicePointId)
+    {
+        await _mediator.Send(new DeleteServicePointCmd(servicePointId));
+        return Ok(new JSendOk(new { servicePointId, deleted = true }));
+    }
+
+    [HttpPost("workstations")]
+    [Authorize(Policy = ApotekConfigPolicies.PolicyName)]
+    public async Task<IActionResult> CreateWorkstation([FromBody] CreateWorkstationRequest request)
+    {
+        if (request == null)
+            throw new ApotekDomainException("Request body wajib diisi.");
+
+        var result = await _mediator.Send(new CreateWorkstationCmd(
+            request.WorkstationId,
+            request.LayananId,
+            request.WorkstationType,
+            request.DisplayName));
+        return Ok(new JSendOk(result));
+    }
+
+    [HttpPut("workstations/{workstationId}")]
+    [Authorize(Policy = ApotekConfigPolicies.PolicyName)]
+    public async Task<IActionResult> UpdateWorkstation(
+        [FromRoute] string workstationId,
+        [FromBody] UpdateWorkstationRequest request)
+    {
+        if (request == null)
+            throw new ApotekDomainException("Request body wajib diisi.");
+
+        var result = await _mediator.Send(new UpdateWorkstationCmd(
+            workstationId,
+            request.LayananId,
+            request.WorkstationType,
+            request.DisplayName,
+            request.Active));
+        return Ok(new JSendOk(result));
+    }
+
+    [HttpDelete("workstations/{workstationId}")]
+    [Authorize(Policy = ApotekConfigPolicies.PolicyName)]
+    public async Task<IActionResult> DeleteWorkstation([FromRoute] string workstationId)
+    {
+        await _mediator.Send(new DeleteWorkstationCmd(workstationId));
+        return Ok(new JSendOk(new { workstationId, deleted = true }));
+    }
+
+    [HttpPut("workstations/{workstationId}/service-points")]
+    [Authorize(Policy = ApotekConfigPolicies.PolicyName)]
+    public async Task<IActionResult> UpdateWorkstationServicePoints(
+        [FromRoute] string workstationId,
+        [FromBody] UpdateWorkstationServicePointsRequest request)
+    {
+        if (string.IsNullOrWhiteSpace(workstationId))
+            throw new ApotekDomainException("Workstation ID wajib diisi.");
+        if (request == null)
+            throw new ApotekDomainException("Request body wajib diisi.");
+
+        var result = await _mediator.Send(new UpdateWorkstationServicePointsCmd(
+            workstationId,
+            request.ServicePointIds ?? [],
+            AptActor.Require(_user)));
+        return Ok(new JSendOk(result));
+    }
+
+    #endregion
 
     #region Helper Methods
 

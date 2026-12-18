@@ -64,12 +64,12 @@ public class PharmacyQueueWorklistHandler : IRequestHandler<PharmacyQueueWorklis
             activeEntries = activeEntries.Where(e => allowedSpSet.Contains(e.ServicePointId)).ToList();
         }
 
-        var servicePoints = _servicePointRepo.ListByLayanan(request.LayananId)
+        var servicePoints = _servicePointRepo.ListData(request.LayananId)
             .ToDictionary(x => x.ServicePointId, StringComparer.OrdinalIgnoreCase);
 
-        var activeClaims = (_queueOpRepo?.ListLoketByDepo(request.LayananId) ?? [])
-            .Where(l => l.ClaimState != LoketClaimStateEnum.Idle && !string.IsNullOrWhiteSpace(l.AntrianId))
-            .GroupBy(l => (AntrianId: l.AntrianId.Trim().ToUpperInvariant(), l.NoUrut))
+        var activeWsClaims = (_queueOpRepo?.ListActiveWorkstationCalls(request.LayananId) ?? [])
+            .Where(r => r.Call.IsActive && !string.IsNullOrWhiteSpace(r.Call.AntrianId))
+            .GroupBy(r => (AntrianId: r.Call.AntrianId.Trim().ToUpperInvariant(), r.Call.NoUrut))
             .ToDictionary(g => g.Key, g => g.First());
 
         var listItems = new List<PharmacyQueueWorklistItemResponse>();
@@ -184,7 +184,7 @@ public class PharmacyQueueWorklistHandler : IRequestHandler<PharmacyQueueWorklis
                 continue;
 
             var claimKey = (AntrianId: (entry.AntrianId ?? "").Trim().ToUpperInvariant(), entry.NoUrut);
-            var hasClaim = activeClaims.TryGetValue(claimKey, out var claim);
+            var hasWsClaim = activeWsClaims.TryGetValue(claimKey, out var wsClaim);
 
             listItems.Add(new PharmacyQueueWorklistItemResponse(
                 AntrianId: entry.AntrianId,
@@ -213,9 +213,10 @@ public class PharmacyQueueWorklistHandler : IRequestHandler<PharmacyQueueWorklis
                 IsCito: isCito,
                 IsPaymentOverridden: entry.IsPaymentOverridden,
                 PaymentOverrideReason: entry.PaymentOverrideReason,
-                ClaimedByLoketKey: hasClaim ? claim!.LoketKey : "",
-                ClaimedByLoketName: hasClaim ? claim!.DisplayName : "",
-                ClaimState: hasClaim ? claim!.ClaimState : null));
+                ClaimedByWorkstationId: hasWsClaim ? wsClaim!.Workstation.WorkstationId : "",
+                ClaimedByWorkstationName: hasWsClaim ? wsClaim!.Workstation.DisplayName : "",
+                CalledServicePointId: hasWsClaim ? wsClaim!.Call.CalledServicePointId : "",
+                WorkstationClaimState: hasWsClaim ? wsClaim!.Call.ClaimState : null));
         }
 
         var orderedItems = listItems

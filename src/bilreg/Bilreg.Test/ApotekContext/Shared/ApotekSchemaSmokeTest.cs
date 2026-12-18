@@ -19,7 +19,6 @@ public class ApotekSchemaSmokeTest
         "BILRG_AptCopyResepItem.sql",
         "BILRG_AptDispensing.sql",
         "BILRG_AptDispensingItem.sql",
-        "BILRG_AptDisplayLoket.sql",
         "BILRG_AptFinalReview.sql",
         "BILRG_AptIntegrationTask.sql",
         "BILRG_AptInvoice.sql",
@@ -27,8 +26,6 @@ public class ApotekSchemaSmokeTest
         "BILRG_AptInvoiceItemCharge.sql",
         "BILRG_AptJualBebas.sql",
         "BILRG_AptJualBebasItem.sql",
-        "BILRG_AptLoketCurrentCall.sql",
-        "BILRG_AptLoketServicePoint.sql",
         "BILRG_AptQueueClose.sql",
         "BILRG_AptQueueEntry.sql",
         "BILRG_AptQueueMapping.sql",
@@ -36,10 +33,13 @@ public class ApotekSchemaSmokeTest
         "BILRG_AptSalesOrderItem.sql",
         "BILRG_AptSalesOrderItemComponent.sql",
         "BILRG_AptServicePoint.sql",
+        "BILRG_AptServicePointWorkstation.sql",
         "BILRG_AptTelaahResep.sql",
         "BILRG_AptTelaahResepItem.sql",
         "BILRG_AptTelaahResepKajian.sql",
         "BILRG_AptUnfulfilledOutcome.sql",
+        "BILRG_AptWorkstation.sql",
+        "BILRG_AptWorkstationCall.sql",
     ];
 
     [Fact]
@@ -164,10 +164,10 @@ public class ApotekSchemaSmokeTest
             var expectedTables = new[]
             {
                 "BILRG_AptServicePoint",
-                "BILRG_AptQueueEntry",
-                "BILRG_AptLoketCurrentCall",
-                "BILRG_AptDisplayLoket",
-                "BILRG_AptLoketServicePoint"
+                "BILRG_AptWorkstation",
+                "BILRG_AptWorkstationCall",
+                "BILRG_AptServicePointWorkstation",
+                "BILRG_AptQueueEntry"
             };
 
             foreach (var table in expectedTables)
@@ -207,9 +207,9 @@ public class ApotekSchemaSmokeTest
                 SELECT t.name 
                 FROM sys.columns c 
                 JOIN sys.types t ON c.user_type_id = t.user_type_id 
-                WHERE c.object_id = OBJECT_ID('BILRG_AptLoketCurrentCall') AND c.name = 'RowVersion'
+                WHERE c.object_id = OBJECT_ID('BILRG_AptWorkstationCall') AND c.name = 'RowVersion'
                 """);
-            rowVersionType.Should().Be("timestamp", "BILRG_AptLoketCurrentCall must have RowVersion of type timestamp/rowversion");
+            rowVersionType.Should().Be("timestamp", "BILRG_AptWorkstationCall must have RowVersion of type timestamp/rowversion");
         }
     }
 
@@ -237,16 +237,16 @@ public class ApotekSchemaSmokeTest
                 "SELECT COUNT(1) FROM BILRG_AptServicePoint WHERE ServicePointId = 'SP-FAR-UMUM' AND QueuePrefix = 'B'");
             spUmum.Should().Be(1, "SP-FAR-UMUM with prefix B should exist");
 
-            var loket = conn.ExecuteScalar<int>(
-                "SELECT COUNT(1) FROM BILRG_AptLoketCurrentCall WHERE LoketKey = 'APT-RCV-01'");
-            loket.Should().Be(1, "Default loket APT-RCV-01 should exist");
+            var ws = conn.ExecuteScalar<int>(
+                "SELECT COUNT(1) FROM BILRG_AptWorkstation WHERE WorkstationId = 'APT-RCV-01'");
+            ws.Should().Be(1, "Default workstation APT-RCV-01 should exist");
 
             var mappingBpjs = conn.ExecuteScalar<int>(
-                "SELECT COUNT(1) FROM BILRG_AptLoketServicePoint WHERE LoketKey = 'APT-RCV-01' AND ServicePointId = 'SP-FAR-BPJS'");
+                "SELECT COUNT(1) FROM BILRG_AptServicePointWorkstation WHERE WorkstationId = 'APT-RCV-01' AND ServicePointId = 'SP-FAR-BPJS'");
             mappingBpjs.Should().Be(1, "APT-RCV-01 to SP-FAR-BPJS mapping should exist");
 
             var mappingUmum = conn.ExecuteScalar<int>(
-                "SELECT COUNT(1) FROM BILRG_AptLoketServicePoint WHERE LoketKey = 'APT-RCV-01' AND ServicePointId = 'SP-FAR-UMUM'");
+                "SELECT COUNT(1) FROM BILRG_AptServicePointWorkstation WHERE WorkstationId = 'APT-RCV-01' AND ServicePointId = 'SP-FAR-UMUM'");
             mappingUmum.Should().Be(1, "APT-RCV-01 to SP-FAR-UMUM mapping should exist");
         }
     }

@@ -151,7 +151,7 @@ public class ApotekQueueEntryDalTest
 
         // Create service point linked to depo
         _spDal.Insert(new PharmacyServicePointDto(
-            spId, depoId, "Loket Depo", "A", true,
+            spId, depoId, "Loket Depo", "A", (int)ServiceStageEnum.Intake, (int)IntakeScopeEnum.All, true,
             "u", now, "u", now, "", new DateTime(3000, 1, 1)));
 
         Cleanup(antrianId, 1);
@@ -212,7 +212,7 @@ public class ApotekQueueEntryDalTest
         var now = DateTime.Now;
 
         _spDal.Insert(new PharmacyServicePointDto(
-            spId, depoId, "Layanan 1", "A", true,
+            spId, depoId, "Layanan 1", "A", (int)ServiceStageEnum.Intake, (int)IntakeScopeEnum.All, true,
             "u", now, "u", now, "", new DateTime(3000, 1, 1)));
 
         Cleanup(antrianId, noUrut);

@@ -1,4 +1,4 @@
-using Bilreg.Application.AdmisiContext.RegFeature;
+﻿using Bilreg.Application.AdmisiContext.RegFeature;
 using Bilreg.Application.ApotekContext.PenjualanFeature;
 using Bilreg.Application.ApotekContext.PenjualanFeature.UseCases;
 using Bilreg.Application.ApotekContext.QueueFeature;
@@ -372,7 +372,7 @@ public class PenjualanCommandTest
         entry.ApotekPhase.Should().Be(ApotekPhaseEnum.TAKEN);
         _queueEntryRepo.Setup(x => x.Get("ANT_Q01", 1)).Returns(MayBe.From(entry));
 
-        var sp = PharmacyServicePointModel.Create("SP01", "DEP01", "Umum", "B");
+        var sp = PharmacyServicePointModel.Create("SP01", "DEP01", "Umum", "B", ServiceStageEnum.Intake, IntakeScopeEnum.All);
         _servicePointRepo.Setup(x => x.Get("SP01")).Returns(MayBe.From(sp));
 
         var sut = new PenjualanCreateFromTelaahHandler(
@@ -576,7 +576,7 @@ public class PenjualanCommandTest
         entry.ApotekPhase.Should().Be(ApotekPhaseEnum.TAKEN);
         _queueEntryRepo.Setup(x => x.Get("ANT_Q02", 2)).Returns(MayBe.From(entry));
 
-        var sp = PharmacyServicePointModel.Create("SP01", "DEP01", "Umum", "B");
+        var sp = PharmacyServicePointModel.Create("SP01", "DEP01", "Umum", "B", ServiceStageEnum.Intake, IntakeScopeEnum.All);
         _servicePointRepo.Setup(x => x.Get("SP01")).Returns(MayBe.From(sp));
 
         var sut = new PenjualanCreateDirectHandler(
@@ -874,7 +874,7 @@ public class PenjualanCommandTest
         entry.ApotekPhase.Should().Be(ApotekPhaseEnum.TAKEN);
         _queueEntryRepo.Setup(x => x.Get("ANT_Q03", 3)).Returns(MayBe.From(entry));
 
-        var sp = PharmacyServicePointModel.Create("SP01", "DEP01", "Umum", "B");
+        var sp = PharmacyServicePointModel.Create("SP01", "DEP01", "Umum", "B", ServiceStageEnum.Intake, IntakeScopeEnum.All);
         _servicePointRepo.Setup(x => x.Get("SP01")).Returns(MayBe.From(sp));
 
         var sut = new PenjualanCreateWalkInHandler(

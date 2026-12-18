@@ -8,12 +8,17 @@ public interface IPharmacyQueuePublisher
     /// <summary>
     /// Menyiarkan hint pembaruan worklist petugas antrean pada depo farmasi tertentu.
     /// </summary>
-    Task PublishWorklistRefresh(string depoId, CancellationToken cancellationToken = default);
+    Task PublishWorklistRefresh(string layananId, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Menyiarkan hint pembaruan tampilan dan pemicu pemanggilan audio pada monitor display ruang tunggu.
     /// </summary>
-    Task PublishDisplayRefresh(string loketKey, long announcementVersion, CancellationToken cancellationToken = default);
+    Task PublishDisplayRefresh(
+        string workstationId,
+        string layananId,
+        string calledServicePointId,
+        long announcementVersion,
+        CancellationToken cancellationToken = default);
 }
 
 /// <summary>
@@ -21,6 +26,12 @@ public interface IPharmacyQueuePublisher
 /// </summary>
 public sealed class NullPharmacyQueuePublisher : IPharmacyQueuePublisher
 {
-    public Task PublishWorklistRefresh(string depoId, CancellationToken cancellationToken = default) => Task.CompletedTask;
-    public Task PublishDisplayRefresh(string loketKey, long announcementVersion, CancellationToken cancellationToken = default) => Task.CompletedTask;
+    public Task PublishWorklistRefresh(string layananId, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+    public Task PublishDisplayRefresh(
+        string workstationId,
+        string layananId,
+        string calledServicePointId,
+        long announcementVersion,
+        CancellationToken cancellationToken = default) => Task.CompletedTask;
 }

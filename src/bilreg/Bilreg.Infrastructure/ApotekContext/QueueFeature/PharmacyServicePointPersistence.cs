@@ -14,6 +14,8 @@ public record PharmacyServicePointDto(
     string LayananId,
     string DisplayName,
     string QueuePrefix,
+    int ServiceStage,
+    int IntakeScope,
     bool Active,
     string CrtUser,
     DateTime CrtDate,
@@ -29,8 +31,9 @@ public interface IPharmacyServicePointDal :
     IGetData<PharmacyServicePointDto, IPharmacyServicePointKey>
 {
     PharmacyServicePointDto? Get(string servicePointId);
-    IEnumerable<PharmacyServicePointDto> ListActive();
-    IEnumerable<PharmacyServicePointDto> ListByLayanan(string LayananId);
+    IEnumerable<PharmacyServicePointDto> ListData(string layananId, bool activeOnly);
+    IEnumerable<PharmacyServicePointDto> ListAll(bool activeOnly);
+    bool IsInUse(string servicePointId);
 }
 
 public class PharmacyServicePointDal : IPharmacyServicePointDal
@@ -47,10 +50,10 @@ public class PharmacyServicePointDal : IPharmacyServicePointDal
         using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
         conn.Execute("""
             INSERT INTO BILRG_AptServicePoint (
-                ServicePointId, LayananId, DisplayName, QueuePrefix, Active,
+                ServicePointId, LayananId, DisplayName, QueuePrefix, ServiceStage, IntakeScope, Active,
                 CrtUser, CrtDate, UpdUser, UpdDate, VodUser, VodDate)
             VALUES (
-                @ServicePointId, @LayananId, @DisplayName, @QueuePrefix, @Active,
+                @ServicePointId, @LayananId, @DisplayName, @QueuePrefix, @ServiceStage, @IntakeScope, @Active,
                 @CrtUser, @CrtDate, @UpdUser, @UpdDate, @VodUser, @VodDate)
             """, model);
     }
@@ -63,6 +66,8 @@ public class PharmacyServicePointDal : IPharmacyServicePointDal
             SET LayananId = @LayananId,
                 DisplayName = @DisplayName,
                 QueuePrefix = @QueuePrefix,
+                ServiceStage = @ServiceStage,
+                IntakeScope = @IntakeScope,
                 Active = @Active,
                 UpdUser = @UpdUser,
                 UpdDate = @UpdDate,
@@ -96,19 +101,37 @@ public class PharmacyServicePointDal : IPharmacyServicePointDal
             new { servicePointId });
     }
 
-    public IEnumerable<PharmacyServicePointDto> ListActive()
+    public IEnumerable<PharmacyServicePointDto> ListData(string layananId, bool activeOnly)
     {
         using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
-        return conn.Query<PharmacyServicePointDto>(
-            "SELECT * FROM BILRG_AptServicePoint WHERE Active = 1 AND VodDate = '3000-01-01' ORDER BY ServicePointId");
+        var sql = activeOnly
+            ? "SELECT * FROM BILRG_AptServicePoint WHERE LayananId = @layananId AND Active = 1 AND VodDate = '3000-01-01' ORDER BY ServiceStage, ServicePointId"
+            : "SELECT * FROM BILRG_AptServicePoint WHERE LayananId = @layananId AND VodDate = '3000-01-01' ORDER BY ServiceStage, ServicePointId";
+        return conn.Query<PharmacyServicePointDto>(sql, new { layananId });
     }
 
-    public IEnumerable<PharmacyServicePointDto> ListByLayanan(string LayananId)
+    public IEnumerable<PharmacyServicePointDto> ListAll(bool activeOnly)
     {
         using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
-        return conn.Query<PharmacyServicePointDto>(
-            "SELECT * FROM BILRG_AptServicePoint WHERE LayananId = @LayananId AND VodDate = '3000-01-01' ORDER BY ServicePointId",
-            new { LayananId });
+        var sql = activeOnly
+            ? "SELECT * FROM BILRG_AptServicePoint WHERE Active = 1 AND VodDate = '3000-01-01' ORDER BY LayananId, ServiceStage, ServicePointId"
+            : "SELECT * FROM BILRG_AptServicePoint WHERE VodDate = '3000-01-01' ORDER BY LayananId, ServiceStage, ServicePointId";
+        return conn.Query<PharmacyServicePointDto>(sql);
+    }
+
+    public bool IsInUse(string servicePointId)
+    {
+        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
+        var count = conn.ExecuteScalar<int>(
+            """
+            SELECT CASE
+                WHEN EXISTS (SELECT 1 FROM BILRG_AptServicePointWorkstation WHERE ServicePointId = @servicePointId) THEN 1
+                WHEN EXISTS (SELECT 1 FROM BILRG_AptQueueEntry WHERE ServicePointId = @servicePointId) THEN 1
+                ELSE 0
+            END
+            """,
+            new { servicePointId });
+        return count == 1;
     }
 }
 
@@ -133,6 +156,8 @@ public class PharmacyServicePointRepo : IPharmacyServicePointRepo
                 model.LayananId,
                 model.DisplayName,
                 model.QueuePrefix,
+                (int)model.ServiceStage,
+                (int)model.IntakeScope,
                 model.Active,
                 CrtUser: "SYSTEM",
                 CrtDate: now,
@@ -149,6 +174,8 @@ public class PharmacyServicePointRepo : IPharmacyServicePointRepo
                 LayananId = model.LayananId,
                 DisplayName = model.DisplayName,
                 QueuePrefix = model.QueuePrefix,
+                ServiceStage = (int)model.ServiceStage,
+                IntakeScope = (int)model.IntakeScope,
                 Active = model.Active,
                 UpdUser = "SYSTEM",
                 UpdDate = now
@@ -157,18 +184,31 @@ public class PharmacyServicePointRepo : IPharmacyServicePointRepo
         }
     }
 
+    public void DeleteEntity(IPharmacyServicePointKey key)
+        => _dal.Delete(key);
+
     public MayBe<PharmacyServicePointModel> LoadEntity(IPharmacyServicePointKey key)
     {
         var dto = _dal.GetData(key);
         return dto is null ? MayBe<PharmacyServicePointModel>.None : MayBe.From(ToModel(dto));
     }
 
-    public IReadOnlyList<PharmacyServicePointModel> ListActive()
-        => _dal.ListActive().Select(ToModel).ToList();
+    public IReadOnlyList<PharmacyServicePointModel> ListData(string layananId, bool activeOnly = false)
+        => _dal.ListData(layananId, activeOnly).Select(ToModel).ToList();
 
-    public IReadOnlyList<PharmacyServicePointModel> ListByLayanan(string LayananId)
-        => _dal.ListByLayanan(LayananId).Select(ToModel).ToList();
+    public IReadOnlyList<PharmacyServicePointModel> ListAll(bool activeOnly = false)
+        => _dal.ListAll(activeOnly).Select(ToModel).ToList();
+
+    public bool IsInUse(string servicePointId)
+        => _dal.IsInUse(servicePointId);
 
     private static PharmacyServicePointModel ToModel(PharmacyServicePointDto dto)
-        => PharmacyServicePointModel.Rehydrate(dto.ServicePointId, dto.LayananId, dto.DisplayName, dto.QueuePrefix, dto.Active);
+        => PharmacyServicePointModel.Rehydrate(
+            dto.ServicePointId,
+            dto.LayananId,
+            dto.DisplayName,
+            dto.QueuePrefix,
+            (ServiceStageEnum)dto.ServiceStage,
+            (IntakeScopeEnum)dto.IntakeScope,
+            dto.Active);
 }

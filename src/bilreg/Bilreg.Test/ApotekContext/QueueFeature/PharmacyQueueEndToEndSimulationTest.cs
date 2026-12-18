@@ -1,4 +1,4 @@
-using Bilreg.Application.AdmisiContext.AntrianFeature;
+﻿using Bilreg.Application.AdmisiContext.AntrianFeature;
 using Bilreg.Application.AdmisiContext.RegFeature;
 using Bilreg.Application.ApotekContext.QueueFeature;
 using Bilreg.Application.ApotekContext.QueueFeature.UseCases;
@@ -38,7 +38,8 @@ public class PharmacyQueueEndToEndSimulationTest
     private readonly Mock<IRegRepo> _regRepo = new();
     private readonly Mock<IResepRepo> _resepRepo = new();
     private readonly Mock<IPharmacyQueueMappingRepo> _mappingRepo = new();
-    private readonly Mock<IPharmacyLoketServicePointRepo> _loketServicePoints = new();
+    private readonly Mock<IPharmacyWorkstationRepo> _workstations = new();
+    private readonly Mock<IServicePointWorkstationRepo> _spWorkstations = new();
     private readonly Mock<IPharmacyQueueOperationRepo> _operations = new();
     private readonly Mock<IAuditRepo> _auditRepo = new();
 
@@ -59,11 +60,12 @@ public class PharmacyQueueEndToEndSimulationTest
         // SP-FAR-BPJS (Prefix A, Antrean Resep BPJS)
         // SP-FAR-UMUM (Prefix B, Antrean Obat Umum)
         // =========================================================================
-        var spBpjs = PharmacyServicePointModel.Create("SP-FAR-BPJS", "LYAPT", "Antrean Resep BPJS", "A");
-        var spUmum = PharmacyServicePointModel.Create("SP-FAR-UMUM", "LYAPT", "Antrean Obat Umum", "B");
+        var spBpjs = PharmacyServicePointModel.Create("SP-FAR-BPJS", "LYAPT", "Antrean Resep BPJS", "A", ServiceStageEnum.Intake, IntakeScopeEnum.Bpjs);
+        var spUmum = PharmacyServicePointModel.Create("SP-FAR-UMUM", "LYAPT", "Antrean Obat Umum", "B", ServiceStageEnum.Intake, IntakeScopeEnum.Umum);
 
-        _servicePoints.Setup(x => x.Get("SP-FAR-BPJS")).Returns(MayBe.From(spBpjs));
-        _servicePoints.Setup(x => x.Get("SP-FAR-UMUM")).Returns(MayBe.From(spUmum));
+        _servicePoints.Setup(x => x.LoadEntity(It.Is<IPharmacyServicePointKey>(k => k.ServicePointId == "SP-FAR-BPJS"))).Returns(MayBe.From(spBpjs));
+        _servicePoints.Setup(x => x.LoadEntity(It.Is<IPharmacyServicePointKey>(k => k.ServicePointId == "SP-FAR-UMUM"))).Returns(MayBe.From(spUmum));
+        _servicePoints.Setup(x => x.ListAll(true)).Returns([spBpjs, spUmum]);
 
         var businessDate = DateOnly.FromDateTime(_now);
         _antrianRepo.Setup(x => x.ListData(businessDate)).Returns([]);
@@ -87,7 +89,7 @@ public class PharmacyQueueEndToEndSimulationTest
 
         _publisher.Setup(x => x.PublishWorklistRefresh(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .Returns(Task.CompletedTask);
-        _publisher.Setup(x => x.PublishDisplayRefresh(It.IsAny<string>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
+        _publisher.Setup(x => x.PublishDisplayRefresh(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
             .Returns(Task.CompletedTask);
 
         var inMemoryQueueEntries = new List<ApotekQueueEntryModel>();
@@ -195,89 +197,62 @@ public class PharmacyQueueEndToEndSimulationTest
         inMemoryMappings.Should().BeEmpty();
 
         // =========================================================================
-        // STEP 3: Admin mengubah setting Loket 1 menjadi "Hanya BPJS" di LoketActiveCallBar
-        // -> Loket 1 (APT-RCV-01) hanya melayani SP-FAR-BPJS
+        // STEP 3: Admin mengubah setting Workstation APT-RCV-01 menjadi "Hanya BPJS"
         // =========================================================================
-        var idleLoket1 = new PharmacyLoketSession(
-            LoketKey: "APT-RCV-01",
-            LoketType: LoketTypeEnum.PenerimaanResep,
-            DisplayName: "Loket Penerimaan 1",
-            LayananId: "LYAPT",
-            AntrianId: "",
-            NoUrut: 0,
-            ClaimState: LoketClaimStateEnum.Idle,
-            IsActive: false,
-            AnnouncementVersion: 0,
-            CalledAt: ApotekDate.Empty,
-            ServiceStartedAt: ApotekDate.Empty,
-            ReleasedAt: ApotekDate.Empty,
-            RowVersion: _tokenV1);
-
-        _operations.Setup(x => x.GetLoket("APT-RCV-01")).Returns(MayBe.From(idleLoket1));
+        var wsOp1 = PharmacyWorkstationModel.Create("APT-RCV-01", "LYAPT", WorkstationTypeEnum.Operator, "Loket Penerimaan 1");
+        _workstations.Setup(x => x.LoadEntity(It.Is<IPharmacyWorkstationKey>(k => k.WorkstationId == "APT-RCV-01")))
+            .Returns(MayBe.From(wsOp1));
 
         var assignedServicePoints = new List<string> { "SP-FAR-BPJS", "SP-FAR-UMUM" };
-        _loketServicePoints.Setup(x => x.ListServicePointsByLoket("APT-RCV-01"))
-            .Returns(() => assignedServicePoints);
-        _loketServicePoints.Setup(x => x.ReplaceServicePoints("APT-RCV-01", It.IsAny<IEnumerable<string>>(), It.IsAny<string>(), It.IsAny<DateTime>()))
-            .Callback<string, IEnumerable<string>, string, DateTime>((loket, sps, user, at) =>
+        _spWorkstations.Setup(x => x.ReplaceByWorkstation("APT-RCV-01", It.IsAny<IReadOnlyList<ServicePointWorkstationModel>>()))
+            .Callback<string, IReadOnlyList<ServicePointWorkstationModel>>((wsId, items) =>
             {
                 assignedServicePoints.Clear();
-                assignedServicePoints.AddRange(sps);
+                assignedServicePoints.AddRange(items.Select(i => i.ServicePointId));
             });
 
-        var adminUpdateHandler = new UpdateLoketServicePointsCmdHandler(
-            _loketServicePoints.Object,
-            _operations.Object,
-            _publisher.Object,
-            _auditRepo.Object,
-            _clock.Object,
-            _auth);
+        var adminUpdateHandler = new ServicePointWorkstationHandlers(
+            _workstations.Object,
+            _servicePoints.Object,
+            _spWorkstations.Object);
 
         var updateResponse = await adminUpdateHandler.Handle(
-            new UpdateLoketServicePointsCmd("APT-RCV-01", ["SP-FAR-BPJS"], _tokenV1),
+            new UpdateWorkstationServicePointsCmd("APT-RCV-01", ["SP-FAR-BPJS"], "admin"),
             CancellationToken.None);
 
         // Verification Step 3:
-        updateResponse.LoketKey.Should().Be("APT-RCV-01");
+        updateResponse.WorkstationId.Should().Be("APT-RCV-01");
         updateResponse.ServicePointIds.Should().BeEquivalentTo(["SP-FAR-BPJS"]);
         assignedServicePoints.Should().BeEquivalentTo(["SP-FAR-BPJS"]);
 
         // =========================================================================
-        // STEP 4: Tiket dipanggil di Loket 1 -> Loket 1 hanya memanggil tiket Prefix A,
-        // e-resep langsung terbuka di Workbench, dipetakan ke tiket, dan layar TV display memanggil nomor
+        // STEP 4: Tiket dipanggil di Workstation APT-RCV-01
         // =========================================================================
         inMemoryMappings.Add(QueueMappingModel.Create(QueueDemandKindEnum.ResepKerja, "KP-BPJS-991", "ANT-BPJS-01", 1, "", QueueMappingMethodEnum.Manual, "petugas-loket1", _now));
         inMemoryMappings.Add(QueueMappingModel.Create(QueueDemandKindEnum.ResepKerja, "KP-BPJS-992", "ANT-BPJS-01", 1, "", QueueMappingMethodEnum.Manual, "petugas-loket1", _now));
 
-        _operations.Setup(x => x.TryCallLoket("APT-RCV-01", "ANT-BPJS-01", 1, _tokenV1, "petugas-loket1", _now))
-            .Returns(true);
+        var calledSession = new PharmacyWorkstationCallSession(
+            "APT-RCV-01", "ANT-BPJS-01", 1, "SP-FAR-BPJS",
+            WorkstationClaimStateEnum.Called, true, 1, _now, ApotekDate.Empty, ApotekDate.Empty, _tokenV2);
 
-        var calledLoket1 = idleLoket1 with
-        {
-            AntrianId = "ANT-BPJS-01",
-            NoUrut = 1,
-            ClaimState = LoketClaimStateEnum.Called,
-            IsActive = true,
-            AnnouncementVersion = 1,
-            CalledAt = _now,
-            RowVersion = _tokenV2
-        };
+        _operations.Setup(x => x.CallNextWorkstation("APT-RCV-01", null, null, It.IsAny<byte[]>(), "petugas-loket1", _now))
+            .Returns(new WorkstationCallMutationResult(true, "ANT-BPJS-01", 1, "SP-FAR-BPJS", 1, _tokenV2));
+        _operations.Setup(x => x.GetWorkstationCall("APT-RCV-01"))
+            .Returns(MayBe.From(new PharmacyWorkstationCallRecord(wsOp1, calledSession)));
 
-        _operations.SetupSequence(x => x.GetLoket("APT-RCV-01"))
-            .Returns(MayBe.From(idleLoket1))
-            .Returns(MayBe.From(calledLoket1));
+        var entryBpjs = ApotekQueueEntryModel.Create("ANT-BPJS-01", 1, "SP-FAR-BPJS", "A", _now, "REG-BPJS-999", "RM-999");
+        _queueEntries.Setup(x => x.LoadEntity(It.Is<IApotekQueueEntryKey>(k => k.AntrianId == "ANT-BPJS-01" && k.NoUrut == 1)))
+            .Returns(MayBe.From(entryBpjs));
 
-        var callHandler = new PharmacyQueueCallPenerimaanCmdHandler(
+        var callHandler = new PharmacyQueueIntakeCallCommandsHandler(
             _operations.Object,
             _queueEntries.Object,
             _publisher.Object,
-            _auditRepo.Object,
             _clock.Object,
-            _auth,
-            _loketServicePoints.Object);
+            _auth);
 
         var callResult = await callHandler.Handle(
-            new PharmacyQueueCallPenerimaanCmd("APT-RCV-01", null, null, null, "petugas-loket1"),
+            new PharmacyQueueCallNextCmd("APT-RCV-01", null, null, null, "petugas-loket1"),
             CancellationToken.None);
 
         // Verification Step 4:
@@ -285,8 +260,8 @@ public class PharmacyQueueEndToEndSimulationTest
         callResult.AntrianId.Should().Be("ANT-BPJS-01");
         callResult.NoUrut.Should().Be(1);
         callResult.QueueLabel.Should().Be("A001");
+        callResult.CalledServicePointId.Should().Be("SP-FAR-BPJS");
 
-        // Verify mapped prescriptions associated with called ticket
         var activeDemandMappings = inMemoryMappings
             .Where(m => m.AntrianId == callResult.AntrianId && m.NoUrut == callResult.NoUrut)
             .Select(m => m.DemandId)
@@ -295,6 +270,6 @@ public class PharmacyQueueEndToEndSimulationTest
         activeDemandMappings.Should().Contain(["KP-BPJS-991", "KP-BPJS-992"]);
 
         // Verify SignalR display broadcast for TV display room
-        _publisher.Verify(x => x.PublishDisplayRefresh("APT-RCV-01", 1, It.IsAny<CancellationToken>()), Times.Once);
+        _publisher.Verify(x => x.PublishDisplayRefresh("APT-RCV-01", "LYAPT", "SP-FAR-BPJS", 1, It.IsAny<CancellationToken>()), Times.Once);
     }
 }

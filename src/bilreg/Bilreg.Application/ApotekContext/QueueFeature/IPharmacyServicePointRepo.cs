@@ -9,26 +9,23 @@ namespace Bilreg.Application.ApotekContext.QueueFeature;
 /// </summary>
 public interface IPharmacyServicePointRepo :
     ISaveChange<PharmacyServicePointModel>,
+    IDeleteEntity<IPharmacyServicePointKey>,
     ILoadEntity<PharmacyServicePointModel, IPharmacyServicePointKey>
 {
-    /// <summary>
-    /// Menyimpan atau memperbarui data konfigurasi service point farmasi.
-    /// </summary>
     void Save(PharmacyServicePointModel model) => SaveChanges(model);
 
-    /// <summary>
-    /// Mengambil data service point berdasarkan ID unik (ServicePointId).
-    /// </summary>
     MayBe<PharmacyServicePointModel> Get(string servicePointId)
         => LoadEntity(PharmacyServicePointModel.Key(servicePointId));
 
-    /// <summary>
-    /// Mengambil seluruh titik layanan antrean farmasi yang sedang aktif.
-    /// </summary>
-    IReadOnlyList<PharmacyServicePointModel> ListActive();
+    IReadOnlyList<PharmacyServicePointModel> ListData(string layananId, bool activeOnly = false);
 
-    /// <summary>
-    /// Mengambil seluruh titik layanan antrean pada depo farmasi tertentu.
-    /// </summary>
-    IReadOnlyList<PharmacyServicePointModel> ListByLayanan(string LayananId);
+    IReadOnlyList<PharmacyServicePointModel> ListAll(bool activeOnly = false);
+
+    bool IsInUse(string servicePointId);
+
+    IReadOnlyList<PharmacyServicePointModel> ListActive()
+        => ListAll(activeOnly: true);
+
+    IReadOnlyList<PharmacyServicePointModel> ListByLayanan(string layananId)
+        => ListData(layananId, activeOnly: false);
 }

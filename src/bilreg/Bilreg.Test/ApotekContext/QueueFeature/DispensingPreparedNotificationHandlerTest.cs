@@ -1,4 +1,4 @@
-using Bilreg.Application.ApotekContext.DispensingFeature;
+﻿using Bilreg.Application.ApotekContext.DispensingFeature;
 using Bilreg.Application.ApotekContext.DispensingFeature.UseCases;
 using Bilreg.Application.ApotekContext.QueueFeature;
 using Bilreg.Application.ApotekContext.QueueFeature.UseCases;
@@ -106,7 +106,7 @@ public class DispensingPreparedNotificationHandlerTest
         _dispensingRepo.Setup(x => x.ListBySalesOrder(so.SalesOrderId))
             .Returns([dispensing]);
 
-        var sp = PharmacyServicePointModel.Create("SP-01", "DEP-01", "Depo Rajal", "A");
+        var sp = PharmacyServicePointModel.Create("SP-01", "DEP-01", "Depo Rajal", "A", ServiceStageEnum.Intake, IntakeScopeEnum.All);
         _servicePointRepo.Setup(x => x.Get("SP-01"))
             .Returns(MayBe.From(sp));
 
@@ -201,7 +201,7 @@ public class DispensingPreparedNotificationHandlerTest
         _dispensingRepo.Setup(x => x.ListBySalesOrder(so1.SalesOrderId)).Returns([disp1]);
         _dispensingRepo.Setup(x => x.ListBySalesOrder(so2.SalesOrderId)).Returns([disp2]);
 
-        var sp = PharmacyServicePointModel.Create("SP-01", "DEP-01", "Depo Rajal", "A");
+        var sp = PharmacyServicePointModel.Create("SP-01", "DEP-01", "Depo Rajal", "A", ServiceStageEnum.Intake, IntakeScopeEnum.All);
         _servicePointRepo.Setup(x => x.Get("SP-01"))
             .Returns(MayBe.From(sp));
 

@@ -273,7 +273,7 @@ public class ApotekQueueEntryRepo : IApotekQueueEntryRepo
             dto.DoneAt,
             dto.WithdrawnAt,
             dto.LastSkippedAt,
-            (LoketTypeEnum)dto.LastSkippedLoketType,
+            (ServiceStageEnum)dto.LastSkippedLoketType,
             dto.WithdrawalReason,
             dto.WithdrawalUserId,
             dto.IsPaymentOverridden,

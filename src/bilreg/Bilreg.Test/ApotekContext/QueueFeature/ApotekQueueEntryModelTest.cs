@@ -1,4 +1,4 @@
-using Bilreg.Domain.ApotekContext.QueueFeature;
+﻿using Bilreg.Domain.ApotekContext.QueueFeature;
 using Bilreg.Domain.ApotekContext.Shared;
 using FluentAssertions;
 
@@ -35,7 +35,7 @@ public class ApotekQueueEntryModelTest
         entry.DoneAt.Should().Be(ApotekDate.Empty);
         entry.WithdrawnAt.Should().Be(ApotekDate.Empty);
         entry.LastSkippedAt.Should().Be(ApotekDate.Empty);
-        entry.LastSkippedLoketType.Should().Be(LoketTypeEnum.None);
+        entry.LastSkippedLoketType.Should().Be((ServiceStageEnum)0);
         entry.WithdrawalReason.Should().BeEmpty();
         entry.WithdrawalUserId.Should().BeEmpty();
         entry.IsPaymentOverridden.Should().BeFalse();
@@ -259,11 +259,11 @@ public class ApotekQueueEntryModelTest
         var entry = CreateSampleEntry();
         var skipTime = BaseTime.AddMinutes(12);
 
-        entry.Skip(LoketTypeEnum.PenerimaanResep, skipTime);
+        entry.Skip(ServiceStageEnum.Intake, skipTime);
 
         entry.ApotekPhase.Should().Be(ApotekPhaseEnum.DILEWATI);
         entry.LastSkippedAt.Should().Be(skipTime);
-        entry.LastSkippedLoketType.Should().Be(LoketTypeEnum.PenerimaanResep);
+        entry.LastSkippedLoketType.Should().Be(ServiceStageEnum.Intake);
     }
 
     [Fact]
@@ -271,9 +271,9 @@ public class ApotekQueueEntryModelTest
     {
         var entry = CreateSampleEntry();
 
-        Action invalidLoket = () => entry.Skip(LoketTypeEnum.None, BaseTime.AddMinutes(5));
+        Action invalidLoket = () => entry.Skip((ServiceStageEnum)0, BaseTime.AddMinutes(5));
         invalidLoket.Should().Throw<ArgumentException>()
-            .WithMessage("*A valid loket type is required to skip.*");
+            .WithMessage("*A valid service stage is required to skip.*");
     }
 
     [Fact]
@@ -326,7 +326,7 @@ public class ApotekQueueEntryModelTest
             "Q01", 1, "SP01", "A001", terminalPhase,
             1, BaseTime, 0, ApotekDate.Empty,
             BaseTime, BaseTime, BaseTime, BaseTime, BaseTime, ApotekDate.Empty,
-            LoketTypeEnum.None, "Reason", "USER1", false, "", "");
+            (ServiceStageEnum)0, "Reason", "USER1", false, "", "");
 
         entry.IsTerminal.Should().BeTrue();
 
@@ -353,7 +353,7 @@ public class ApotekQueueEntryModelTest
         Action handover = () => entry.CompleteHandover(testTime);
         handover.Should().Throw<ApotekDomainException>().WithMessage("*terminal state*");
 
-        Action skip = () => entry.Skip(LoketTypeEnum.PenerimaanResep, testTime);
+        Action skip = () => entry.Skip(ServiceStageEnum.Intake, testTime);
         skip.Should().Throw<ApotekDomainException>().WithMessage("*terminal state*");
 
         Action withdraw = () => entry.Withdraw("Cancelled", "USER1", testTime);
@@ -425,7 +425,7 @@ public class ApotekQueueEntryModelTest
             doneAt: ApotekDate.Empty,
             withdrawnAt: ApotekDate.Empty,
             lastSkippedAt: now.AddMinutes(-25),
-            lastSkippedLoketType: LoketTypeEnum.PenerimaanResep,
+            lastSkippedLoketType: ServiceStageEnum.Intake,
             withdrawalReason: "",
             withdrawalUserId: "",
             isPaymentOverridden: true,
@@ -451,7 +451,7 @@ public class ApotekQueueEntryModelTest
         entry.DoneAt.Should().Be(ApotekDate.Empty);
         entry.WithdrawnAt.Should().Be(ApotekDate.Empty);
         entry.LastSkippedAt.Should().Be(now.AddMinutes(-25));
-        entry.LastSkippedLoketType.Should().Be(LoketTypeEnum.PenerimaanResep);
+        entry.LastSkippedLoketType.Should().Be(ServiceStageEnum.Intake);
         entry.WithdrawalReason.Should().BeEmpty();
         entry.WithdrawalUserId.Should().BeEmpty();
         entry.IsPaymentOverridden.Should().BeTrue();
