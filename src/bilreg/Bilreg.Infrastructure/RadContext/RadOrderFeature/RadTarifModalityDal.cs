@@ -66,6 +66,25 @@ public class RadTarifModalityDal : IRadTarifModalityDal
         return conn.Read<RadTarifModalityDto>(sql) ?? Enumerable.Empty<RadTarifModalityDto>();
     }
 
+    public IEnumerable<RadTarifModalityDto> ListAll(string? modality = null)
+    {
+        var hasModality = !string.IsNullOrWhiteSpace(modality);
+        var whereClause = hasModality ? "WHERE Modality = @Modality" : string.Empty;
+        var sql = $"""
+            SELECT {SelectColumns}
+            FROM BILRG_RadTarifModality
+            {whereClause}
+            ORDER BY Modality, TarifName
+            """;
+
+        var dp = new DynamicParameters();
+        if (hasModality)
+            dp.AddParam("@Modality", modality!.Trim(), SqlDbType.VarChar);
+
+        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
+        return conn.Read<RadTarifModalityDto>(sql, dp) ?? Enumerable.Empty<RadTarifModalityDto>();
+    }
+
     public void Insert(RadTarifModalityDto dto)
     {
         const string sql = """
@@ -96,6 +115,36 @@ public class RadTarifModalityDal : IRadTarifModalityDal
 
         using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
         conn.Execute(sql, BuildParams(dto));
+    }
+
+    public void Delete(string tarifId)
+    {
+        const string sql = """
+            DELETE FROM BILRG_RadTarifModality
+            WHERE TarifId = @TarifId
+            """;
+
+        var dp = new DynamicParameters();
+        dp.AddParam("@TarifId", tarifId, SqlDbType.VarChar);
+
+        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
+        conn.Execute(sql, dp);
+    }
+
+    public bool IsTarifUsed(string tarifId)
+    {
+        const string sql = """
+            SELECT CASE
+                WHEN EXISTS (SELECT 1 FROM BILRG_RadOrderItem WHERE TarifId = @TarifId) THEN 1
+                ELSE 0
+            END
+            """;
+
+        var dp = new DynamicParameters();
+        dp.AddParam("@TarifId", tarifId, SqlDbType.VarChar);
+
+        using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
+        return conn.ExecuteScalar<int>(sql, dp) == 1;
     }
 
     private static DynamicParameters BuildParams(RadTarifModalityDto dto)

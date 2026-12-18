@@ -3,7 +3,7 @@ using MediatR;
 
 namespace Bilreg.Application.RadContext.RadOrderFeature.UseCases;
 
-public record RadTarifModalityLookupQuery(string? Modality = null) : IRequest<IEnumerable<RadTarifModalityDto>>;
+public record RadTarifModalityLookupQuery(string? Modality = null, bool ActiveOnly = true) : IRequest<IEnumerable<RadTarifModalityDto>>;
 
 public class RadTarifModalityLookupHandler : IRequestHandler<RadTarifModalityLookupQuery, IEnumerable<RadTarifModalityDto>>
 {
@@ -17,6 +17,12 @@ public class RadTarifModalityLookupHandler : IRequestHandler<RadTarifModalityLoo
     public Task<IEnumerable<RadTarifModalityDto>> Handle(RadTarifModalityLookupQuery request, CancellationToken cancellationToken)
     {
         Guard.Against.Null(request, nameof(request));
+
+        if (!request.ActiveOnly)
+        {
+            var modalityFilter = string.IsNullOrWhiteSpace(request.Modality) ? null : request.Modality.Trim();
+            return Task.FromResult(_dal.ListAll(modalityFilter));
+        }
 
         var result = !string.IsNullOrWhiteSpace(request.Modality)
             ? _dal.ListByModality(request.Modality)

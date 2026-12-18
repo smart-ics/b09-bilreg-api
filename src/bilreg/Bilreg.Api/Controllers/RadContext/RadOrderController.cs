@@ -93,10 +93,67 @@ public class RadOrderController : ControllerBase
 
     [HttpGet("/api/rad/tarif-modality")]
     [HttpGet("tarif-modality")]
-    public async Task<IActionResult> TarifModalityLookup([FromQuery] string? modality = null)
+    public async Task<IActionResult> TarifModalityLookup(
+        [FromQuery] string? modality = null,
+        [FromQuery] bool activeOnly = true)
     {
-        var response = await _mediator.Send(new RadTarifModalityLookupQuery(modality));
+        var response = await _mediator.Send(new RadTarifModalityLookupQuery(modality, activeOnly));
         return Ok(new JSendOk(response));
+    }
+
+    [HttpGet("/api/rad/tarif-modality/{tarifId}")]
+    [HttpGet("tarif-modality/{tarifId}")]
+    public async Task<IActionResult> GetTarifModality(string tarifId)
+    {
+        var response = await _mediator.Send(new RadTarifModalityGetQuery(tarifId));
+        if (response is null)
+            return NotFound(new JSendFail($"Pemetaan Tarif-Modalitas '{tarifId}' tidak ditemukan."));
+
+        return Ok(new JSendOk(response));
+    }
+
+    [HttpPost("/api/rad/tarif-modality")]
+    [HttpPost("tarif-modality")]
+    public async Task<IActionResult> CreateTarifModality([FromBody] RadTarifModalityCreateCmd cmd)
+    {
+        var response = await _mediator.Send(cmd);
+        return Ok(new JSendOk(response));
+    }
+
+    [HttpPut("/api/rad/tarif-modality/{tarifId}")]
+    [HttpPut("tarif-modality/{tarifId}")]
+    public async Task<IActionResult> UpdateTarifModality(
+        string tarifId,
+        [FromBody] UpdateRadTarifModalityRequest req)
+    {
+        var response = await _mediator.Send(new RadTarifModalityUpdateCmd(
+            tarifId,
+            req.TarifName,
+            req.Modality,
+            req.IsActive,
+            req.UserId));
+        return Ok(new JSendOk(response));
+    }
+
+    [HttpPatch("/api/rad/tarif-modality/{tarifId}/active")]
+    [HttpPatch("tarif-modality/{tarifId}/active")]
+    public async Task<IActionResult> SetTarifModalityActive(
+        string tarifId,
+        [FromBody] SetActiveRadTarifModalityRequest req)
+    {
+        var response = await _mediator.Send(new RadTarifModalitySetActiveCmd(
+            tarifId,
+            req.IsActive,
+            req.UserId));
+        return Ok(new JSendOk(response));
+    }
+
+    [HttpDelete("/api/rad/tarif-modality/{tarifId}")]
+    [HttpDelete("tarif-modality/{tarifId}")]
+    public async Task<IActionResult> DeleteTarifModality(string tarifId)
+    {
+        await _mediator.Send(new RadTarifModalityDeleteCmd(tarifId));
+        return Ok(new JSendOk(new { message = "Pemetaan Tarif-Modalitas berhasil dihapus." }));
     }
 }
 
@@ -107,6 +164,14 @@ public record UpdateRadOrderRequest(
     string ClinicalNote = "");
 public record CancelRadOrderRequest(string UserId, string Reason);
 public record ChargeRadOrderRequest(string UserId, string OrderId = "");
+public record UpdateRadTarifModalityRequest(
+    string TarifName,
+    string Modality,
+    bool IsActive,
+    string UserId);
+public record SetActiveRadTarifModalityRequest(
+    bool IsActive,
+    string UserId);
 
 public class JSendFail
 {
