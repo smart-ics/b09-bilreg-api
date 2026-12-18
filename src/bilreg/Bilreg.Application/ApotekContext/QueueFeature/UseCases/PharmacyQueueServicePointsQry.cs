@@ -10,7 +10,8 @@ namespace Bilreg.Application.ApotekContext.QueueFeature.UseCases;
 /// </summary>
 public record PharmacyQueueServicePointsQry(
     string? LayananId = null,
-    bool ActiveOnly = true) : IRequest<IReadOnlyList<PharmacyServicePointResponse>>;
+    bool ActiveOnly = true,
+    ServiceStageEnum? ServiceStage = null) : IRequest<IReadOnlyList<PharmacyServicePointResponse>>;
 
 /// <summary>
 /// Handler untuk query daftar service point layanan farmasi.
@@ -33,19 +34,12 @@ public class PharmacyQueueServicePointsHandler
         PharmacyQueueServicePointsQry request,
         CancellationToken cancellationToken)
     {
-        IReadOnlyList<PharmacyServicePointModel> list;
-        if (!string.IsNullOrWhiteSpace(request.LayananId))
-        {
-            list = _repo.ListByLayanan(request.LayananId.Trim());
-            if (request.ActiveOnly)
-            {
-                list = list.Where(x => x.Active).ToList();
-            }
-        }
-        else
-        {
-            list = _repo.ListActive();
-        }
+        IReadOnlyList<PharmacyServicePointModel> list = !string.IsNullOrWhiteSpace(request.LayananId)
+            ? _repo.ListData(request.LayananId.Trim(), request.ActiveOnly)
+            : _repo.ListAll(request.ActiveOnly);
+
+        if (request.ServiceStage.HasValue)
+            list = list.Where(x => x.ServiceStage == request.ServiceStage.Value).ToList();
 
         var layananNames = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
         var result = new List<PharmacyServicePointResponse>(list.Count);
@@ -68,7 +62,9 @@ public class PharmacyQueueServicePointsHandler
                 sp.DisplayName,
                 sp.QueuePrefix,
                 sp.Active,
-                layananName));
+                layananName,
+                sp.ServiceStage,
+                sp.IntakeScope));
         }
 
         return Task.FromResult<IReadOnlyList<PharmacyServicePointResponse>>(result);

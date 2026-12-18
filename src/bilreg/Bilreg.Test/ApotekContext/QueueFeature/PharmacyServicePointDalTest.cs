@@ -37,6 +37,8 @@ public class PharmacyServicePointDalTest
                 depoId,
                 "Loket Racikan 1",
                 "B",
+                (int)ServiceStageEnum.Intake,
+                (int)IntakeScopeEnum.Umum,
                 Active: true,
                 CrtUser: "usr1",
                 CrtDate: now,
@@ -85,6 +87,8 @@ public class PharmacyServicePointDalTest
                 depoId,
                 "Layanan Awal",
                 "A",
+                (int)ServiceStageEnum.Intake,
+                (int)IntakeScopeEnum.Bpjs,
                 Active: true,
                 CrtUser: "usr1",
                 CrtDate: now,
@@ -130,17 +134,17 @@ public class PharmacyServicePointDalTest
         try
         {
             _dal.Insert(new PharmacyServicePointDto(
-                spId1, depoId, "Layanan Aktif", "A", Active: true,
+                spId1, depoId, "Layanan Aktif", "A", (int)ServiceStageEnum.Intake, (int)IntakeScopeEnum.All, Active: true,
                 "u", now, "u", now, "", new DateTime(3000, 1, 1)));
             _dal.Insert(new PharmacyServicePointDto(
-                spId2, depoId, "Layanan Nonaktif", "B", Active: false,
+                spId2, depoId, "Layanan Nonaktif", "B", (int)ServiceStageEnum.Intake, (int)IntakeScopeEnum.All, Active: false,
                 "u", now, "u", now, "", new DateTime(3000, 1, 1)));
 
-            var activeList = _dal.ListActive().ToList();
+            var activeList = _dal.ListAll(activeOnly: true).ToList();
             activeList.Should().Contain(x => x.ServicePointId == spId1);
             activeList.Should().NotContain(x => x.ServicePointId == spId2);
 
-            var depoList = _dal.ListByLayanan(depoId).ToList();
+            var depoList = _dal.ListData(depoId, activeOnly: false).ToList();
             depoList.Should().HaveCount(2);
             depoList.Should().Contain(x => x.ServicePointId == spId1);
             depoList.Should().Contain(x => x.ServicePointId == spId2);
@@ -163,7 +167,7 @@ public class PharmacyServicePointDalTest
         try
         {
             // Create & Save
-            var model = PharmacyServicePointModel.Create(spId, depoId, "Poli Apotek", "A");
+            var model = PharmacyServicePointModel.Create(spId, depoId, "Poli Apotek", "A", ServiceStageEnum.Intake, IntakeScopeEnum.All);
             _repo.SaveChanges(model);
 
             // LoadEntity
@@ -178,7 +182,7 @@ public class PharmacyServicePointDalTest
 
             // Mutate model: Deactivate & Update
             loaded.Deactivate();
-            loaded.Update("Poli Apotek 2", "B");
+            loaded.Update("Poli Apotek 2", "B", ServiceStageEnum.Intake, IntakeScopeEnum.All);
             _repo.SaveChanges(loaded);
 
             var reloaded = _repo.LoadEntity(PharmacyServicePointModel.Key(spId)).Value;
@@ -186,8 +190,8 @@ public class PharmacyServicePointDalTest
             reloaded.DisplayName.Should().Be("Poli Apotek 2");
             reloaded.QueuePrefix.Should().Be("B");
 
-            // ListByLayanan through repo
-            var byDepo = _repo.ListByLayanan(depoId);
+            // ListData through repo
+            var byDepo = _repo.ListData(depoId);
             byDepo.Should().ContainSingle(x => x.ServicePointId == spId);
         }
         finally

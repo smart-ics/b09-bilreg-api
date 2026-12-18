@@ -1,4 +1,4 @@
-using Bilreg.Application.AdmisiContext.RegFeature;
+﻿using Bilreg.Application.AdmisiContext.RegFeature;
 using Bilreg.Application.ApotekContext.QueueFeature;
 using Bilreg.Application.ApotekContext.QueueFeature.UseCases;
 using Bilreg.Application.ApotekContext.TelaahResepFeature;
@@ -66,9 +66,9 @@ public class PharmacyQueueWorklistHandlerTest
     public async Task Handle_Returns_All_Active_Entries_With_Summary_Counts()
     {
         // Arrange
-        var sp1 = PharmacyServicePointModel.Create("SP-01", "DEPO-RJ", "Resep Non-Racik", "A");
-        var sp2 = PharmacyServicePointModel.Create("SP-02", "DEPO-RJ", "Resep Racikan", "B");
-        _servicePointRepo.Setup(x => x.ListByLayanan("DEPO-RJ")).Returns([sp1, sp2]);
+        var sp1 = PharmacyServicePointModel.Create("SP-01", "DEPO-RJ", "Resep Non-Racik", "A", ServiceStageEnum.Intake, IntakeScopeEnum.All);
+        var sp2 = PharmacyServicePointModel.Create("SP-02", "DEPO-RJ", "Resep Racikan", "B", ServiceStageEnum.Intake, IntakeScopeEnum.All);
+        _servicePointRepo.Setup(x => x.ListData("DEPO-RJ", false)).Returns([sp1, sp2]);
 
         var itemTaken = ApotekQueueEntryModel.Create("ANT-1", 1, "SP-01", "A", _testTime.AddMinutes(-20));
         var itemServed = ApotekQueueEntryModel.Create("ANT-1", 2, "SP-01", "A", _testTime.AddMinutes(-15));
@@ -98,8 +98,8 @@ public class PharmacyQueueWorklistHandlerTest
     [Fact]
     public async Task Handle_Filters_By_Tab_Menunggu()
     {
-        var sp1 = PharmacyServicePointModel.Create("SP-01", "DEPO-RJ", "Non-Racik", "A");
-        _servicePointRepo.Setup(x => x.ListByLayanan("DEPO-RJ")).Returns([sp1]);
+        var sp1 = PharmacyServicePointModel.Create("SP-01", "DEPO-RJ", "Non-Racik", "A", ServiceStageEnum.Intake, IntakeScopeEnum.All);
+        _servicePointRepo.Setup(x => x.ListData("DEPO-RJ", false)).Returns([sp1]);
 
         var itemTaken = ApotekQueueEntryModel.Create("ANT-1", 1, "SP-01", "A", _testTime);
         var itemServed = ApotekQueueEntryModel.Create("ANT-1", 2, "SP-01", "A", _testTime);
@@ -119,8 +119,8 @@ public class PharmacyQueueWorklistHandlerTest
     [Fact]
     public async Task Handle_Filters_By_Tab_MenungguTelaah()
     {
-        var sp1 = PharmacyServicePointModel.Create("SP-01", "DEPO-RJ", "Non-Racik", "A");
-        _servicePointRepo.Setup(x => x.ListByLayanan("DEPO-RJ")).Returns([sp1]);
+        var sp1 = PharmacyServicePointModel.Create("SP-01", "DEPO-RJ", "Non-Racik", "A", ServiceStageEnum.Intake, IntakeScopeEnum.All);
+        _servicePointRepo.Setup(x => x.ListData("DEPO-RJ", false)).Returns([sp1]);
 
         var itemTaken = ApotekQueueEntryModel.Create("ANT-1", 1, "SP-01", "A", _testTime);
         var itemServed = ApotekQueueEntryModel.Create("ANT-1", 2, "SP-01", "A", _testTime);
@@ -140,12 +140,12 @@ public class PharmacyQueueWorklistHandlerTest
     [Fact]
     public async Task Handle_Filters_By_Tab_Dilewati()
     {
-        var sp1 = PharmacyServicePointModel.Create("SP-01", "DEPO-RJ", "Non-Racik", "A");
-        _servicePointRepo.Setup(x => x.ListByLayanan("DEPO-RJ")).Returns([sp1]);
+        var sp1 = PharmacyServicePointModel.Create("SP-01", "DEPO-RJ", "Non-Racik", "A", ServiceStageEnum.Intake, IntakeScopeEnum.All);
+        _servicePointRepo.Setup(x => x.ListData("DEPO-RJ", false)).Returns([sp1]);
 
         var item1 = ApotekQueueEntryModel.Create("ANT-1", 1, "SP-01", "A", _testTime);
         var item2 = ApotekQueueEntryModel.Create("ANT-1", 2, "SP-01", "A", _testTime);
-        item2.Skip(LoketTypeEnum.PenerimaanResep, _testTime);
+        item2.Skip(ServiceStageEnum.Intake, _testTime);
 
         _queueEntryRepo.Setup(x => x.ListActiveByDepo("DEPO-RJ")).Returns([item1, item2]);
         _mappingRepo.Setup(x => x.ListByQueue(It.IsAny<string>(), It.IsAny<int>())).Returns([]);
@@ -161,8 +161,8 @@ public class PharmacyQueueWorklistHandlerTest
     [Fact]
     public async Task Handle_Filters_By_Tab_SiapPenjualan_When_Telaah_Approved()
     {
-        var sp1 = PharmacyServicePointModel.Create("SP-01", "DEPO-RJ", "Non-Racik", "A");
-        _servicePointRepo.Setup(x => x.ListByLayanan("DEPO-RJ")).Returns([sp1]);
+        var sp1 = PharmacyServicePointModel.Create("SP-01", "DEPO-RJ", "Non-Racik", "A", ServiceStageEnum.Intake, IntakeScopeEnum.All);
+        _servicePointRepo.Setup(x => x.ListData("DEPO-RJ", false)).Returns([sp1]);
 
         var item = ApotekQueueEntryModel.Create("ANT-1", 5, "SP-01", "A", _testTime);
         item.StartServicePenerimaan(_testTime);
@@ -193,8 +193,8 @@ public class PharmacyQueueWorklistHandlerTest
     [Fact]
     public async Task Handle_Filters_By_Tab_SiapSerah()
     {
-        var sp1 = PharmacyServicePointModel.Create("SP-01", "DEPO-RJ", "Non-Racik", "A");
-        _servicePointRepo.Setup(x => x.ListByLayanan("DEPO-RJ")).Returns([sp1]);
+        var sp1 = PharmacyServicePointModel.Create("SP-01", "DEPO-RJ", "Non-Racik", "A", ServiceStageEnum.Intake, IntakeScopeEnum.All);
+        _servicePointRepo.Setup(x => x.ListData("DEPO-RJ", false)).Returns([sp1]);
 
         var item1 = ApotekQueueEntryModel.Create("ANT-1", 1, "SP-01", "A", _testTime);
         var item2 = ApotekQueueEntryModel.Create("ANT-1", 2, "SP-01", "A", _testTime);
@@ -215,12 +215,12 @@ public class PharmacyQueueWorklistHandlerTest
     [Fact]
     public async Task Handle_Filters_By_Explicit_Phase_Enum()
     {
-        var sp1 = PharmacyServicePointModel.Create("SP-01", "DEPO-RJ", "Non-Racik", "A");
-        _servicePointRepo.Setup(x => x.ListByLayanan("DEPO-RJ")).Returns([sp1]);
+        var sp1 = PharmacyServicePointModel.Create("SP-01", "DEPO-RJ", "Non-Racik", "A", ServiceStageEnum.Intake, IntakeScopeEnum.All);
+        _servicePointRepo.Setup(x => x.ListData("DEPO-RJ", false)).Returns([sp1]);
 
         var item1 = ApotekQueueEntryModel.Create("ANT-1", 1, "SP-01", "A", _testTime);
         var item2 = ApotekQueueEntryModel.Create("ANT-1", 2, "SP-01", "A", _testTime);
-        item2.Skip(LoketTypeEnum.PenerimaanResep, _testTime);
+        item2.Skip(ServiceStageEnum.Intake, _testTime);
 
         _queueEntryRepo.Setup(x => x.ListActiveByDepo("DEPO-RJ")).Returns([item1, item2]);
         _mappingRepo.Setup(x => x.ListByQueue(It.IsAny<string>(), It.IsAny<int>())).Returns([]);
@@ -235,8 +235,8 @@ public class PharmacyQueueWorklistHandlerTest
     [Fact]
     public async Task Handle_Orders_By_Cito_PasienHadir_And_NoUrut()
     {
-        var sp = PharmacyServicePointModel.Create("SP-01", "DEPO-RJ", "Non-Racik", "A");
-        _servicePointRepo.Setup(x => x.ListByLayanan("DEPO-RJ")).Returns([sp]);
+        var sp = PharmacyServicePointModel.Create("SP-01", "DEPO-RJ", "Non-Racik", "A", ServiceStageEnum.Intake, IntakeScopeEnum.All);
+        _servicePointRepo.Setup(x => x.ListData("DEPO-RJ", false)).Returns([sp]);
 
         // item 1: Normal, PasienHadir = false, NoUrut = 1
         var item1 = ApotekQueueEntryModel.Create("ANT-1", 1, "SP-01", "A", _testTime);
@@ -277,8 +277,8 @@ public class PharmacyQueueWorklistHandlerTest
     [Fact]
     public async Task Handle_Enriches_With_Patient_Resep_And_Telaah_Data()
     {
-        var sp = PharmacyServicePointModel.Create("SP-01", "DEPO-RJ", "Non-Racikan", "A");
-        _servicePointRepo.Setup(x => x.ListByLayanan("DEPO-RJ")).Returns([sp]);
+        var sp = PharmacyServicePointModel.Create("SP-01", "DEPO-RJ", "Non-Racikan", "A", ServiceStageEnum.Intake, IntakeScopeEnum.All);
+        _servicePointRepo.Setup(x => x.ListData("DEPO-RJ", false)).Returns([sp]);
 
         var item = ApotekQueueEntryModel.Create("ANT-1", 7, "SP-01", "A", _testTime);
         _queueEntryRepo.Setup(x => x.ListActiveByDepo("DEPO-RJ")).Returns([item]);
@@ -339,9 +339,9 @@ public class PharmacyQueueWorklistHandlerTest
     public async Task Handle_Filters_By_ServicePointIds_When_Provided()
     {
         // Arrange
-        var spBpjs = PharmacyServicePointModel.Create("SP-FAR-BPJS", "DEPO-RJ", "Resep BPJS", "A");
-        var spUmum = PharmacyServicePointModel.Create("SP-FAR-UMUM", "DEPO-RJ", "Resep Umum", "B");
-        _servicePointRepo.Setup(x => x.ListByLayanan("DEPO-RJ")).Returns([spBpjs, spUmum]);
+        var spBpjs = PharmacyServicePointModel.Create("SP-FAR-BPJS", "DEPO-RJ", "Resep BPJS", "A", ServiceStageEnum.Intake, IntakeScopeEnum.All);
+        var spUmum = PharmacyServicePointModel.Create("SP-FAR-UMUM", "DEPO-RJ", "Resep Umum", "B", ServiceStageEnum.Intake, IntakeScopeEnum.All);
+        _servicePointRepo.Setup(x => x.ListData("DEPO-RJ", false)).Returns([spBpjs, spUmum]);
 
         var itemBpjs = ApotekQueueEntryModel.Create("ANT-1", 1, "SP-FAR-BPJS", "A", _testTime);
         var itemUmum = ApotekQueueEntryModel.Create("ANT-1", 2, "SP-FAR-UMUM", "B", _testTime);
@@ -368,9 +368,9 @@ public class PharmacyQueueWorklistHandlerTest
     public async Task Handle_Returns_All_ServicePoints_When_ServicePointIds_NullOrEmpty()
     {
         // Arrange
-        var spBpjs = PharmacyServicePointModel.Create("SP-FAR-BPJS", "DEPO-RJ", "Resep BPJS", "A");
-        var spUmum = PharmacyServicePointModel.Create("SP-FAR-UMUM", "DEPO-RJ", "Resep Umum", "B");
-        _servicePointRepo.Setup(x => x.ListByLayanan("DEPO-RJ")).Returns([spBpjs, spUmum]);
+        var spBpjs = PharmacyServicePointModel.Create("SP-FAR-BPJS", "DEPO-RJ", "Resep BPJS", "A", ServiceStageEnum.Intake, IntakeScopeEnum.All);
+        var spUmum = PharmacyServicePointModel.Create("SP-FAR-UMUM", "DEPO-RJ", "Resep Umum", "B", ServiceStageEnum.Intake, IntakeScopeEnum.All);
+        _servicePointRepo.Setup(x => x.ListData("DEPO-RJ", false)).Returns([spBpjs, spUmum]);
 
         var itemBpjs = ApotekQueueEntryModel.Create("ANT-1", 1, "SP-FAR-BPJS", "A", _testTime);
         var itemUmum = ApotekQueueEntryModel.Create("ANT-1", 2, "SP-FAR-UMUM", "B", _testTime);
@@ -395,8 +395,8 @@ public class PharmacyQueueWorklistHandlerTest
     public async Task Handle_Resolves_Patient_Identity_From_Entry_RegId_When_DemandIds_Empty()
     {
         // Arrange: Ticket intake from kiosk with RegId & PasienId, but no demand mapping yet (GAP-011, GAP-012)
-        var sp = PharmacyServicePointModel.Create("SP-FAR-BPJS", "DEPO-RJ", "Resep BPJS", "A");
-        _servicePointRepo.Setup(x => x.ListByLayanan("DEPO-RJ")).Returns([sp]);
+        var sp = PharmacyServicePointModel.Create("SP-FAR-BPJS", "DEPO-RJ", "Resep BPJS", "A", ServiceStageEnum.Intake, IntakeScopeEnum.All);
+        _servicePointRepo.Setup(x => x.ListData("DEPO-RJ", false)).Returns([sp]);
 
         var item = ApotekQueueEntryModel.Create(
             "ANT-BPJS-01", 1, "SP-FAR-BPJS", "A", _testTime,
@@ -442,30 +442,32 @@ public class PharmacyQueueWorklistHandlerTest
         row.PoliName.Should().BeEmpty();
         row.IsCito.Should().BeFalse();
         row.PasienHadir.Should().BeFalse();
-        row.ClaimedByLoketKey.Should().BeEmpty();
-        row.ClaimedByLoketName.Should().BeEmpty();
-        row.ClaimState.Should().BeNull();
+        row.ClaimedByWorkstationId.Should().BeEmpty();
+        row.ClaimedByWorkstationName.Should().BeEmpty();
+        row.WorkstationClaimState.Should().BeNull();
     }
 
     [Fact]
-    public async Task Handle_Projects_Active_Loket_Claim_Ownership_And_Ignores_Idle_Lokets()
+    public async Task Handle_Projects_Active_Workstation_Claim_Ownership_And_Ignores_Idle_Workstations()
     {
         // Arrange
-        var sp = PharmacyServicePointModel.Create("SP-01", "DEPO-RJ", "Non-Racik", "A");
-        _servicePointRepo.Setup(x => x.ListByLayanan("DEPO-RJ")).Returns([sp]);
+        var sp = PharmacyServicePointModel.Create("SP-01", "DEPO-RJ", "Non-Racik", "A", ServiceStageEnum.Intake, IntakeScopeEnum.All);
+        _servicePointRepo.Setup(x => x.ListData("DEPO-RJ", false)).Returns([sp]);
 
         var claimedItem = ApotekQueueEntryModel.Create("ANT-1", 1, "SP-01", "A", _testTime);
         var unclaimedItem = ApotekQueueEntryModel.Create("ANT-1", 2, "SP-01", "A", _testTime);
         _queueEntryRepo.Setup(x => x.ListActiveByDepo("DEPO-RJ")).Returns([claimedItem, unclaimedItem]);
         _mappingRepo.Setup(x => x.ListByQueue(It.IsAny<string>(), It.IsAny<int>())).Returns([]);
 
-        var activeSession = new PharmacyLoketSession(
-            "LOKET-2", LoketTypeEnum.PenerimaanResep, "Loket 2", "DEPO-RJ",
-            "ANT-1", 1, LoketClaimStateEnum.Called, true, 1, _testTime, DateTime.MinValue, DateTime.MinValue, []);
-        var idleSession = new PharmacyLoketSession(
-            "LOKET-1", LoketTypeEnum.PenerimaanResep, "Loket 1", "DEPO-RJ",
-            "ANT-1", 2, LoketClaimStateEnum.Idle, true, 1, DateTime.MinValue, DateTime.MinValue, _testTime, []);
-        _queueOpRepo.Setup(x => x.ListLoketByDepo("DEPO-RJ")).Returns([activeSession, idleSession]);
+        var ws2 = PharmacyWorkstationModel.Create("WS-2", "LYAPT", WorkstationTypeEnum.Operator, "Loket 2");
+        var ws1 = PharmacyWorkstationModel.Create("WS-1", "LYAPT", WorkstationTypeEnum.Operator, "Loket 1");
+        var activeRecord = new PharmacyWorkstationCallRecord(
+            ws2,
+            new PharmacyWorkstationCallSession("WS-2", "ANT-1", 1, "SP-01", WorkstationClaimStateEnum.Called, true, 1, _testTime, DateTime.MinValue, DateTime.MinValue, []));
+        var idleRecord = new PharmacyWorkstationCallRecord(
+            ws1,
+            new PharmacyWorkstationCallSession("WS-1", "ANT-1", 2, "SP-01", WorkstationClaimStateEnum.Idle, false, 1, DateTime.MinValue, DateTime.MinValue, _testTime, []));
+        _queueOpRepo.Setup(x => x.ListActiveWorkstationCalls("DEPO-RJ")).Returns([activeRecord, idleRecord]);
 
         var sut = CreateSut(includeQueueOp: true);
 
@@ -475,28 +477,29 @@ public class PharmacyQueueWorklistHandlerTest
         // Assert
         result.Items.Should().HaveCount(2);
         var first = result.Items.Single(x => x.NoUrut == 1);
-        first.ClaimedByLoketKey.Should().Be("LOKET-2");
-        first.ClaimedByLoketName.Should().Be("Loket 2");
-        first.ClaimState.Should().Be(LoketClaimStateEnum.Called);
+        first.ClaimedByWorkstationId.Should().Be("WS-2");
+        first.ClaimedByWorkstationName.Should().Be("Loket 2");
+        first.CalledServicePointId.Should().Be("SP-01");
+        first.WorkstationClaimState.Should().Be(WorkstationClaimStateEnum.Called);
 
         var second = result.Items.Single(x => x.NoUrut == 2);
-        second.ClaimedByLoketKey.Should().BeEmpty();
-        second.ClaimedByLoketName.Should().BeEmpty();
-        second.ClaimState.Should().BeNull();
+        second.ClaimedByWorkstationId.Should().BeEmpty();
+        second.ClaimedByWorkstationName.Should().BeEmpty();
+        second.WorkstationClaimState.Should().BeNull();
     }
 
     [Fact]
     public async Task Handle_Computes_All_Tab_Counts_Across_Active_Entries_Even_When_Filtered()
     {
         // Arrange
-        var sp = PharmacyServicePointModel.Create("SP-01", "DEPO-RJ", "Non-Racik", "A");
-        _servicePointRepo.Setup(x => x.ListByLayanan("DEPO-RJ")).Returns([sp]);
+        var sp = PharmacyServicePointModel.Create("SP-01", "DEPO-RJ", "Non-Racik", "A", ServiceStageEnum.Intake, IntakeScopeEnum.All);
+        _servicePointRepo.Setup(x => x.ListData("DEPO-RJ", false)).Returns([sp]);
 
         var itemTaken = ApotekQueueEntryModel.Create("ANT-1", 1, "SP-01", "A", _testTime);
         var itemTelaah = ApotekQueueEntryModel.Create("ANT-1", 2, "SP-01", "A", _testTime);
         itemTelaah.StartServicePenerimaan(_testTime);
         var itemSkipped = ApotekQueueEntryModel.Create("ANT-1", 3, "SP-01", "A", _testTime);
-        itemSkipped.Skip(LoketTypeEnum.PenerimaanResep, _testTime);
+        itemSkipped.Skip(ServiceStageEnum.Intake, _testTime);
         var itemReadyForSale = ApotekQueueEntryModel.Create("ANT-1", 4, "SP-01", "A", _testTime);
         itemReadyForSale.StartServicePenerimaan(_testTime);
         var itemDone = ApotekQueueEntryModel.Create("ANT-1", 5, "SP-01", "A", _testTime);

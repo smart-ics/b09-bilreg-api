@@ -2,7 +2,6 @@ namespace Bilreg.Application.ApotekContext.QueueFeature;
 
 /// <summary>
 /// Single source of truth for Apotek Queue migration scripts.
-/// Includes alter scripts for IS013 (DepoFarmasiId → LayananId rename).
 /// Used by real-SQL fixture and rollout preflight.
 /// </summary>
 public static class ApotekQueueMigrationManifest
@@ -12,21 +11,25 @@ public static class ApotekQueueMigrationManifest
     public static IReadOnlyList<Script> Scripts { get; } =
     [
         new("ApotekContext/BILRG_AptConfig.sql", "BILRG_AptConfig"),
+        new("ApotekContext/BILRG_AptConfigLocal.sql", "BILRG_AptConfigLocal"),
         new("ApotekContext/BILRG_AptServicePoint.sql", "BILRG_AptServicePoint"),
-        new("ApotekContext/BILRG_AptLoketCurrentCall.sql", "BILRG_AptLoketCurrentCall"),
+        new("ApotekContext/BILRG_AptWorkstation.sql", "BILRG_AptWorkstation"),
+        new("ApotekContext/BILRG_AptWorkstationCall.sql", "BILRG_AptWorkstationCall"),
+        new("ApotekContext/BILRG_AptServicePointWorkstation.sql", "BILRG_AptServicePointWorkstation"),
         new("ApotekContext/BILRG_AptQueueEntry.sql", "BILRG_AptQueueEntry"),
         new("ApotekContext/BILRG_AptQueueMapping.sql", "BILRG_AptQueueMapping"),
-        // IS013: Idempotent alter scripts for brownfield migrations
-        // Rename DepoFarmasiId → LayananId on existing tables
+        new("ApotekContext/BILRG_AptQueueClose.sql", "BILRG_AptQueueClose"),
         new("ApotekContext/BILRG_AptServicePoint_Alter_LayananId.sql", null),
-        new("ApotekContext/BILRG_AptLoketCurrentCall_Alter_LayananId.sql", null),
+        new("ApotekContext/BILRG_Apt_Migrate_I0353_Workstation.sql", null),
     ];
 
     public static IReadOnlyList<string> RequiredTables { get; } =
     [
         "BILRG_AptConfig",
         "BILRG_AptServicePoint",
-        "BILRG_AptLoketCurrentCall",
+        "BILRG_AptWorkstation",
+        "BILRG_AptWorkstationCall",
+        "BILRG_AptServicePointWorkstation",
         "BILRG_AptQueueEntry",
         "BILRG_AptQueueMapping",
     ];
@@ -34,7 +37,11 @@ public static class ApotekQueueMigrationManifest
     public static IReadOnlyList<RequiredIndex> RequiredIndexes { get; } =
     [
         new("IX_BILRG_AptServicePoint_Layanan", "BILRG_AptServicePoint"),
-        new("IX_BILRG_AptLoketCurrentCall_Layanan_Type", "BILRG_AptLoketCurrentCall"),
+        new("IX_BILRG_AptServicePoint_LayananStage", "BILRG_AptServicePoint"),
+        new("IX_BILRG_AptWorkstation_Layanan_Type", "BILRG_AptWorkstation"),
+        new("IX_BILRG_AptWorkstationCall_Queue", "BILRG_AptWorkstationCall"),
+        new("IX_BILRG_AptWorkstationCall_ServicePoint_Active", "BILRG_AptWorkstationCall"),
+        new("IX_BILRG_AptServicePointWorkstation_Workstation", "BILRG_AptServicePointWorkstation"),
     ];
 
     public sealed record RequiredIndex(string IndexName, string TableName);

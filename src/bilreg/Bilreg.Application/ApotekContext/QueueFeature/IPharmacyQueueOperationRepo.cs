@@ -3,88 +3,74 @@ using Nuna.Lib.PatternHelper;
 
 namespace Bilreg.Application.ApotekContext.QueueFeature;
 
-/// <summary>
-/// Status sesi pemanggilan aktif loket fisik farmasi (BILRG_AptLoketCurrentCall).
-/// </summary>
-public record PharmacyLoketSession(
-    string LoketKey,
-    LoketTypeEnum LoketType,
-    string DisplayName,
-    string LayananId,
+public record PharmacyWorkstationCallRecord(
+    PharmacyWorkstationModel Workstation,
+    PharmacyWorkstationCallSession Call);
+
+public record WorkstationCallMutationResult(
+    bool Success,
     string AntrianId,
     int NoUrut,
-    LoketClaimStateEnum ClaimState,
-    bool IsActive,
+    string CalledServicePointId,
     long AnnouncementVersion,
-    DateTime CalledAt,
-    DateTime ServiceStartedAt,
-    DateTime ReleasedAt,
-    byte[] RowVersion);
+    byte[] RowVersion,
+    string FailureReason = "")
+{
+    public static WorkstationCallMutationResult Failed(string reason)
+        => new(false, string.Empty, 0, string.Empty, 0, Array.Empty<byte>(), reason);
+}
 
 /// <summary>
-/// Kontrak operasi pemanggilan loket berkonkurensi tinggi dengan proteksi token ROWVERSION.
+/// Kontrak operasi pemanggilan workstation berkonkurensi tinggi dengan proteksi token ROWVERSION.
 /// </summary>
 public interface IPharmacyQueueOperationRepo
 {
-    /// <summary>
-    /// Mengambil status sesi pemanggilan terkini pada loket fisik tertentu.
-    /// </summary>
-    MayBe<PharmacyLoketSession> GetLoket(string loketKey);
+    MayBe<PharmacyWorkstationCallRecord> GetWorkstationCall(string workstationId);
+    IReadOnlyList<PharmacyWorkstationCallRecord> ListActiveWorkstationCalls(string layananId);
 
-    /// <summary>
-    /// Mengambil seluruh status loket fisik yang terdaftar pada suatu depo farmasi.
-    /// </summary>
-    IReadOnlyList<PharmacyLoketSession> ListLoketByDepo(string LayananId);
-
-    /// <summary>
-    /// Mengambil identitas seluruh loket fisik farmasi terdaftar untuk daftar konfigurasi workstation.
-    /// </summary>
-    IReadOnlyList<PharmacyLoketSession> ListLoket();
-
-    /// <summary>
-    /// Mencoba mengklaim pemanggilan nomor tiket antrean ke loket fisik farmasi dengan proteksi token ROWVERSION.
-    /// </summary>
-    bool TryCallLoket(
-        string loketKey,
-        string antrianId,
-        int noUrut,
+    WorkstationCallMutationResult CallNextWorkstation(
+        string workstationId,
+        string? antrianId,
+        int? noUrut,
         byte[] expectedRowVersion,
         string userId,
         DateTime at);
 
-    /// <summary>
-    /// Mencoba memanggil ulang nomor tiket antrean yang sedang aktif di loket.
-    /// </summary>
-    bool TryRecallLoket(
-        string loketKey,
+    WorkstationCallMutationResult CallSerahWorkstation(
+        string workstationId,
+        string? antrianId,
+        int? noUrut,
         byte[] expectedRowVersion,
         string userId,
         DateTime at);
 
-    /// <summary>
-    /// Mencoba menandai dimulainya pelayanan tatap muka pada loket fisik (transisi ke InService).
-    /// </summary>
-    bool TryStartServiceLoket(
-        string loketKey,
+    WorkstationCallMutationResult RecallWorkstation(
+        string workstationId,
         byte[] expectedRowVersion,
         string userId,
         DateTime at);
 
-    /// <summary>
-    /// Mencoba melepaskan klaim loket kembali ke status Idle (pelepasan klaim atau selesai pelayanan).
-    /// </summary>
-    bool TryReleaseLoket(
-        string loketKey,
+    WorkstationCallMutationResult StartServiceWorkstation(
+        string workstationId,
         byte[] expectedRowVersion,
         string userId,
         DateTime at);
 
-    /// <summary>
-    /// Mencoba menandai nomor tiket antrean dilewati (Skip) dan melepaskan klaim loket menjadi Idle.
-    /// </summary>
-    bool TrySkipLoket(
-        string loketKey,
+    WorkstationCallMutationResult ReleaseWorkstation(
+        string workstationId,
+        byte[] expectedRowVersion,
+        string userId,
+        DateTime at);
+
+    WorkstationCallMutationResult SkipWorkstation(
+        string workstationId,
         string reason,
+        byte[] expectedRowVersion,
+        string userId,
+        DateTime at);
+
+    WorkstationCallMutationResult CompleteHandoverWorkstation(
+        string workstationId,
         byte[] expectedRowVersion,
         string userId,
         DateTime at);

@@ -24,8 +24,8 @@ public record PharmacyQueueCompleteHandoverCmd(
     string PaymentOverrideReason = "",
     string PaymentOverridePharmacistId = "",
     string UserId = "",
-    string? LoketKey = null,
-    byte[]? ExpectedLoketRowVersion = null) : IRequest<PharmacyQueueCompleteHandoverResponse>
+    string? WorkstationId = null,
+    byte[]? ExpectedWorkstationRowVersion = null) : IRequest<PharmacyQueueCompleteHandoverResponse>
 {
     public PharmacyQueueCompleteHandoverCmd(PharmacyQueueCompleteHandoverReq req)
         : this(
@@ -36,7 +36,9 @@ public record PharmacyQueueCompleteHandoverCmd(
             req.IsPaymentOverridden,
             req.PaymentOverrideReason,
             req.PaymentOverridePharmacistId,
-            req.UserId)
+            req.UserId,
+            WorkstationId: req.WorkstationId,
+            ExpectedWorkstationRowVersion: req.ExpectedRowVersion)
     {
     }
 }
@@ -128,16 +130,19 @@ public class PharmacyQueueCompleteHandoverHandler
                 _tracker.DoneOnce(entry.AntrianId, entry.NoUrut, pasienTrackerId, entry.QueueLabel, now);
             }
 
-            // Lepas sesi klaim loket jika ada loket yang sedang memegang tiket ini
-            if (!string.IsNullOrWhiteSpace(request.LoketKey))
+            var effectiveWsId = request.WorkstationId;
+            var effectiveRv = request.ExpectedWorkstationRowVersion;
+
+            // Lepas sesi klaim workstation jika ada yang sedang memegang tiket ini
+            if (!string.IsNullOrWhiteSpace(effectiveWsId))
             {
-                var loketOpt = _operationRepo.GetLoket(request.LoketKey);
-                if (loketOpt.HasValue && loketOpt.Value.IsActive &&
-                    loketOpt.Value.AntrianId == entry.AntrianId && loketOpt.Value.NoUrut == entry.NoUrut)
+                var wsOpt = _operationRepo.GetWorkstationCall(effectiveWsId);
+                if (wsOpt.HasValue && wsOpt.Value.Call.IsActive &&
+                    wsOpt.Value.Call.AntrianId == entry.AntrianId && wsOpt.Value.Call.NoUrut == entry.NoUrut)
                 {
-                    _operationRepo.TryReleaseLoket(
-                        request.LoketKey,
-                        request.ExpectedLoketRowVersion ?? loketOpt.Value.RowVersion,
+                    _operationRepo.ReleaseWorkstation(
+                        effectiveWsId,
+                        effectiveRv ?? wsOpt.Value.Call.RowVersion,
                         request.UserId,
                         now);
                 }
@@ -147,14 +152,14 @@ public class PharmacyQueueCompleteHandoverHandler
                 var spOpt = _servicePointRepo.Get(entry.ServicePointId);
                 if (spOpt.HasValue)
                 {
-                    var activeLokets = _operationRepo.ListLoketByDepo(spOpt.Value.LayananId) ?? [];
-                    var holdingLoket = activeLokets.FirstOrDefault(l =>
-                        l.IsActive && l.AntrianId == entry.AntrianId && l.NoUrut == entry.NoUrut);
-                    if (holdingLoket != null)
+                    var activeWs = _operationRepo.ListActiveWorkstationCalls(spOpt.Value.LayananId) ?? [];
+                    var holdingWs = activeWs.FirstOrDefault(w =>
+                        w.Call.IsActive && w.Call.AntrianId == entry.AntrianId && w.Call.NoUrut == entry.NoUrut);
+                    if (holdingWs != null)
                     {
-                        _operationRepo.TryReleaseLoket(
-                            holdingLoket.LoketKey,
-                            holdingLoket.RowVersion,
+                        _operationRepo.ReleaseWorkstation(
+                            holdingWs.Workstation.WorkstationId,
+                            holdingWs.Call.RowVersion,
                             request.UserId,
                             now);
                     }
@@ -169,12 +174,17 @@ public class PharmacyQueueCompleteHandoverHandler
         var depoId = sp.HasValue ? sp.Value.LayananId : "";
         await _publisher.PublishWorklistRefresh(depoId, cancellationToken);
 
-        if (!string.IsNullOrWhiteSpace(request.LoketKey))
+        if (!string.IsNullOrWhiteSpace(request.WorkstationId))
         {
-            var loket = _operationRepo.GetLoket(request.LoketKey);
-            if (loket.HasValue)
+            var wsCall = _operationRepo.GetWorkstationCall(request.WorkstationId);
+            if (wsCall.HasValue)
             {
-                await _publisher.PublishDisplayRefresh(loket.Value.LoketKey, loket.Value.AnnouncementVersion, cancellationToken);
+                await _publisher.PublishDisplayRefresh(
+                    wsCall.Value.Workstation.WorkstationId,
+                    depoId,
+                    wsCall.Value.Call.CalledServicePointId,
+                    wsCall.Value.Call.AnnouncementVersion,
+                    cancellationToken);
             }
         }
 

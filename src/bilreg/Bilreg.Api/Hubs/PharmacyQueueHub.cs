@@ -14,7 +14,7 @@ public static class PharmacyQueueContracts
 
     public static string LayananGroup(string layananId) => $"layanan:{layananId?.Trim() ?? string.Empty}";
     public static string DisplayGroup(string displayId) => $"display:{displayId?.Trim() ?? string.Empty}";
-    public static string LoketGroup(string loketKey) => $"loket:{loketKey?.Trim() ?? string.Empty}";
+    public static string WorkstationGroup(string workstationId) => $"workstation:{workstationId?.Trim() ?? string.Empty}";
 }
 
 /// <summary>
@@ -25,19 +25,18 @@ public sealed record PharmacyWorklistRefreshHint(string LayananId);
 /// <summary>
 /// Hint-based refresh notification payload for display monitors and audio announcement.
 /// </summary>
-public sealed record PharmacyDisplayRefreshHint(string LoketKey, long AnnouncementVersion);
+public sealed record PharmacyDisplayRefreshHint(
+    string WorkstationId,
+    string LayananId,
+    string CalledServicePointId,
+    long AnnouncementVersion);
 
 /// <summary>
 /// SignalR Hub for real-time pharmacy queue notifications.
-/// Serves queue display screens and pharmacist/officer workstation worklists.
-/// Clients receive lightweight hint payloads; data consistency is maintained by fetching snapshots.
 /// </summary>
 [AllowAnonymous]
 public class PharmacyQueueHub : Hub
 {
-    /// <summary>
-    /// Subscribe caller connection to a specific pharmacy layanan group.
-    /// </summary>
     public async Task SubscribeLayanan(string layananId)
     {
         if (!string.IsNullOrWhiteSpace(layananId))
@@ -46,9 +45,6 @@ public class PharmacyQueueHub : Hub
         }
     }
 
-    /// <summary>
-    /// Unsubscribe caller connection from a specific pharmacy layanan group.
-    /// </summary>
     public async Task UnsubscribeLayanan(string layananId)
     {
         if (!string.IsNullOrWhiteSpace(layananId))
@@ -57,9 +53,6 @@ public class PharmacyQueueHub : Hub
         }
     }
 
-    /// <summary>
-    /// Subscribe caller connection to a specific display monitor group.
-    /// </summary>
     public async Task SubscribeDisplay(string displayId)
     {
         if (!string.IsNullOrWhiteSpace(displayId))
@@ -68,9 +61,6 @@ public class PharmacyQueueHub : Hub
         }
     }
 
-    /// <summary>
-    /// Unsubscribe caller connection from a specific display monitor group.
-    /// </summary>
     public async Task UnsubscribeDisplay(string displayId)
     {
         if (!string.IsNullOrWhiteSpace(displayId))
@@ -79,29 +69,11 @@ public class PharmacyQueueHub : Hub
         }
     }
 
-    /// <summary>
-    /// Convenience alias for SubscribeLayanan.
-    /// </summary>
     public Task JoinLayananGroup(string layananId) => SubscribeLayanan(layananId);
-
-    /// <summary>
-    /// Convenience alias for UnsubscribeLayanan.
-    /// </summary>
     public Task LeaveLayananGroup(string layananId) => UnsubscribeLayanan(layananId);
-
-    /// <summary>
-    /// Convenience alias for SubscribeDisplay.
-    /// </summary>
     public Task JoinDisplayGroup(string displayId) => SubscribeDisplay(displayId);
-
-    /// <summary>
-    /// Convenience alias for UnsubscribeDisplay.
-    /// </summary>
     public Task LeaveDisplayGroup(string displayId) => UnsubscribeDisplay(displayId);
 
-    /// <summary>
-    /// Client-callable broadcast method to notify worklist refresh for a layanan.
-    /// </summary>
     public async Task NotifyWorklistRefresh(string layananId)
     {
         var hint = new PharmacyWorklistRefreshHint(layananId ?? string.Empty);
@@ -116,18 +88,29 @@ public class PharmacyQueueHub : Hub
         }
     }
 
-    /// <summary>
-    /// Client-callable broadcast method to notify display refresh.
-    /// </summary>
-    public async Task NotifyDisplayRefresh(string loketKey, long announcementVersion)
+    public async Task NotifyDisplayRefresh(
+        string workstationId,
+        string layananId,
+        string calledServicePointId,
+        long announcementVersion)
     {
-        var hint = new PharmacyDisplayRefreshHint(loketKey ?? string.Empty, announcementVersion);
-        await Clients.All.SendAsync(PharmacyQueueContracts.NotifyDisplayRefreshEvent, hint);
+        var hint = new PharmacyDisplayRefreshHint(
+            workstationId ?? string.Empty,
+            layananId ?? string.Empty,
+            calledServicePointId ?? string.Empty,
+            announcementVersion);
+
+        if (string.IsNullOrWhiteSpace(layananId))
+        {
+            await Clients.All.SendAsync(PharmacyQueueContracts.NotifyDisplayRefreshEvent, hint);
+        }
+        else
+        {
+            await Clients.Group(PharmacyQueueContracts.LayananGroup(layananId))
+                .SendAsync(PharmacyQueueContracts.NotifyDisplayRefreshEvent, hint);
+        }
     }
 
-    /// <summary>
-    /// Virtual accessor for HttpContext during handshake, allowing clean unit test verification.
-    /// </summary>
     protected virtual HttpContext? GetCallerHttpContext()
     {
         try
@@ -140,9 +123,6 @@ public class PharmacyQueueHub : Hub
         }
     }
 
-    /// <summary>
-    /// Automatically register connection into groups if query parameters are present during handshake.
-    /// </summary>
     public override async Task OnConnectedAsync()
     {
         try

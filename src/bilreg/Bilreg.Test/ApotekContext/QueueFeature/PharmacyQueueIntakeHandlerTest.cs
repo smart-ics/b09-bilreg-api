@@ -1,4 +1,4 @@
-using Bilreg.Application.AdmisiContext.AntrianFeature;
+﻿using Bilreg.Application.AdmisiContext.AntrianFeature;
 using Bilreg.Application.AdmisiContext.RegFeature;
 using Bilreg.Application.ApotekContext.QueueFeature;
 using Bilreg.Application.ApotekContext.QueueFeature.UseCases;
@@ -86,11 +86,11 @@ public class PharmacyQueueIntakeHandlerTest
     [Fact]
     public async Task Handle_Throws_When_ServicePoint_NotActive()
     {
-        var servicePoint = PharmacyServicePointModel.Create("SP-01", "DEPO-RJ", "Resep Non-Racik", "A");
+        var servicePoint = PharmacyServicePointModel.Create("SP-01", "DEPO-RJ", "Resep Non-Racik", "A", ServiceStageEnum.Intake, IntakeScopeEnum.All);
         servicePoint.Deactivate();
 
         _servicePoints
-            .Setup(x => x.Get("SP-01"))
+            .Setup(x => x.LoadEntity(It.Is<IPharmacyServicePointKey>(k => k.ServicePointId == "SP-01")))
             .Returns(MayBe.From(servicePoint));
 
         var sut = CreateSut();
@@ -104,9 +104,9 @@ public class PharmacyQueueIntakeHandlerTest
     public async Task Handle_Allocates_Sequence_OnDemand_And_Creates_Generic_And_Apotek_Entries()
     {
         // Arrange
-        var servicePoint = PharmacyServicePointModel.Create("SP-01", "DEPO-RJ", "Resep Non-Racikan", "A");
+        var servicePoint = PharmacyServicePointModel.Create("SP-01", "DEPO-RJ", "Resep Non-Racikan", "A", ServiceStageEnum.Intake, IntakeScopeEnum.All);
         _servicePoints
-            .Setup(x => x.Get("SP-01"))
+            .Setup(x => x.LoadEntity(It.Is<IPharmacyServicePointKey>(k => k.ServicePointId == "SP-01")))
             .Returns(MayBe.From(servicePoint));
 
         var businessDate = DateOnly.FromDateTime(_now);
@@ -183,8 +183,8 @@ public class PharmacyQueueIntakeHandlerTest
     [Fact]
     public async Task Handle_Calculates_WaitingAheadCount_Correctly()
     {
-        var servicePoint = PharmacyServicePointModel.Create("SP-02", "DEPO-RJ", "Resep Racikan", "B");
-        _servicePoints.Setup(x => x.Get("SP-02")).Returns(MayBe.From(servicePoint));
+        var servicePoint = PharmacyServicePointModel.Create("SP-02", "DEPO-RJ", "Resep Racikan", "B", ServiceStageEnum.Intake, IntakeScopeEnum.All);
+        _servicePoints.Setup(x => x.LoadEntity(It.Is<IPharmacyServicePointKey>(k => k.ServicePointId == "SP-02"))).Returns(MayBe.From(servicePoint));
 
         var businessDate = DateOnly.FromDateTime(_now);
         var queue = new AntrianModel(
@@ -217,8 +217,8 @@ public class PharmacyQueueIntakeHandlerTest
     [Fact]
     public async Task Handle_Recovers_From_AdmissionQueueSessionRaceException()
     {
-        var servicePoint = PharmacyServicePointModel.Create("SP-01", "DEPO-RJ", "Resep Non-Racikan", "A");
-        _servicePoints.Setup(x => x.Get("SP-01")).Returns(MayBe.From(servicePoint));
+        var servicePoint = PharmacyServicePointModel.Create("SP-01", "DEPO-RJ", "Resep Non-Racikan", "A", ServiceStageEnum.Intake, IntakeScopeEnum.All);
+        _servicePoints.Setup(x => x.LoadEntity(It.Is<IPharmacyServicePointKey>(k => k.ServicePointId == "SP-01"))).Returns(MayBe.From(servicePoint));
 
         var businessDate = DateOnly.FromDateTime(_now);
         _antrianRepo.SetupSequence(x => x.ListData(businessDate))
@@ -262,8 +262,9 @@ public class PharmacyQueueIntakeHandlerTest
     public async Task Handle_RegId_Bpjs_Issues_PrefixA_Stores_RegId_Without_Auto_Mapping()
     {
         // Arrange
-        var servicePointBpjs = PharmacyServicePointModel.Create("SP-FAR-BPJS", "LYAPT", "Antrean Resep BPJS", "A");
-        _servicePoints.Setup(x => x.Get("SP-FAR-BPJS")).Returns(MayBe.From(servicePointBpjs));
+        var servicePointBpjs = PharmacyServicePointModel.Create("SP-FAR-BPJS", "LYAPT", "Antrean Resep BPJS", "A", ServiceStageEnum.Intake, IntakeScopeEnum.Bpjs);
+        _servicePoints.Setup(x => x.LoadEntity(It.Is<IPharmacyServicePointKey>(k => k.ServicePointId == "SP-FAR-BPJS"))).Returns(MayBe.From(servicePointBpjs));
+        _servicePoints.Setup(x => x.ListAll(true)).Returns([servicePointBpjs]);
 
         var dokterReff = new DokterReff("D01", "dr. Budi, Sp.A");
         var layananReff = new LayananReff("L01", "Poli Anak");
@@ -334,8 +335,9 @@ public class PharmacyQueueIntakeHandlerTest
     public async Task Handle_RegId_Umum_Allocates_SP_FAR_UMUM_PrefixB()
     {
         // Arrange
-        var servicePointUmum = PharmacyServicePointModel.Create("SP-FAR-UMUM", "LYAPT", "Antrean Obat Umum", "B");
-        _servicePoints.Setup(x => x.Get("SP-FAR-UMUM")).Returns(MayBe.From(servicePointUmum));
+        var servicePointUmum = PharmacyServicePointModel.Create("SP-FAR-UMUM", "LYAPT", "Antrean Obat Umum", "B", ServiceStageEnum.Intake, IntakeScopeEnum.Umum);
+        _servicePoints.Setup(x => x.LoadEntity(It.Is<IPharmacyServicePointKey>(k => k.ServicePointId == "SP-FAR-UMUM"))).Returns(MayBe.From(servicePointUmum));
+        _servicePoints.Setup(x => x.ListAll(true)).Returns([servicePointUmum]);
 
         var regUmum = new RegModel(
             "REG-UMUM-01",
@@ -398,8 +400,9 @@ public class PharmacyQueueIntakeHandlerTest
     public async Task Handle_Antrean_Umum_Without_RegId_Allocates_SP_FAR_UMUM_PrefixB()
     {
         // Arrange
-        var servicePointUmum = PharmacyServicePointModel.Create("SP-FAR-UMUM", "LYAPT", "Antrean Obat Umum", "B");
-        _servicePoints.Setup(x => x.Get("SP-FAR-UMUM")).Returns(MayBe.From(servicePointUmum));
+        var servicePointUmum = PharmacyServicePointModel.Create("SP-FAR-UMUM", "LYAPT", "Antrean Obat Umum", "B", ServiceStageEnum.Intake, IntakeScopeEnum.Umum);
+        _servicePoints.Setup(x => x.LoadEntity(It.Is<IPharmacyServicePointKey>(k => k.ServicePointId == "SP-FAR-UMUM"))).Returns(MayBe.From(servicePointUmum));
+        _servicePoints.Setup(x => x.ListAll(true)).Returns([servicePointUmum]);
 
         var businessDate = DateOnly.FromDateTime(_now);
         _antrianRepo.Setup(x => x.ListData(businessDate)).Returns([]);
@@ -439,5 +442,50 @@ public class PharmacyQueueIntakeHandlerTest
         savedApotek.PasienId.Should().BeEmpty();
 
         _mappingRepo.Verify(x => x.Save(It.IsAny<QueueMappingModel>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Handle_KioskWorkstation_ResolvesDynamicIntakeScope_ForRegIdAndFallback()
+    {
+        var wsRepo = new Mock<IPharmacyWorkstationRepo>();
+        var spwRepo = new Mock<IServicePointWorkstationRepo>();
+
+        var kiosk = PharmacyWorkstationModel.Create("KIOSK-IGD", "LYIGD", WorkstationTypeEnum.Kiosk, "Kiosk IGD");
+        var spIgdAll = PharmacyServicePointModel.Create("SP-IGD-ALL", "LYIGD", "Antrean IGD", "G", ServiceStageEnum.Intake, IntakeScopeEnum.All);
+
+        wsRepo.Setup(x => x.LoadEntity(It.Is<IPharmacyWorkstationKey>(k => k.WorkstationId == "KIOSK-IGD")))
+            .Returns(MayBe.From(kiosk));
+        spwRepo.Setup(x => x.ListByWorkstation("KIOSK-IGD"))
+            .Returns([ServicePointWorkstationModel.Create("SP-IGD-ALL", "KIOSK-IGD", 1, "sys", _now)]);
+        _servicePoints.Setup(x => x.LoadEntity(It.Is<IPharmacyServicePointKey>(k => k.ServicePointId == "SP-IGD-ALL")))
+            .Returns(MayBe.From(spIgdAll));
+
+        var regBpjs = new RegModel(
+            "REG-IGD-1", DateOnly.FromDateTime(_now), null!, null!, null!, null!, JenisRegEnum.RegJalan,
+            new PasienReff("RM-9", "Andi", new DateOnly(1990, 1, 1), "L"),
+            new TipeJaminanReff("1", "BPJS Kesehatan"),
+            null!, null!, null!, null!, new PpaReff("D1", "dr. A"), new LayananReff("L1", "IGD"), null!, null!, []);
+        _regRepo.Setup(x => x.LoadEntity(It.Is<IRegKey>(k => k.RegId == "REG-IGD-1"))).Returns(MayBe.From(regBpjs));
+
+        var businessDate = DateOnly.FromDateTime(_now);
+        _antrianRepo.Setup(x => x.ListData(businessDate)).Returns([]);
+        var queue = new AntrianModel(
+            "ANT-IGD-1", businessDate, TimeOnly.MinValue, TimeOnly.MaxValue,
+            "AN2610180000_SP-IGD-ALL", "Antrean IGD",
+            new ServicePointType("SP-IGD-ALL", "Antrean IGD"), [], _sequencer.Object);
+        _antrianFactory.Setup(x => x.Create(It.IsAny<ServicePointType>(), businessDate)).Returns(queue);
+        _sequencer.Setup(x => x.GetNextNoUrut(It.IsAny<string>())).Returns(1);
+        _queueEntries.Setup(x => x.ListByPhase("LYIGD", ApotekPhaseEnum.TAKEN)).Returns([]);
+
+        var sut = new PharmacyQueueIntakeHandler(
+            _servicePoints.Object, _queueEntries.Object, _antrianRepo.Object, _antrianFactory.Object,
+            _sequencer.Object, _publisher.Object, _clock.Object, _auth,
+            _regRepo.Object, wsRepo.Object, spwRepo.Object);
+
+        var res = await sut.Handle(new PharmacyQueueIntakeCmd(RegId: "REG-IGD-1", WorkstationId: "KIOSK-IGD"), CancellationToken.None);
+
+        res.ServicePointId.Should().Be("SP-IGD-ALL");
+        res.QueueLabel.Should().Be("G001");
+        _publisher.Verify(x => x.PublishWorklistRefresh("LYIGD", It.IsAny<CancellationToken>()), Times.Once);
     }
 }

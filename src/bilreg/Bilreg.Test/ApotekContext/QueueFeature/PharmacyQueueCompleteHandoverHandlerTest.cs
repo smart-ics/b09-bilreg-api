@@ -1,4 +1,4 @@
-using Bilreg.Application.ApotekContext.QueueFeature;
+﻿using Bilreg.Application.ApotekContext.QueueFeature;
 using Bilreg.Application.ApotekContext.QueueFeature.UseCases;
 using Bilreg.Application.ApotekContext.Shared;
 using Bilreg.Domain.ApotekContext.QueueFeature;
@@ -63,7 +63,7 @@ public class PharmacyQueueCompleteHandoverHandlerTest
         var mapping = QueueMappingModel.Create(QueueDemandKindEnum.ResepKerja, "RK-01", antrianId, noUrut, "TRK-01", QueueMappingMethodEnum.Manual, "user", DateTime.Now);
         _mappingRepo.Setup(x => x.ListByQueue(antrianId, noUrut)).Returns([mapping]);
 
-        var sp = PharmacyServicePointModel.Create("SP-01", "DEP-01", "Depo Rajal", "A");
+        var sp = PharmacyServicePointModel.Create("SP-01", "DEP-01", "Depo Rajal", "A", ServiceStageEnum.Intake, IntakeScopeEnum.All);
         _servicePointRepo.Setup(x => x.Get("SP-01")).Returns(MayBe.From(sp));
 
         var sut = CreateSut();
@@ -106,7 +106,7 @@ public class PharmacyQueueCompleteHandoverHandlerTest
         _paymentClearancePort.Setup(x => x.CheckClearance("", noSep))
             .Returns(new PaymentClearanceCheckResult(true, "BpjsSepValid", "SEP terverifikasi sah."));
 
-        var sp = PharmacyServicePointModel.Create("SP-01", "DEP-01", "Depo Rajal", "A");
+        var sp = PharmacyServicePointModel.Create("SP-01", "DEP-01", "Depo Rajal", "A", ServiceStageEnum.Intake, IntakeScopeEnum.All);
         _servicePointRepo.Setup(x => x.Get("SP-01")).Returns(MayBe.From(sp));
 
         var sut = CreateSut();
@@ -171,7 +171,7 @@ public class PharmacyQueueCompleteHandoverHandlerTest
 
         _queueEntryRepo.Setup(x => x.Get(antrianId, noUrut)).Returns(MayBe.From(entry));
 
-        var sp = PharmacyServicePointModel.Create("SP-01", "DEP-01", "Depo Rajal", "A");
+        var sp = PharmacyServicePointModel.Create("SP-01", "DEP-01", "Depo Rajal", "A", ServiceStageEnum.Intake, IntakeScopeEnum.All);
         _servicePointRepo.Setup(x => x.Get("SP-01")).Returns(MayBe.From(sp));
 
         var sut = CreateSut();
@@ -297,11 +297,11 @@ public class PharmacyQueueCompleteHandoverHandlerTest
     }
 
     [Fact]
-    public async Task Handle_WhenLoketKeyProvided_ReleasesLoketClaim()
+    public async Task Handle_WhenWorkstationIdProvided_ReleasesWorkstationClaim()
     {
         const string antrianId = "Q-01";
         const int noUrut = 12;
-        const string loketKey = "APT-SRH-01";
+        const string workstationId = "APT-SRH-01";
 
         var entry = ApotekQueueEntryModel.Create(antrianId, noUrut, "SP-01", "A");
         entry.TransitionToPenyiapan();
@@ -309,17 +309,18 @@ public class PharmacyQueueCompleteHandoverHandlerTest
         _queueEntryRepo.Setup(x => x.Get(antrianId, noUrut)).Returns(MayBe.From(entry));
 
         var rv = new byte[] { 1, 2, 3, 4 };
-        var loket = new PharmacyLoketSession(
-            loketKey, LoketTypeEnum.SerahObat, "Loket 2", "DEP-01",
-            antrianId, noUrut, LoketClaimStateEnum.InService, true, 3,
+        var ws = PharmacyWorkstationModel.Create(workstationId, "DEP01", WorkstationTypeEnum.Operator, "Loket 2");
+        var session = new PharmacyWorkstationCallSession(
+            workstationId, antrianId, noUrut, "SP-SERAH", WorkstationClaimStateEnum.InService, true, 3,
             DateTime.Now, DateTime.Now, ApotekDate.Empty, rv);
 
-        _operationRepo.Setup(x => x.GetLoket(loketKey)).Returns(MayBe.From(loket));
+        _operationRepo.Setup(x => x.GetWorkstationCall(workstationId))
+            .Returns(MayBe.From(new PharmacyWorkstationCallRecord(ws, session)));
 
         _paymentClearancePort.Setup(x => x.CheckClearance("DU01", ""))
             .Returns(new PaymentClearanceCheckResult(true, "Cleared", "Lunas"));
 
-        var sp = PharmacyServicePointModel.Create("SP-01", "DEP-01", "Depo Rajal", "A");
+        var sp = PharmacyServicePointModel.Create("SP-01", "DEP01", "Depo Rajal", "A", ServiceStageEnum.Intake, IntakeScopeEnum.All);
         _servicePointRepo.Setup(x => x.Get("SP-01")).Returns(MayBe.From(sp));
 
         var sut = CreateSut();
@@ -327,14 +328,14 @@ public class PharmacyQueueCompleteHandoverHandlerTest
             AntrianId: antrianId,
             NoUrut: noUrut,
             PenjualanId: "DU01",
-            LoketKey: loketKey,
-            ExpectedLoketRowVersion: rv,
+            WorkstationId: workstationId,
+            ExpectedWorkstationRowVersion: rv,
             UserId: "apt1");
 
         await sut.Handle(cmd, CancellationToken.None);
 
-        _operationRepo.Verify(x => x.TryReleaseLoket(loketKey, rv, "apt1", _now), Times.Once);
-        _publisher.Verify(x => x.PublishDisplayRefresh(loketKey, 3, It.IsAny<CancellationToken>()), Times.Once);
+        _operationRepo.Verify(x => x.ReleaseWorkstation(workstationId, rv, "apt1", _now), Times.Once);
+        _publisher.Verify(x => x.PublishDisplayRefresh(workstationId, "DEP01", "SP-SERAH", 3, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]

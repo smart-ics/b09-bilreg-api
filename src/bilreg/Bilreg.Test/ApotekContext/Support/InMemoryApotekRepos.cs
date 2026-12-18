@@ -328,3 +328,246 @@ public class RecordingIntegrationHandler : IAptIntegrationHandler
             : new AptIntegrationHandleResult(true, "corr-1", null);
     }
 }
+
+public class InMemoryPharmacyQueueOperationRepo : IPharmacyQueueOperationRepo
+{
+    private readonly object _gate = new();
+    private readonly Dictionary<string, PharmacyWorkstationModel> _workstations = new();
+    private readonly Dictionary<string, PharmacyServicePointModel> _servicePoints = new();
+    private readonly Dictionary<string, List<string>> _assignments = new();
+    private readonly Dictionary<string, PharmacyWorkstationCallSession> _calls = new();
+    private readonly List<ApotekQueueEntryModel> _entries = new();
+    private long _rvCounter = 1;
+
+    public void SeedWorkstation(PharmacyWorkstationModel ws, params PharmacyServicePointModel[] assignedServicePoints)
+    {
+        lock (_gate)
+        {
+            _workstations[ws.WorkstationId] = ws;
+            foreach (var sp in assignedServicePoints)
+                _servicePoints[sp.ServicePointId] = sp;
+            _assignments[ws.WorkstationId] = assignedServicePoints.Select(s => s.ServicePointId).ToList();
+        }
+    }
+
+    public void SeedEntry(ApotekQueueEntryModel entry)
+    {
+        lock (_gate) { _entries.Add(entry); }
+    }
+
+    public IReadOnlyList<ApotekQueueEntryModel> Entries => _entries;
+
+    private byte[] NextRowVersion() => BitConverter.GetBytes(++_rvCounter);
+
+    public MayBe<PharmacyWorkstationCallRecord> GetWorkstationCall(string workstationId)
+    {
+        lock (_gate)
+        {
+            if (!_workstations.TryGetValue(workstationId, out var ws))
+                return MayBe<PharmacyWorkstationCallRecord>.None;
+            var call = _calls.TryGetValue(workstationId, out var existing)
+                ? existing
+                : PharmacyWorkstationCallSession.Idle(workstationId);
+            return MayBe.From(new PharmacyWorkstationCallRecord(ws, call));
+        }
+    }
+
+    public IReadOnlyList<PharmacyWorkstationCallRecord> ListActiveWorkstationCalls(string layananId)
+    {
+        lock (_gate)
+        {
+            return _workstations.Values
+                .Where(w => w.Active && w.WorkstationType == WorkstationTypeEnum.Operator && (string.IsNullOrWhiteSpace(layananId) || w.LayananId == layananId))
+                .Where(w => _calls.TryGetValue(w.WorkstationId, out var c) && c.IsActive)
+                .Select(w => new PharmacyWorkstationCallRecord(w, _calls[w.WorkstationId]))
+                .ToList();
+        }
+    }
+
+    public WorkstationCallMutationResult CallNextWorkstation(string workstationId, string? antrianId, int? noUrut, byte[] expectedRowVersion, string userId, DateTime at)
+    {
+        lock (_gate)
+        {
+            if (!_workstations.TryGetValue(workstationId, out var ws) || !ws.Active || ws.WorkstationType != WorkstationTypeEnum.Operator)
+                return WorkstationCallMutationResult.Failed("Workstation must be an active Operator.");
+
+            var assignedIntake = (_assignments.GetValueOrDefault(workstationId) ?? [])
+                .Select(id => _servicePoints.GetValueOrDefault(id))
+                .Where(sp => sp is not null && sp.Active && sp.LayananId == ws.LayananId && sp.ServiceStage == ServiceStageEnum.Intake)
+                .Select(sp => sp!.ServicePointId)
+                .ToHashSet();
+            if (assignedIntake.Count == 0)
+                return WorkstationCallMutationResult.Failed("No assigned Intake ServicePoint.");
+
+            if (_calls.TryGetValue(workstationId, out var current))
+            {
+                if (current.IsActive || current.ClaimState != WorkstationClaimStateEnum.Idle)
+                    return WorkstationCallMutationResult.Failed("Workstation busy.");
+                if (expectedRowVersion is { Length: > 0 } && !current.RowVersion.SequenceEqual(expectedRowVersion))
+                    return WorkstationCallMutationResult.Failed("Stale RowVersion.");
+            }
+            else if (expectedRowVersion is { Length: > 0 })
+            {
+                return WorkstationCallMutationResult.Failed("Stale RowVersion.");
+            }
+
+            var target = !string.IsNullOrWhiteSpace(antrianId) && noUrut is > 0
+                ? _entries.FirstOrDefault(e => e.AntrianId == antrianId && e.NoUrut == noUrut && assignedIntake.Contains(e.ServicePointId) && e.ApotekPhase is ApotekPhaseEnum.TAKEN or ApotekPhaseEnum.PENERIMAAN or ApotekPhaseEnum.DILEWATI)
+                : _entries.Where(e => assignedIntake.Contains(e.ServicePointId) && e.ApotekPhase == ApotekPhaseEnum.TAKEN).OrderBy(e => e.TakenAt).ThenBy(e => e.NoUrut).FirstOrDefault();
+
+            if (target is null || _calls.Values.Any(c => c.IsActive && c.AntrianId == target.AntrianId && c.NoUrut == target.NoUrut))
+                return WorkstationCallMutationResult.Failed("No eligible Intake ticket.");
+
+            target.RecordCallPenerimaan(at);
+            var rv = NextRowVersion();
+            var nextVersion = (current?.AnnouncementVersion ?? 0) + 1;
+            var emptyDate = new DateTime(3000, 1, 1);
+            _calls[workstationId] = new PharmacyWorkstationCallSession(
+                workstationId, target.AntrianId, target.NoUrut, target.ServicePointId,
+                WorkstationClaimStateEnum.Called, true, nextVersion, at, emptyDate, emptyDate, rv);
+            return new WorkstationCallMutationResult(true, target.AntrianId, target.NoUrut, target.ServicePointId, nextVersion, rv);
+        }
+    }
+
+    public WorkstationCallMutationResult CallSerahWorkstation(string workstationId, string? antrianId, int? noUrut, byte[] expectedRowVersion, string userId, DateTime at)
+    {
+        lock (_gate)
+        {
+            if (!_workstations.TryGetValue(workstationId, out var ws) || !ws.Active || ws.WorkstationType != WorkstationTypeEnum.Operator)
+                return WorkstationCallMutationResult.Failed("Workstation must be an active Operator.");
+
+            var handoverSpId = (_assignments.GetValueOrDefault(workstationId) ?? [])
+                .Select(id => _servicePoints.GetValueOrDefault(id))
+                .FirstOrDefault(sp => sp is not null && sp.Active && sp.LayananId == ws.LayananId && sp.ServiceStage == ServiceStageEnum.Handover)?.ServicePointId;
+            if (string.IsNullOrEmpty(handoverSpId))
+                return WorkstationCallMutationResult.Failed("No assigned Handover ServicePoint.");
+
+            if (_calls.TryGetValue(workstationId, out var current))
+            {
+                if (current.IsActive || current.ClaimState != WorkstationClaimStateEnum.Idle)
+                    return WorkstationCallMutationResult.Failed("Workstation busy.");
+                if (expectedRowVersion is { Length: > 0 } && !current.RowVersion.SequenceEqual(expectedRowVersion))
+                    return WorkstationCallMutationResult.Failed("Stale RowVersion.");
+            }
+            else if (expectedRowVersion is { Length: > 0 })
+            {
+                return WorkstationCallMutationResult.Failed("Stale RowVersion.");
+            }
+
+            var layananSps = _servicePoints.Values.Where(s => s.LayananId == ws.LayananId).Select(s => s.ServicePointId).ToHashSet();
+            var target = !string.IsNullOrWhiteSpace(antrianId) && noUrut is > 0
+                ? _entries.FirstOrDefault(e => e.AntrianId == antrianId && e.NoUrut == noUrut && layananSps.Contains(e.ServicePointId) && e.ApotekPhase is ApotekPhaseEnum.SIAP_SERAH or ApotekPhaseEnum.SERAH_OBAT or ApotekPhaseEnum.DILEWATI)
+                : _entries.Where(e => layananSps.Contains(e.ServicePointId) && e.ApotekPhase == ApotekPhaseEnum.SIAP_SERAH).OrderBy(e => e.PreparedAt).ThenBy(e => e.NoUrut).FirstOrDefault();
+
+            if (target is null || _calls.Values.Any(c => c.IsActive && c.AntrianId == target.AntrianId && c.NoUrut == target.NoUrut))
+                return WorkstationCallMutationResult.Failed("No eligible Handover ticket.");
+
+            target.RecordCallSerah(at);
+            var rv = NextRowVersion();
+            var nextVersion = (current?.AnnouncementVersion ?? 0) + 1;
+            var emptyDate = new DateTime(3000, 1, 1);
+            _calls[workstationId] = new PharmacyWorkstationCallSession(
+                workstationId, target.AntrianId, target.NoUrut, handoverSpId,
+                WorkstationClaimStateEnum.Called, true, nextVersion, at, emptyDate, emptyDate, rv);
+            return new WorkstationCallMutationResult(true, target.AntrianId, target.NoUrut, handoverSpId, nextVersion, rv);
+        }
+    }
+
+    public WorkstationCallMutationResult RecallWorkstation(string workstationId, byte[] expectedRowVersion, string userId, DateTime at)
+    {
+        lock (_gate)
+        {
+            if (!_calls.TryGetValue(workstationId, out var c) || !c.IsActive || c.ClaimState != WorkstationClaimStateEnum.Called)
+                return WorkstationCallMutationResult.Failed("No active call.");
+            if (expectedRowVersion is { Length: > 0 } && !c.RowVersion.SequenceEqual(expectedRowVersion))
+                return WorkstationCallMutationResult.Failed("Stale RowVersion.");
+
+            var entry = _entries.First(e => e.AntrianId == c.AntrianId && e.NoUrut == c.NoUrut);
+            var stage = _servicePoints.GetValueOrDefault(c.CalledServicePointId)?.ServiceStage ?? ServiceStageEnum.Intake;
+            if (stage == ServiceStageEnum.Handover) entry.RecordCallSerah(at);
+            else entry.RecordCallPenerimaan(at);
+
+            var rv = NextRowVersion();
+            var nextVersion = c.AnnouncementVersion + 1;
+            _calls[workstationId] = c with { AnnouncementVersion = nextVersion, CalledAt = at, RowVersion = rv };
+            return new WorkstationCallMutationResult(true, c.AntrianId, c.NoUrut, c.CalledServicePointId, nextVersion, rv);
+        }
+    }
+
+    public WorkstationCallMutationResult StartServiceWorkstation(string workstationId, byte[] expectedRowVersion, string userId, DateTime at)
+    {
+        lock (_gate)
+        {
+            if (!_calls.TryGetValue(workstationId, out var c) || !c.IsActive || c.ClaimState != WorkstationClaimStateEnum.Called)
+                return WorkstationCallMutationResult.Failed("No active call.");
+            if (expectedRowVersion is { Length: > 0 } && !c.RowVersion.SequenceEqual(expectedRowVersion))
+                return WorkstationCallMutationResult.Failed("Stale RowVersion.");
+
+            var entry = _entries.First(e => e.AntrianId == c.AntrianId && e.NoUrut == c.NoUrut);
+            var stage = _servicePoints.GetValueOrDefault(c.CalledServicePointId)?.ServiceStage ?? ServiceStageEnum.Intake;
+            if (stage == ServiceStageEnum.Handover) entry.StartServiceSerah(at);
+            else entry.StartServicePenerimaan(at);
+
+            var rv = NextRowVersion();
+            _calls[workstationId] = c with { ClaimState = WorkstationClaimStateEnum.InService, ServiceStartedAt = at, RowVersion = rv };
+            return new WorkstationCallMutationResult(true, c.AntrianId, c.NoUrut, c.CalledServicePointId, c.AnnouncementVersion, rv);
+        }
+    }
+
+    public WorkstationCallMutationResult ReleaseWorkstation(string workstationId, byte[] expectedRowVersion, string userId, DateTime at)
+    {
+        lock (_gate)
+        {
+            if (!_calls.TryGetValue(workstationId, out var c) || !c.IsActive)
+                return WorkstationCallMutationResult.Failed("No active claim.");
+            if (expectedRowVersion is { Length: > 0 } && !c.RowVersion.SequenceEqual(expectedRowVersion))
+                return WorkstationCallMutationResult.Failed("Stale RowVersion.");
+
+            var rv = NextRowVersion();
+            _calls[workstationId] = c with { ClaimState = WorkstationClaimStateEnum.Idle, IsActive = false, ReleasedAt = at, RowVersion = rv };
+            return new WorkstationCallMutationResult(true, c.AntrianId, c.NoUrut, c.CalledServicePointId, c.AnnouncementVersion, rv);
+        }
+    }
+
+    public WorkstationCallMutationResult SkipWorkstation(string workstationId, string reason, byte[] expectedRowVersion, string userId, DateTime at)
+    {
+        lock (_gate)
+        {
+            if (!_calls.TryGetValue(workstationId, out var c) || !c.IsActive)
+                return WorkstationCallMutationResult.Failed("No active claim.");
+            if (expectedRowVersion is { Length: > 0 } && !c.RowVersion.SequenceEqual(expectedRowVersion))
+                return WorkstationCallMutationResult.Failed("Stale RowVersion.");
+
+            var entry = _entries.First(e => e.AntrianId == c.AntrianId && e.NoUrut == c.NoUrut);
+            var stage = _servicePoints.GetValueOrDefault(c.CalledServicePointId)?.ServiceStage ?? ServiceStageEnum.Intake;
+            entry.Skip(stage, at);
+
+            var rv = NextRowVersion();
+            _calls[workstationId] = c with { ClaimState = WorkstationClaimStateEnum.Idle, IsActive = false, ReleasedAt = at, RowVersion = rv };
+            return new WorkstationCallMutationResult(true, c.AntrianId, c.NoUrut, c.CalledServicePointId, c.AnnouncementVersion, rv);
+        }
+    }
+
+    public WorkstationCallMutationResult CompleteHandoverWorkstation(string workstationId, byte[] expectedRowVersion, string userId, DateTime at)
+    {
+        lock (_gate)
+        {
+            if (!_calls.TryGetValue(workstationId, out var c) || !c.IsActive)
+                return WorkstationCallMutationResult.Failed("No active claim.");
+            if (expectedRowVersion is { Length: > 0 } && !c.RowVersion.SequenceEqual(expectedRowVersion))
+                return WorkstationCallMutationResult.Failed("Stale RowVersion.");
+
+            var stage = _servicePoints.GetValueOrDefault(c.CalledServicePointId)?.ServiceStage ?? ServiceStageEnum.Intake;
+            if (stage != ServiceStageEnum.Handover)
+                return WorkstationCallMutationResult.Failed("Active call is not Handover stage.");
+
+            var entry = _entries.First(e => e.AntrianId == c.AntrianId && e.NoUrut == c.NoUrut);
+            entry.CompleteHandover(at);
+
+            var rv = NextRowVersion();
+            _calls[workstationId] = c with { ClaimState = WorkstationClaimStateEnum.Idle, IsActive = false, ReleasedAt = at, RowVersion = rv };
+            return new WorkstationCallMutationResult(true, c.AntrianId, c.NoUrut, c.CalledServicePointId, c.AnnouncementVersion, rv);
+        }
+    }
+
+}

@@ -6,8 +6,6 @@ namespace Bilreg.Api.Hubs;
 
 /// <summary>
 /// SignalR publisher adapter that broadcasts pharmacy queue domain events to client web applications and displays.
-/// Implements hint-based notifications: sends lightweight hints and logs/swallows any transport exceptions
-/// so database transactions and core queue state transitions are never aborted due to real-time messaging failures.
 /// </summary>
 public class SignalRPharmacyQueuePublisher(
     IHubContext<PharmacyQueueHub> hubContext,
@@ -42,22 +40,43 @@ public class SignalRPharmacyQueuePublisher(
         }
     }
 
-    public async Task PublishDisplayRefresh(string loketKey, long announcementVersion, CancellationToken cancellationToken = default)
+    public async Task PublishDisplayRefresh(
+        string workstationId,
+        string layananId,
+        string calledServicePointId,
+        long announcementVersion,
+        CancellationToken cancellationToken = default)
     {
         try
         {
-            var hint = new PharmacyDisplayRefreshHint(loketKey ?? string.Empty, announcementVersion);
-            await hubContext.Clients.All.SendAsync(
-                PharmacyQueueContracts.NotifyDisplayRefreshEvent,
-                hint,
-                cancellationToken);
+            var hint = new PharmacyDisplayRefreshHint(
+                workstationId ?? string.Empty,
+                layananId ?? string.Empty,
+                calledServicePointId ?? string.Empty,
+                announcementVersion);
+
+            if (string.IsNullOrWhiteSpace(layananId))
+            {
+                await hubContext.Clients.All.SendAsync(
+                    PharmacyQueueContracts.NotifyDisplayRefreshEvent,
+                    hint,
+                    cancellationToken);
+            }
+            else
+            {
+                await hubContext.Clients.Group(PharmacyQueueContracts.LayananGroup(layananId)).SendAsync(
+                    PharmacyQueueContracts.NotifyDisplayRefreshEvent,
+                    hint,
+                    cancellationToken);
+            }
         }
         catch (Exception ex)
         {
             logger.LogWarning(
                 ex,
-                "Pharmacy queue SignalR display refresh hint failed for LoketKey {LoketKey}, version {Version}; queue state remains unchanged",
-                loketKey,
+                "Pharmacy queue SignalR display refresh hint failed for WorkstationId {WorkstationId}, LayananId {LayananId}, version {Version}; queue state remains unchanged",
+                workstationId,
+                layananId,
                 announcementVersion);
         }
     }
