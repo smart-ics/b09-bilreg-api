@@ -25,6 +25,15 @@ public static class TransportTariffCalculator
             .FirstOrDefault(x => x.TujuanTransportId == tujuan.TujuanTransportId && x.Konstanta > 0);
         var konstantaEfektif = overrideTujuan?.Konstanta ?? tujuan.Konstanta;
 
+        return Calculate(ambulance, konstantaEfektif);
+    }
+
+    public static TransportTariffCalculationResult Calculate(
+        AmbulanceModel ambulance,
+        decimal konstantaEfektif)
+    {
+        ArgumentNullException.ThrowIfNull(ambulance);
+
         var totalTarifVariabel = ambulance.ListKomponen
             .Where(k => !k.IsTetap)
             .Sum(k => k.NilaiTarif);

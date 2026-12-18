@@ -143,6 +143,15 @@ public class EmrOrderTdkAutoGenerateService : IEmrOrderTdkAutoGenerateService
                     refreshedTargets.Add((regId, layananId));
                 }
             }
+            catch (TimeoutException ex)
+            {
+                _logger.LogWarning(
+                    ex,
+                    "Auto-generate skipped due to execution lock timeout for RegId {RegId}, ChartId {ChartId}, ChartOrderId {ChartOrderId}. Order remains available for manual execution.",
+                    regId,
+                    chartId,
+                    chartOrderId);
+            }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 _logger.LogWarning(

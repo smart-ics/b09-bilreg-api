@@ -1,6 +1,9 @@
+using System.Globalization;
+using Bilreg.Application.ApotekContext.ConfigFeature;
 using Bilreg.Application.ApotekContext.PenjualanFeature;
 using Bilreg.Application.BrgContext.PricingPolicyFeature;
 using Bilreg.Application.ChargeContext.PricingBarangFeature;
+using Bilreg.Domain.ApotekContext.ConfigFeature;
 using Bilreg.Domain.ChargeContext.PricingBarangFeature;
 
 namespace Bilreg.Infrastructure.ApotekContext.PenjualanFeature;
@@ -16,6 +19,7 @@ public class TrkTarifPricingAdapter : ITrkTarifPricingPort
     private readonly IItemPricingCalculator _pricingCalculator;
     private readonly IBrgHargaJualDal _brgHargaJualDal;
     private readonly ITipeHargaRepo _tipeHargaRepo;
+    private readonly IAptConfigRepo? _aptConfigRepo;
 
     // Scoped adapter: cache resolved price-type codes per (tipeJaminanId, isRanap) so a
     // search loop does not repeat the legacy guarantee lookup for every item.
@@ -24,11 +28,13 @@ public class TrkTarifPricingAdapter : ITrkTarifPricingPort
     public TrkTarifPricingAdapter(
         IItemPricingCalculator pricingCalculator,
         IBrgHargaJualDal brgHargaJualDal,
-        ITipeHargaRepo tipeHargaRepo)
+        ITipeHargaRepo tipeHargaRepo,
+        IAptConfigRepo? aptConfigRepo = null)
     {
         _pricingCalculator = pricingCalculator ?? throw new ArgumentNullException(nameof(pricingCalculator));
         _brgHargaJualDal = brgHargaJualDal ?? throw new ArgumentNullException(nameof(brgHargaJualDal));
         _tipeHargaRepo = tipeHargaRepo ?? throw new ArgumentNullException(nameof(tipeHargaRepo));
+        _aptConfigRepo = aptConfigRepo;
     }
 
     public async Task<TrkTarifItemPricingResult> CalculateItemPriceAsync(
@@ -48,10 +54,18 @@ public class TrkTarifPricingAdapter : ITrkTarifPricingPort
             request.SatuanId,
             cancellationToken);
 
+        var hargaSatuan = calcResult.HargaJualFinal;
+        if (request.IsRanap)
+        {
+            var taxPersen = ResolveTaxPenjualanPersen();
+            if (taxPersen > 0m)
+                hargaSatuan = Math.Round(calcResult.HargaJualFinal * (1m + taxPersen / 100m), 2);
+        }
+
         return new TrkTarifItemPricingResult(
             calcResult.BarangId,
             calcResult.TipeHargaId,
-            calcResult.HargaJualFinal,
+            hargaSatuan,
             calcResult.DiskonDefaultPersen,
             calcResult.BiayaPerObat_r,
             calcResult.BiayaPerResep_R,
@@ -93,12 +107,27 @@ public class TrkTarifPricingAdapter : ITrkTarifPricingPort
 
     public decimal GetTaxPersen(string tipeJaminanId, bool isRanap = false)
     {
-        var tipeHargaId = ResolveTipeHargaId(tipeJaminanId, isRanap);
-        return _tipeHargaRepo
-            .LoadEntity(TipeHargaModel.Key(tipeHargaId))
-            .Match(
-                onSome: model => model.TaxPersen,
-                onNone: () => 0m);
+        if (isRanap)
+            return 0m;
+
+        return ResolveTaxPenjualanPersen();
+    }
+
+    private decimal ResolveTaxPenjualanPersen()
+    {
+        var configs = _aptConfigRepo?.ListByKey(AptConfigKeys.TaxPenjualan);
+        if (configs is { Count: > 0 })
+        {
+            var raw = configs[0].ConfigValue?.Trim();
+            if (decimal.TryParse(raw, NumberStyles.Number, CultureInfo.InvariantCulture, out var pct)
+                && pct >= 0m
+                && pct <= 100m)
+            {
+                return pct;
+            }
+        }
+
+        return AptConfigKeys.DefaultTaxPenjualanPersen;
     }
 
     private string ResolveTipeHargaId(string tipeJaminanId, bool isRanap)

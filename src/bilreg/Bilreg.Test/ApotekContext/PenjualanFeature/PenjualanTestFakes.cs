@@ -181,7 +181,7 @@ public class FakeTrkTarifPricingPort : ITrkTarifPricingPort
         => DefaultBiaya_R;
 
     public decimal GetTaxPersen(string tipeJaminanId, bool isRanap = false)
-        => DefaultTaxPersen;
+        => isRanap ? 0m : DefaultTaxPersen;
 }
 
 public class FakeTrkBillingChargePort : ITrkBillingChargePort

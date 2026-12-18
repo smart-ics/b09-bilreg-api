@@ -59,12 +59,18 @@ public class RequestTransportHandler : IRequestHandler<RequestTransportCmd, Requ
             throw new ArgumentException("Metode tarif Jarak tidak didukung; perhitungan tarif transport menggunakan metode Tujuan/Wilayah.", nameof(request.MetodeTarif));
 
         var tujuanId = request.TujuanTransportId ?? string.Empty;
-        if (string.IsNullOrWhiteSpace(tujuanId))
-            throw new ArgumentException("Metode tarif Wilayah wajib menentukan TujuanTransportId.", nameof(request.TujuanTransportId));
+        var tujuan = !string.IsNullOrWhiteSpace(tujuanId)
+            ? _tujuanTransportRepo.LoadEntity(new TujuanTransportKey(tujuanId)).Match(
+                onSome: t => t,
+                onNone: () => null)
+            : null;
 
-        var tujuan = _tujuanTransportRepo.LoadEntity(new TujuanTransportKey(tujuanId)).Match(
-            onSome: t => t,
-            onNone: () => null);
+        var konstanta = request.Konstanta > 0m
+            ? request.Konstanta
+            : (tujuan?.Konstanta ?? 0m);
+
+        if (string.IsNullOrWhiteSpace(tujuanId) && konstanta <= 0m)
+            throw new ArgumentException("Metode tarif Wilayah wajib menentukan TujuanTransportId atau Konstanta (> 0).", nameof(request.TujuanTransportId));
 
         var ambulance = !string.IsNullOrWhiteSpace(request.AmbulanceId)
             ? _ambulanceRepo.LoadEntity(new AmbulanceKey(request.AmbulanceId)).Match(
@@ -73,12 +79,17 @@ public class RequestTransportHandler : IRequestHandler<RequestTransportCmd, Requ
             : null;
 
         TransportTariffCalculationResult? calcResult = null;
-        var konstanta = tujuan?.Konstanta ?? 0m;
-
-        if (ambulance != null && tujuan != null)
+        if (ambulance != null)
         {
-            calcResult = TransportTariffCalculator.Calculate(ambulance, tujuan);
-            konstanta = calcResult.KonstantaEfektif;
+            if (request.Konstanta > 0m)
+            {
+                calcResult = TransportTariffCalculator.Calculate(ambulance, konstanta);
+            }
+            else if (tujuan != null)
+            {
+                calcResult = TransportTariffCalculator.Calculate(ambulance, tujuan);
+                konstanta = calcResult.KonstantaEfektif;
+            }
         }
 
         var tglTrs = request.TglTrs ?? _tglJamProvider.Now;

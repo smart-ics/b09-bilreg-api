@@ -118,6 +118,45 @@ public class VoidTransaksiKasirCommandTest
     }
 
     [Fact]
+    public async Task GivenValidRequestWithEmptyOrderRef_WhenHandle_ThenCallsReversalWithRegId()
+    {
+        // Arrange
+        var pTunai = TrsKasirPaymentType.Create(KasirConst.MetodeBayarTunai, 100_000m, 0m);
+        var model = TrsKasirModel.CreateTerimaKas(
+            shiftId: "SH26000001",
+            kasirId: "KASIR-01",
+            regId: "RG260001",
+            pasienId: "RM001",
+            pasienName: "Budi Santoso",
+            orderRef: string.Empty,
+            keterangan: "Pembayaran Billing",
+            totalNilai: 100_000m,
+            payments: new[] { pTunai },
+            trsTime: FixedNow.AddHours(-1));
+
+        _usmanGetUserServiceMock
+            .Setup(x => x.Execute(new UsmanGetUserRequest("SPV01", "password123", "Bilreg")))
+            .Returns(CreateUsmanUser("SPV01", "ksr-spv"));
+
+        _trsKasirRepoMock
+            .Setup(x => x.GetKey(model.TrsKasirId))
+            .Returns(model);
+
+        var cmd = new VoidTransaksiKasirCommand(
+            TrsKasirId: model.TrsKasirId,
+            SupervisorUserId: "SPV01",
+            SupervisorPassword: "password123",
+            AlasanVoid: "Salah nominal bayar tagihan pasien");
+
+        // Act
+        var response = await _sut.Handle(cmd, CancellationToken.None);
+
+        // Assert
+        response.StatusTrs.Should().Be(KasirConst.StatusTrsVoid);
+        _statusSyncDalMock.Verify(x => x.Reversal(string.Empty, model.TrsKasirId, "RG260001"), Times.Once);
+    }
+
+    [Fact]
     public async Task GivenInvalidSupervisor_WhenHandle_ThenThrowsBusinessValidationException()
     {
         // Arrange

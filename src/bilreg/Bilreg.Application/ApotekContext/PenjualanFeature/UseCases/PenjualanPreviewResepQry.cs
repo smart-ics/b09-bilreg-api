@@ -184,7 +184,7 @@ public class PenjualanPreviewResepHandler : IRequestHandler<PenjualanPreviewRese
         var kelasId = !string.IsNullOrWhiteSpace(regModel?.Kelas?.KelasId)
             ? regModel.Kelas.KelasId
             : "3";
-        var isRanap = regModel != null && regModel.JenisReg == JenisRegEnum.RegInap;
+        var isRanap = regModel != null && regModel.JenisReg is JenisRegEnum.RegInap or JenisRegEnum.ExternalInap;
 
         var isBilled = _penjualanRepo.ListByResep(resep.ResepId).Any(x => !x.IsVoid);
 

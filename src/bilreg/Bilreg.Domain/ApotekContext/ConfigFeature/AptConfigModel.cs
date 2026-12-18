@@ -4,6 +4,8 @@ public static class AptConfigKeys
 {
     public const string LayananApotek = "LAYANAN_APOTEK";
     public const string DefaultLayananId = "DEFAULT_LAYANAN_ID";
+    public const string TaxPenjualan = "TAX_PENJUALAN";
+    public const decimal DefaultTaxPenjualanPersen = 11m;
 }
 
 public record AptConfigModel(

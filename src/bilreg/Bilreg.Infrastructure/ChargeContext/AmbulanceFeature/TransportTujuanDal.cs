@@ -31,13 +31,13 @@ public class TransportTujuanDal : ITransportTujuanDal
         if (list.Count == 0) return;
 
         const string sql = @"
-            INSERT INTO ta_transport3 (fs_kd_transport, fs_kd_tujuan_transport, fn_konstanta)
-            VALUES (@fs_kd_transport, @fs_kd_tujuan_transport, @fn_konstanta)";
+            INSERT INTO ta_transport3 (fs_kd_transport, FS_KD_TUJUAN, fn_konstanta)
+            VALUES (@fs_kd_transport, @FS_KD_TUJUAN, @fn_konstanta)";
 
         var paramList = list.Select(x => new
         {
             fs_kd_transport = x.AmbulanceId,
-            fs_kd_tujuan_transport = x.TujuanTransportId,
+            FS_KD_TUJUAN = x.TujuanTransportId,
             fn_konstanta = x.Konstanta
         });
 
@@ -61,7 +61,7 @@ public class TransportTujuanDal : ITransportTujuanDal
     public IEnumerable<TransportTujuanModel> ListData(IAmbulanceKey filter)
     {
         const string sql = @"
-            SELECT fs_kd_transport, fs_kd_tujuan_transport, fn_konstanta
+            SELECT fs_kd_transport, FS_KD_TUJUAN, fn_konstanta
             FROM ta_transport3
             WHERE fs_kd_transport = @fs_kd_transport";
 
@@ -76,12 +76,12 @@ public class TransportTujuanDal : ITransportTujuanDal
     public IEnumerable<TransportTujuanModel> ListData(ITujuanTransportKey filter)
     {
         const string sql = @"
-            SELECT fs_kd_transport, fs_kd_tujuan_transport, fn_konstanta
+            SELECT fs_kd_transport, FS_KD_TUJUAN, fn_konstanta
             FROM ta_transport3
-            WHERE fs_kd_tujuan_transport = @fs_kd_tujuan_transport";
+            WHERE FS_KD_TUJUAN = @FS_KD_TUJUAN";
 
         var dp = new DynamicParameters();
-        dp.AddParam("@fs_kd_tujuan_transport", filter.TujuanTransportId, SqlDbType.VarChar);
+        dp.AddParam("@FS_KD_TUJUAN", filter.TujuanTransportId, SqlDbType.VarChar);
 
         using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
         var list = conn.Read<TransportTujuanDto>(sql, dp);
@@ -92,8 +92,8 @@ public class TransportTujuanDal : ITransportTujuanDal
 public class TransportTujuanDto
 {
     public string fs_kd_transport { get; set; } = string.Empty;
-    public string fs_kd_tujuan_transport { get; set; } = string.Empty;
+    public string FS_KD_TUJUAN { get; set; } = string.Empty;
     public decimal fn_konstanta { get; set; }
 
-    public TransportTujuanModel ToModel() => new(fs_kd_transport, fs_kd_tujuan_transport, fn_konstanta);
+    public TransportTujuanModel ToModel() => new(fs_kd_transport, FS_KD_TUJUAN, fn_konstanta);
 }

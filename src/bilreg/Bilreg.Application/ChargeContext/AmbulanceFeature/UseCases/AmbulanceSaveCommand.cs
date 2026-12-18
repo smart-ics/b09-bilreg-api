@@ -7,9 +7,6 @@ namespace Bilreg.Application.ChargeContext.AmbulanceFeature.UseCases;
 public record AmbulanceSaveCommand(
     string AmbulanceId,
     string AmbulanceName,
-    string NoPolisi = "",
-    string TipeArmada = "Transport",
-    string StatusArmada = "Available",
     decimal Abonement = 0) : IRequest<AmbulanceSaveResponse>, IAmbulanceKey;
 
 public record AmbulanceSaveResponse(string AmbulanceId);
@@ -32,9 +29,6 @@ public class AmbulanceSaveHandler : IRequestHandler<AmbulanceSaveCommand, Ambula
             onSome: existing =>
             {
                 existing.SetName(request.AmbulanceName);
-                existing.SetNoPolisi(request.NoPolisi);
-                existing.SetTipeArmada(request.TipeArmada);
-                existing.SetStatusArmada(request.StatusArmada);
                 existing.SetAbonement(request.Abonement);
                 return existing;
             },
@@ -42,10 +36,7 @@ public class AmbulanceSaveHandler : IRequestHandler<AmbulanceSaveCommand, Ambula
             {
                 var created = new AmbulanceModel(
                     request.AmbulanceId,
-                    request.AmbulanceName,
-                    request.NoPolisi,
-                    request.TipeArmada,
-                    request.StatusArmada);
+                    request.AmbulanceName);
                 created.SetAbonement(request.Abonement);
                 return created;
             });

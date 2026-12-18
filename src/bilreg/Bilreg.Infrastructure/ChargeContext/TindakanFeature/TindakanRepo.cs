@@ -77,6 +77,18 @@ public class TindakanRepo : ITindakanRepo
             .ToList() ?? [];
     }
 
+    public IEnumerable<string> ListActiveOrderItemIds(string regId)
+    {
+        if (string.IsNullOrWhiteSpace(regId))
+            return [];
+
+        return _tindakanDal.ListActiveOrderItemIds(regId)?
+            .Where(x => !string.IsNullOrWhiteSpace(x))
+            .Select(x => x.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList() ?? [];
+    }
+
     public void UpdatePetugas(string tindakanId, string ppaId, string userId)
     {
         _tindakanKompDal.UpdatePetugas(tindakanId, ppaId, userId);

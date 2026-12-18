@@ -150,6 +150,27 @@ public class TrsKasirRepoTest
     }
 
     [Fact]
+    public void GivenExistingVoidTransaction_WhenSaveChanges_ThenCallUpdateWithoutRewritingPayments()
+    {
+        // Arrange
+        var model = CreateFakeModel();
+        model.Void("SPV01", "Pembatalan transaksi untuk uji unit", new DateTime(2026, 11, 7, 11, 0, 0));
+        var existingDto = CreateFakeDto();
+        _trsKasirDalMock
+            .Setup(x => x.GetData(It.Is<ITrsKasirKey>(k => k.TrsKasirId == model.TrsKasirId)))
+            .Returns(existingDto);
+
+        // Act
+        _sut.SaveChanges(model);
+
+        // Assert
+        _trsKasirDalMock.Verify(x => x.Insert(It.IsAny<TrsKasirDto>()), Times.Never);
+        _trsKasirDalMock.Verify(x => x.Update(It.Is<TrsKasirDto>(d => d.TrsKasirId == model.TrsKasirId && d.StatusTrs == KasirConst.StatusTrsVoid)), Times.Once);
+        _trsKasirDalMock.Verify(x => x.DeletePayments(It.IsAny<ITrsKasirKey>()), Times.Never);
+        _trsKasirDalMock.Verify(x => x.InsertPayments(It.IsAny<IEnumerable<TrsKasirPaymentDto>>()), Times.Never);
+    }
+
+    [Fact]
     public void GivenModel_WhenSave_ThenCallSaveChanges()
     {
         // Arrange
