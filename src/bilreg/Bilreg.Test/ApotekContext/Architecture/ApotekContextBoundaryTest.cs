@@ -87,9 +87,10 @@ public class ApotekContextBoundaryTest
         var registeredTables = new[]
         {
             "BILRG_AptServicePoint",
+            "BILRG_AptWorkstation",
+            "BILRG_AptWorkstationCall",
+            "BILRG_AptServicePointWorkstation",
             "BILRG_AptQueueEntry",
-            "BILRG_AptLoketCurrentCall",
-            "BILRG_AptDisplayLoket",
             "BILRG_AptQueueMapping"
         };
 
@@ -120,9 +121,9 @@ public class ApotekContextBoundaryTest
         queueEntryDdl.Should().Contain("CallCountPenerimaan");
         queueEntryDdl.Should().Contain("CallCountSerah");
 
-        // 3. Concurrency protection on BILRG_AptLoketCurrentCall
-        var loketDdl = File.ReadAllText(Path.Combine(sqlRoot, "BILRG_AptLoketCurrentCall.sql"));
-        loketDdl.Should().Contain("RowVersion ROWVERSION NOT NULL", "BILRG_AptLoketCurrentCall must protect loket claims with ROWVERSION");
+        // 3. Concurrency protection on BILRG_AptWorkstationCall
+        var callDdl = File.ReadAllText(Path.Combine(sqlRoot, "BILRG_AptWorkstationCall.sql"));
+        callDdl.Should().Contain("RowVersion ROWVERSION NOT NULL", "BILRG_AptWorkstationCall must protect workstation claims with ROWVERSION");
     }
 
     [Fact]

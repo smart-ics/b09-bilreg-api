@@ -20,17 +20,34 @@ public class PharmacyQueueEnumsTest
     }
 
     [Fact]
-    public void LoketTypeEnum_has_expected_values()
+    public void ServiceStageEnum_has_expected_values()
     {
-        ((int)LoketTypeEnum.PenerimaanResep).Should().Be(1);
-        ((int)LoketTypeEnum.SerahObat).Should().Be(2);
+        ((int)ServiceStageEnum.Intake).Should().Be(1);
+        ((int)ServiceStageEnum.Handover).Should().Be(2);
     }
 
     [Fact]
-    public void LoketClaimStateEnum_has_expected_values()
+    public void IntakeScopeEnum_has_expected_values()
     {
-        ((int)LoketClaimStateEnum.Idle).Should().Be(0);
-        ((int)LoketClaimStateEnum.Called).Should().Be(1);
-        ((int)LoketClaimStateEnum.InService).Should().Be(2);
+        ((int)IntakeScopeEnum.None).Should().Be(0);
+        ((int)IntakeScopeEnum.Bpjs).Should().Be(1);
+        ((int)IntakeScopeEnum.Umum).Should().Be(2);
+        ((int)IntakeScopeEnum.All).Should().Be(3);
+    }
+
+    [Fact]
+    public void WorkstationTypeEnum_has_expected_values()
+    {
+        ((int)WorkstationTypeEnum.Operator).Should().Be(1);
+        ((int)WorkstationTypeEnum.Kiosk).Should().Be(2);
+        ((int)WorkstationTypeEnum.Display).Should().Be(3);
+    }
+
+    [Fact]
+    public void WorkstationClaimStateEnum_has_expected_values()
+    {
+        ((int)WorkstationClaimStateEnum.Idle).Should().Be(0);
+        ((int)WorkstationClaimStateEnum.Called).Should().Be(1);
+        ((int)WorkstationClaimStateEnum.InService).Should().Be(2);
     }
 }

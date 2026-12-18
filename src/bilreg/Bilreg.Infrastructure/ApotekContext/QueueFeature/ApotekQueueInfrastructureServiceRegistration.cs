@@ -13,11 +13,11 @@ public static class ApotekQueueInfrastructureServiceRegistration
         services.AddScoped<IPharmacyServicePointDal, PharmacyServicePointDal>();
         services.AddScoped<IPharmacyServicePointRepo, PharmacyServicePointRepo>();
 
-        services.AddScoped<IPharmacyLoketServicePointDal, PharmacyLoketServicePointDal>();
-        services.AddScoped<IPharmacyLoketServicePointRepo, PharmacyLoketServicePointRepo>();
+        services.AddScoped<IPharmacyWorkstationDal, PharmacyWorkstationDal>();
+        services.AddScoped<IPharmacyWorkstationRepo, PharmacyWorkstationRepo>();
 
-        services.AddScoped<IPharmacyDisplayLoketDal, PharmacyDisplayLoketDal>();
-        services.AddScoped<IPharmacyDisplayLoketRepo, PharmacyDisplayLoketRepo>();
+        services.AddScoped<IServicePointWorkstationDal, ServicePointWorkstationDal>();
+        services.AddScoped<IServicePointWorkstationRepo, ServicePointWorkstationRepo>();
 
         services.AddScoped<IQueueMappingDal, QueueMappingDal>();
         services.AddScoped<IQueueMappingRepo, QueueMappingRepo>();

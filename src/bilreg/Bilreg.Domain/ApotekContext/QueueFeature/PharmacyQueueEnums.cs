@@ -13,14 +13,28 @@ public enum ApotekPhaseEnum
     NO_SHOW = 9
 }
 
-public enum LoketTypeEnum
+public enum ServiceStageEnum
 {
-    None = 0,
-    PenerimaanResep = 1,
-    SerahObat = 2
+    Intake = 1,
+    Handover = 2
 }
 
-public enum LoketClaimStateEnum
+public enum IntakeScopeEnum
+{
+    None = 0,
+    Bpjs = 1,
+    Umum = 2,
+    All = 3
+}
+
+public enum WorkstationTypeEnum
+{
+    Operator = 1,
+    Kiosk = 2,
+    Display = 3
+}
+
+public enum WorkstationClaimStateEnum
 {
     Idle = 0,
     Called = 1,
@@ -36,4 +50,9 @@ public interface IApotekQueueEntryKey
 public interface IPharmacyServicePointKey
 {
     string ServicePointId { get; }
+}
+
+public interface IPharmacyWorkstationKey
+{
+    string WorkstationId { get; }
 }

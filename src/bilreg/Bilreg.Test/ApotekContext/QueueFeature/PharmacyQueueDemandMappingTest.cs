@@ -1,4 +1,4 @@
-using Bilreg.Application.AdmisiContext.RegFeature;
+﻿using Bilreg.Application.AdmisiContext.RegFeature;
 using Bilreg.Application.ApotekContext.PenjualanFeature.UseCases;
 using Bilreg.Application.ApotekContext.QueueFeature;
 using Bilreg.Application.ApotekContext.QueueFeature.UseCases;
@@ -73,7 +73,7 @@ public class PharmacyQueueDemandMappingTest
         var entry = ApotekQueueEntryModel.Create("ANT-001", 1, "SP01", "A");
         _queueEntryRepo.Setup(x => x.Get("ANT-001", 1)).Returns(MayBe.From(entry));
 
-        var sp = PharmacyServicePointModel.Create("SP01", "DEP-RAJAL", "Layanan A", "A");
+        var sp = PharmacyServicePointModel.Create("SP01", "DEP-RAJAL", "Layanan A", "A", ServiceStageEnum.Intake, IntakeScopeEnum.All);
         _servicePointRepo.Setup(x => x.Get("SP01")).Returns(MayBe.From(sp));
 
         SeedResep("KP101");
@@ -109,7 +109,7 @@ public class PharmacyQueueDemandMappingTest
         var entry = ApotekQueueEntryModel.Create("ANT-002", 2, "SP01", "A");
         _queueEntryRepo.Setup(x => x.Get("ANT-002", 2)).Returns(MayBe.From(entry));
 
-        var sp = PharmacyServicePointModel.Create("SP01", "DEP-RAJAL", "Layanan A", "A");
+        var sp = PharmacyServicePointModel.Create("SP01", "DEP-RAJAL", "Layanan A", "A", ServiceStageEnum.Intake, IntakeScopeEnum.All);
         _servicePointRepo.Setup(x => x.Get("SP01")).Returns(MayBe.From(sp));
 
         SeedResep("KP201");
@@ -193,7 +193,7 @@ public class PharmacyQueueDemandMappingTest
         var entry = ApotekQueueEntryModel.Create("ANT-003", 3, "SP01", "A");
         _queueEntryRepo.Setup(x => x.Get("ANT-003", 3)).Returns(MayBe.From(entry));
 
-        var sp = PharmacyServicePointModel.Create("SP01", "DEP-RAJAL", "Layanan A", "A");
+        var sp = PharmacyServicePointModel.Create("SP01", "DEP-RAJAL", "Layanan A", "A", ServiceStageEnum.Intake, IntakeScopeEnum.All);
         _servicePointRepo.Setup(x => x.Get("SP01")).Returns(MayBe.From(sp));
 
         SeedResep("KP301");
@@ -241,7 +241,7 @@ public class PharmacyQueueDemandMappingTest
         var entry = ApotekQueueEntryModel.Create("ANT-004", 4, "SP01", "A");
         _queueEntryRepo.Setup(x => x.Get("ANT-004", 4)).Returns(MayBe.From(entry));
 
-        var sp = PharmacyServicePointModel.Create("SP01", "DEP-RAJAL", "Layanan A", "A");
+        var sp = PharmacyServicePointModel.Create("SP01", "DEP-RAJAL", "Layanan A", "A", ServiceStageEnum.Intake, IntakeScopeEnum.All);
         _servicePointRepo.Setup(x => x.Get("SP01")).Returns(MayBe.From(sp));
 
         SeedResep("KP401");
@@ -300,7 +300,7 @@ public class PharmacyQueueDemandMappingTest
         var entry = ApotekQueueEntryModel.Create("ANT-AUTO", 1, "SP01", "A");
         _queueEntryRepo.Setup(x => x.Get("ANT-AUTO", 1)).Returns(MayBe.From(entry));
 
-        var sp = PharmacyServicePointModel.Create("SP01", "DEP-RAJAL", "Layanan A", "A");
+        var sp = PharmacyServicePointModel.Create("SP01", "DEP-RAJAL", "Layanan A", "A", ServiceStageEnum.Intake, IntakeScopeEnum.All);
         _servicePointRepo.Setup(x => x.Get("SP01")).Returns(MayBe.From(sp));
 
         SeedResep("KP_AUTO_01");
@@ -332,7 +332,7 @@ public class PharmacyQueueDemandMappingTest
         entry.PasienId.Should().BeEmpty();
         _queueEntryRepo.Setup(x => x.Get("ANT-BACKFILL", 5)).Returns(MayBe.From(entry));
 
-        var sp = PharmacyServicePointModel.Create("SP01", "DEP-RAJAL", "Layanan Umum", "B");
+        var sp = PharmacyServicePointModel.Create("SP01", "DEP-RAJAL", "Layanan Umum", "B", ServiceStageEnum.Intake, IntakeScopeEnum.All);
         _servicePointRepo.Setup(x => x.Get("SP01")).Returns(MayBe.From(sp));
 
         SeedResep("KP_BACKFILL_01", regId: "REG_BF_99", pasienId: "PSN_BF_99");
@@ -362,7 +362,7 @@ public class PharmacyQueueDemandMappingTest
         entry.ApotekPhase.Should().Be(ApotekPhaseEnum.TAKEN);
         _queueEntryRepo.Setup(x => x.Get("ANT-SERVE", 10)).Returns(MayBe.From(entry));
 
-        var sp = PharmacyServicePointModel.Create("SP01", "DEP-RAJAL", "Layanan A", "A");
+        var sp = PharmacyServicePointModel.Create("SP01", "DEP-RAJAL", "Layanan A", "A", ServiceStageEnum.Intake, IntakeScopeEnum.All);
         _servicePointRepo.Setup(x => x.Get("SP01")).Returns(MayBe.From(sp));
 
         SeedResep("KP_SERVE_01");
@@ -391,7 +391,7 @@ public class PharmacyQueueDemandMappingTest
         var entry = ApotekQueueEntryModel.Create("ANT-BPJS-AUTO", 12, "SP01", "A");
         _queueEntryRepo.Setup(x => x.Get("ANT-BPJS-AUTO", 12)).Returns(MayBe.From(entry));
 
-        var sp = PharmacyServicePointModel.Create("SP01", "DEP-RAJAL", "Layanan BPJS", "A");
+        var sp = PharmacyServicePointModel.Create("SP01", "DEP-RAJAL", "Layanan BPJS", "A", ServiceStageEnum.Intake, IntakeScopeEnum.All);
         _servicePointRepo.Setup(x => x.Get("SP01")).Returns(MayBe.From(sp));
 
         SeedResep("KP_BPJS_01", regId: "REG_BPJS_01", pasienId: "PSN_BPJS_01", tipeBrgId: "JKN00", tipeBrgName: "BPJS");
@@ -437,7 +437,7 @@ public class PharmacyQueueDemandMappingTest
         var entry = ApotekQueueEntryModel.Create("ANT-UMUM-AUTO", 15, "SP02", "B");
         _queueEntryRepo.Setup(x => x.Get("ANT-UMUM-AUTO", 15)).Returns(MayBe.From(entry));
 
-        var sp = PharmacyServicePointModel.Create("SP02", "DEP-RAJAL", "Layanan Mandiri", "B");
+        var sp = PharmacyServicePointModel.Create("SP02", "DEP-RAJAL", "Layanan Mandiri", "B", ServiceStageEnum.Intake, IntakeScopeEnum.All);
         _servicePointRepo.Setup(x => x.Get("SP02")).Returns(MayBe.From(sp));
 
         SeedResep("KP_UMUM_01", regId: "REG_UMUM_01", pasienId: "PSN_UMUM_01", tipeBrgId: "00000", tipeBrgName: "Umum");
@@ -481,7 +481,7 @@ public class PharmacyQueueDemandMappingTest
         var entry = ApotekQueueEntryModel.Create("ANT-BILLED", 20, "SP01", "A");
         _queueEntryRepo.Setup(x => x.Get("ANT-BILLED", 20)).Returns(MayBe.From(entry));
 
-        var sp = PharmacyServicePointModel.Create("SP01", "DEP-RAJAL", "Layanan A", "A");
+        var sp = PharmacyServicePointModel.Create("SP01", "DEP-RAJAL", "Layanan A", "A", ServiceStageEnum.Intake, IntakeScopeEnum.All);
         _servicePointRepo.Setup(x => x.Get("SP01")).Returns(MayBe.From(sp));
 
         SeedResep("KP_BILLED_01");
@@ -512,7 +512,7 @@ public class PharmacyQueueDemandMappingTest
         var entry = ApotekQueueEntryModel.Create("ANT-VOIDED", 21, "SP01", "A");
         _queueEntryRepo.Setup(x => x.Get("ANT-VOIDED", 21)).Returns(MayBe.From(entry));
 
-        var sp = PharmacyServicePointModel.Create("SP01", "DEP-RAJAL", "Layanan A", "A");
+        var sp = PharmacyServicePointModel.Create("SP01", "DEP-RAJAL", "Layanan A", "A", ServiceStageEnum.Intake, IntakeScopeEnum.All);
         _servicePointRepo.Setup(x => x.Get("SP01")).Returns(MayBe.From(sp));
 
         SeedResep("KP_VOIDED_01");

@@ -21,7 +21,7 @@ public class ApotekQueueEntryModel : IApotekQueueEntryKey
         DateTime doneAt,
         DateTime withdrawnAt,
         DateTime lastSkippedAt,
-        LoketTypeEnum lastSkippedLoketType,
+        ServiceStageEnum lastSkippedLoketType,
         string withdrawalReason,
         string withdrawalUserId,
         bool isPaymentOverridden,
@@ -72,7 +72,7 @@ public class ApotekQueueEntryModel : IApotekQueueEntryKey
     public DateTime DoneAt { get; private set; }
     public DateTime WithdrawnAt { get; private set; }
     public DateTime LastSkippedAt { get; private set; }
-    public LoketTypeEnum LastSkippedLoketType { get; private set; }
+    public ServiceStageEnum LastSkippedLoketType { get; private set; }
     public string WithdrawalReason { get; private set; }
     public string WithdrawalUserId { get; private set; }
     public bool IsPaymentOverridden { get; private set; }
@@ -129,7 +129,7 @@ public class ApotekQueueEntryModel : IApotekQueueEntryKey
             doneAt: ApotekDate.Empty,
             withdrawnAt: ApotekDate.Empty,
             lastSkippedAt: ApotekDate.Empty,
-            lastSkippedLoketType: LoketTypeEnum.None,
+            lastSkippedLoketType: (ServiceStageEnum)0,
             withdrawalReason: "",
             withdrawalUserId: "",
             isPaymentOverridden: false,
@@ -167,7 +167,7 @@ public class ApotekQueueEntryModel : IApotekQueueEntryKey
         DateTime doneAt,
         DateTime withdrawnAt,
         DateTime lastSkippedAt,
-        LoketTypeEnum lastSkippedLoketType,
+        ServiceStageEnum lastSkippedLoketType,
         string withdrawalReason,
         string withdrawalUserId,
         bool isPaymentOverridden,
@@ -320,20 +320,20 @@ public class ApotekQueueEntryModel : IApotekQueueEntryKey
         DoneAt = now;
     }
 
-    public void Skip(LoketTypeEnum loketType, DateTime now)
+    public void Skip(ServiceStageEnum stage, DateTime now)
     {
         EnsureNotTerminal("skip queue entry");
         EnsureValidBusinessTime(now, nameof(now));
 
-        if (loketType == LoketTypeEnum.None)
-            throw new ArgumentException("A valid loket type is required to skip.", nameof(loketType));
+        if (!Enum.IsDefined(stage))
+            throw new ArgumentException("A valid service stage is required to skip.", nameof(stage));
 
         ApotekPhase = ApotekPhaseEnum.DILEWATI;
         LastSkippedAt = now;
-        LastSkippedLoketType = loketType;
+        LastSkippedLoketType = stage;
     }
 
-    public void Skip(LoketTypeEnum loketType) => Skip(loketType, DateTime.Now);
+    public void Skip(ServiceStageEnum stage) => Skip(stage, DateTime.Now);
 
     public void Withdraw(string reason, string userId, DateTime now)
     {

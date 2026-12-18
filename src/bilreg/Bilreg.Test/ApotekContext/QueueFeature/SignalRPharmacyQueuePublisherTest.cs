@@ -19,7 +19,7 @@ public class SignalRPharmacyQueuePublisherTest
         PharmacyQueueContracts.NotifyDisplayRefreshEvent.Should().Be("NotifyDisplayRefresh");
         PharmacyQueueContracts.LayananGroup("DP01").Should().Be("layanan:DP01");
         PharmacyQueueContracts.DisplayGroup("DSP01").Should().Be("display:DSP01");
-        PharmacyQueueContracts.LoketGroup("LK01").Should().Be("loket:LK01");
+        PharmacyQueueContracts.WorkstationGroup("WS01").Should().Be("workstation:WS01");
     }
 
     [Fact]
@@ -28,8 +28,10 @@ public class SignalRPharmacyQueuePublisherTest
         var worklistHint = new PharmacyWorklistRefreshHint("DEPO-A");
         worklistHint.LayananId.Should().Be("DEPO-A");
 
-        var displayHint = new PharmacyDisplayRefreshHint("APT-RCV-01", 7);
-        displayHint.LoketKey.Should().Be("APT-RCV-01");
+        var displayHint = new PharmacyDisplayRefreshHint("APT-RCV-01", "LYAPT", "SP-FAR-BPJS", 7);
+        displayHint.WorkstationId.Should().Be("APT-RCV-01");
+        displayHint.LayananId.Should().Be("LYAPT");
+        displayHint.CalledServicePointId.Should().Be("SP-FAR-BPJS");
         displayHint.AnnouncementVersion.Should().Be(7);
     }
 
@@ -112,26 +114,26 @@ public class SignalRPharmacyQueuePublisherTest
     }
 
     [Fact]
-    public async Task PublishDisplayRefresh_SendsHintWithLoketKeyAndVersionToAll()
+    public async Task PublishDisplayRefresh_SendsHintWithWorkstationAndServicePointToLayananGroup()
     {
         var clientProxy = new Mock<IClientProxy>();
         clientProxy
             .Setup(x => x.SendCoreAsync(
                 PharmacyQueueContracts.NotifyDisplayRefreshEvent,
-                It.Is<object[]>(args => MatchesDisplayHint(args, "APT-RCV-01", 12)),
+                It.Is<object[]>(args => MatchesDisplayHint(args, "APT-RCV-01", "LYAPT", "SP-FAR-BPJS", 12)),
                 It.IsAny<CancellationToken>()))
             .Returns(Task.CompletedTask)
             .Verifiable();
 
         var clients = new Mock<IHubClients>();
-        clients.Setup(x => x.All).Returns(clientProxy.Object).Verifiable();
+        clients.Setup(x => x.Group(PharmacyQueueContracts.LayananGroup("LYAPT"))).Returns(clientProxy.Object).Verifiable();
 
         var hubContext = new Mock<IHubContext<PharmacyQueueHub>>();
         hubContext.Setup(x => x.Clients).Returns(clients.Object);
 
         var sut = new SignalRPharmacyQueuePublisher(hubContext.Object, NullLogger<SignalRPharmacyQueuePublisher>.Instance);
 
-        await sut.PublishDisplayRefresh("APT-RCV-01", 12);
+        await sut.PublishDisplayRefresh("APT-RCV-01", "LYAPT", "SP-FAR-BPJS", 12);
 
         clients.Verify();
         clientProxy.Verify();
@@ -149,14 +151,14 @@ public class SignalRPharmacyQueuePublisherTest
             .ThrowsAsync(new InvalidOperationException("SignalR transport error"));
 
         var clients = new Mock<IHubClients>();
-        clients.Setup(x => x.All).Returns(clientProxy.Object);
+        clients.Setup(x => x.Group(It.IsAny<string>())).Returns(clientProxy.Object);
 
         var hubContext = new Mock<IHubContext<PharmacyQueueHub>>();
         hubContext.Setup(x => x.Clients).Returns(clients.Object);
 
         var sut = new SignalRPharmacyQueuePublisher(hubContext.Object, NullLogger<SignalRPharmacyQueuePublisher>.Instance);
 
-        var act = async () => await sut.PublishDisplayRefresh("APT-RCV-01", 12);
+        var act = async () => await sut.PublishDisplayRefresh("APT-RCV-01", "LYAPT", "SP-FAR-BPJS", 12);
 
         await act.Should().NotThrowAsync();
     }
@@ -289,7 +291,7 @@ public class SignalRPharmacyQueuePublisherTest
         clientProxy
             .Setup(x => x.SendCoreAsync(
                 PharmacyQueueContracts.NotifyDisplayRefreshEvent,
-                It.Is<object[]>(args => MatchesDisplayHint(args, "APT-SRH-01", 3)),
+                It.Is<object[]>(args => MatchesDisplayHint(args, "APT-SRH-01", "", "SP-SERAH", 3)),
                 default))
             .Returns(Task.CompletedTask)
             .Verifiable();
@@ -302,7 +304,7 @@ public class SignalRPharmacyQueuePublisherTest
             Clients = clients.Object
         };
 
-        await hub.NotifyDisplayRefresh("APT-SRH-01", 3);
+        await hub.NotifyDisplayRefresh("APT-SRH-01", "", "SP-SERAH", 3);
 
         clients.Verify();
         clientProxy.Verify();
@@ -314,11 +316,18 @@ public class SignalRPharmacyQueuePublisherTest
         return args[0] is PharmacyWorklistRefreshHint hint && hint.LayananId == expectedDepoId;
     }
 
-    private static bool MatchesDisplayHint(object[] args, string expectedLoketKey, long expectedVersion)
+    private static bool MatchesDisplayHint(
+        object[] args,
+        string expectedWorkstationId,
+        string expectedLayananId,
+        string expectedCalledServicePointId,
+        long expectedVersion)
     {
         if (args.Length != 1) return false;
         return args[0] is PharmacyDisplayRefreshHint hint &&
-               hint.LoketKey == expectedLoketKey &&
+               hint.WorkstationId == expectedWorkstationId &&
+               hint.LayananId == expectedLayananId &&
+               hint.CalledServicePointId == expectedCalledServicePointId &&
                hint.AnnouncementVersion == expectedVersion;
     }
 

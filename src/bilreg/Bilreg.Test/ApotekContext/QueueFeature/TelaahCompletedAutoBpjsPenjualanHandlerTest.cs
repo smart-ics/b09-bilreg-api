@@ -1,4 +1,4 @@
-using Bilreg.Application.AdmisiContext.RegFeature;
+﻿using Bilreg.Application.AdmisiContext.RegFeature;
 using Bilreg.Application.ApotekContext.DispensingFeature.UseCases;
 using Bilreg.Application.ApotekContext.PenjualanFeature.UseCases;
 using Bilreg.Application.ApotekContext.QueueFeature;
@@ -76,7 +76,7 @@ public class TelaahCompletedAutoBpjsPenjualanHandlerTest
         entry.StartServicePenerimaan(DateTime.Now); // Phase = PENERIMAAN
         _queueEntryRepo.Setup(x => x.Get(antrianId, noUrut)).Returns(MayBe.From(entry));
 
-        var sp = PharmacyServicePointModel.Create("SP01", depoId, "Layanan Non-Racik", "A");
+        var sp = PharmacyServicePointModel.Create("SP01", depoId, "Layanan Non-Racik", "A", ServiceStageEnum.Intake, IntakeScopeEnum.All);
         _servicePointRepo.Setup(x => x.Get("SP01")).Returns(MayBe.From(sp));
 
         // Map queue ticket to resep with PasienHadir = true
@@ -204,7 +204,7 @@ public class TelaahCompletedAutoBpjsPenjualanHandlerTest
         entry.StartServicePenerimaan(DateTime.Now);
         _queueEntryRepo.Setup(x => x.Get(antrianId, noUrut)).Returns(MayBe.From(entry));
 
-        var sp = PharmacyServicePointModel.Create("SP01", depoId, "Layanan A", "A");
+        var sp = PharmacyServicePointModel.Create("SP01", depoId, "Layanan A", "A", ServiceStageEnum.Intake, IntakeScopeEnum.All);
         _servicePointRepo.Setup(x => x.Get("SP01")).Returns(MayBe.From(sp));
 
         var mapping = QueueMappingModel.Create(

@@ -12,7 +12,8 @@ public record PharmacyQueueIntakeReq(
     string ServicePointId = "",
     string LayananId = "",
     string UserId = "KIOSK",
-    string RegId = "");
+    string RegId = "",
+    string WorkstationId = "");
 
 /// <summary>
 /// Data tiket hasil alokasi on-demand mesin antrean farmasi.
@@ -75,9 +76,10 @@ public record PharmacyQueueWorklistItemResponse(
     bool IsCito,
     bool IsPaymentOverridden,
     string PaymentOverrideReason,
-    string ClaimedByLoketKey = "",
-    string ClaimedByLoketName = "",
-    LoketClaimStateEnum? ClaimState = null);
+    string ClaimedByWorkstationId = "",
+    string ClaimedByWorkstationName = "",
+    string CalledServicePointId = "",
+    WorkstationClaimStateEnum? WorkstationClaimState = null);
 
 /// <summary>
 /// Respons kumpulan antrean worklist per depo farmasi.
@@ -92,89 +94,6 @@ public record PharmacyQueueWorklistResponse(
     int SkippedCount = 0,
     int ReadyForSaleCount = 0,
     int DoneCount = 0);
-
-#endregion
-
-#region Calling Operations DTOs
-
-/// <summary>
-/// Permintaan pemanggilan nomor antrean berikutnya atau pemanggilan nomor spesifik ke loket fisik.
-/// </summary>
-public record PharmacyQueueCallReq(
-    string LoketKey,
-    string? AntrianId = null,
-    int? NoUrut = null,
-    byte[]? ExpectedRowVersion = null,
-    string UserId = "");
-
-/// <summary>
-/// Permintaan pemanggilan ulang (Recall) nomor antrean yang sedang aktif di loket.
-/// </summary>
-public record PharmacyQueueRecallReq(
-    string LoketKey,
-    byte[] RowVersion,
-    string UserId = "");
-
-/// <summary>
-/// Permintaan penandaan dimulainya pelayanan tatap muka di loket (Start Service / InService).
-/// </summary>
-public record PharmacyQueueStartServiceReq(
-    string LoketKey,
-    byte[] RowVersion,
-    string UserId = "");
-
-/// <summary>
-/// Permintaan pelepasan klaim loket kembali ke status Idle (Release).
-/// </summary>
-public record PharmacyQueueReleaseReq(
-    string LoketKey,
-    byte[] RowVersion,
-    string UserId = "");
-
-/// <summary>
-/// Permintaan menandai antrean tidak merespons (Skip) dan melepaskan klaim loket.
-/// </summary>
-public record PharmacyQueueSkipReq(
-    string LoketKey,
-    string Reason,
-    byte[] RowVersion,
-    string UserId = "");
-
-/// <summary>
-/// Status sesi pemanggilan terkini pada loket fisik farmasi.
-/// </summary>
-public record PharmacyLoketStatusResponse(
-    string LoketKey,
-    string DisplayName,
-    LoketTypeEnum LoketType,
-    string LayananId,
-    string AntrianId,
-    int NoUrut,
-    string QueueLabel,
-    LoketClaimStateEnum ClaimState,
-    bool IsActive,
-    long AnnouncementVersion,
-    DateTime CalledAt,
-    DateTime ServiceStartedAt,
-    DateTime ReleasedAt,
-    byte[] RowVersion);
-
-/// <summary>
-/// Data hasil mutasi operasional pemanggilan loket (termasuk token RowVersion dan versi audio pengumuman).
-/// </summary>
-public record PharmacyQueueLoketCallResponse(
-    string LoketKey,
-    string DisplayName,
-    LoketTypeEnum LoketType,
-    string AntrianId,
-    int NoUrut,
-    string QueueLabel,
-    LoketClaimStateEnum ClaimState,
-    long AnnouncementVersion,
-    DateTime CalledAt,
-    byte[] RowVersion,
-    bool Success,
-    string Message);
 
 #endregion
 
@@ -245,7 +164,9 @@ public record PharmacyQueueCompleteHandoverReq(
     bool IsPaymentOverridden = false,
     string PaymentOverrideReason = "",
     string PaymentOverridePharmacistId = "",
-    string UserId = "");
+    string UserId = "",
+    string? WorkstationId = null,
+    byte[]? ExpectedRowVersion = null);
 
 /// <summary>
 /// Data hasil penyelesaian penyerahan fisik obat di Loket 2.
@@ -272,27 +193,99 @@ public record PharmacyServicePointResponse(
     string DisplayName,
     string QueuePrefix,
     bool Active,
-    string? LayananName = null);
+    string? LayananName = null,
+    ServiceStageEnum ServiceStage = ServiceStageEnum.Intake,
+    IntakeScopeEnum IntakeScope = IntakeScopeEnum.All);
 
 #endregion
 
-#region Loket Service Point DTOs
+#region Workstation & Display Snapshot DTOs
 
-/// <summary>
-/// Data konfigurasi daftar titik layanan yang dilayani oleh suatu loket fisik.
-/// </summary>
-public record LoketServicePointsResponse(
-    string LoketKey,
-    IReadOnlyList<string> ServicePointIds,
+public record PharmacyWorkstationSummaryResponse(
+    string WorkstationId,
+    string LayananId,
+    string LayananName,
+    WorkstationTypeEnum WorkstationType,
+    string DisplayName,
+    bool Active);
+
+public record PharmacyWorkstationDeviceConfigResponse(
+    int? PrinterProxyPort,
+    bool? AudioEnabled,
+    int? PollIntervalMs,
+    string? LocationName);
+
+public record PharmacyWorkstationActiveCallResponse(
+    string AntrianId,
+    int NoUrut,
+    string QueueLabel,
+    string CalledServicePointId,
+    WorkstationClaimStateEnum ClaimState,
+    bool IsActive,
+    long AnnouncementVersion,
+    DateTime CalledAt,
+    DateTime ServiceStartedAt,
+    DateTime ReleasedAt,
     byte[] RowVersion);
 
-/// <summary>
-/// Permintaan pembaruan daftar service point yang dilayani loket fisik.
-/// </summary>
-public record UpdateLoketServicePointsReq(
-    IReadOnlyList<string> ServicePointIds,
+public record PharmacyWorkstationDetailResponse(
+    string WorkstationId,
+    string LayananId,
+    string LayananName,
+    WorkstationTypeEnum WorkstationType,
+    string DisplayName,
+    bool Active,
+    IReadOnlyList<PharmacyServicePointResponse> ServicePoints,
+    PharmacyWorkstationDeviceConfigResponse DeviceConfig,
+    PharmacyWorkstationActiveCallResponse? ActiveCall);
+
+public record PharmacyWorkstationCallMutationResponse(
+    string WorkstationId,
+    string DisplayName,
+    string LayananId,
+    string AntrianId,
+    int NoUrut,
+    string QueueLabel,
+    string CalledServicePointId,
+    WorkstationClaimStateEnum ClaimState,
+    bool IsActive,
+    long AnnouncementVersion,
+    DateTime CalledAt,
     byte[] RowVersion,
-    string UserId = "");
+    bool Success,
+    string Message);
+
+public record WorkstationServicePointsResponse(
+    string WorkstationId,
+    IReadOnlyList<string> ServicePointIds);
+
+public record PharmacyDisplayActiveCallItem(
+    string WorkstationId,
+    string DisplayName,
+    string CalledServicePointId,
+    string AntrianId,
+    int NoUrut,
+    string QueueLabel,
+    WorkstationClaimStateEnum ClaimState,
+    long AnnouncementVersion,
+    DateTime CalledAt);
+
+public record PharmacyDisplayQueueItem(
+    string AntrianId,
+    int NoUrut,
+    string QueueLabel,
+    string ServicePointId,
+    ApotekPhaseEnum ApotekPhase,
+    DateTime TakenAt,
+    DateTime PreparedAt);
+
+public record PharmacyDisplaySnapshotResponse(
+    PharmacyWorkstationSummaryResponse Workstation,
+    PharmacyWorkstationDeviceConfigResponse DeviceConfig,
+    IReadOnlyList<PharmacyDisplayActiveCallItem> ActiveCalls,
+    IReadOnlyList<PharmacyDisplayQueueItem> Waiting,
+    IReadOnlyList<PharmacyDisplayQueueItem> Preparing,
+    IReadOnlyList<PharmacyDisplayQueueItem> ReadyHandover);
 
 #endregion
 

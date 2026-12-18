@@ -7,27 +7,35 @@
 ## Apply order (greenfield / disposable)
 
 | # | Relative path | Guard (skip if table exists) |
-|---|---------------|------------------------------|
+|---|---|---|
 | 1 | `BILRG_AptConfig.sql` | `BILRG_AptConfig` |
-| 2 | `BILRG_AptServicePoint.sql` | `BILRG_AptServicePoint` |
-| 3 | `BILRG_AptLoketCurrentCall.sql` | `BILRG_AptLoketCurrentCall` |
-| 4 | `BILRG_AptQueueEntry.sql` | `BILRG_AptQueueEntry` |
-| 5 | `BILRG_AptQueueMapping.sql` | `BILRG_AptQueueMapping` |
-| 6 | `BILRG_AptServicePoint_Alter_LayananId.sql` | — (idempotent alter: rename DepoFarmasiId → LayananId) |
-| 7 | `BILRG_AptLoketCurrentCall_Alter_LayananId.sql` | — (idempotent alter: rename DepoFarmasiId → LayananId) |
+| 2 | `BILRG_AptConfigLocal.sql` | `BILRG_AptConfigLocal` |
+| 3 | `BILRG_AptServicePoint.sql` | `BILRG_AptServicePoint` |
+| 4 | `BILRG_AptWorkstation.sql` | `BILRG_AptWorkstation` |
+| 5 | `BILRG_AptWorkstationCall.sql` | `BILRG_AptWorkstationCall` |
+| 6 | `BILRG_AptServicePointWorkstation.sql` | `BILRG_AptServicePointWorkstation` |
+| 7 | `BILRG_AptQueueEntry.sql` | `BILRG_AptQueueEntry` |
+| 8 | `BILRG_AptQueueMapping.sql` | `BILRG_AptQueueMapping` |
+| 9 | `BILRG_AptQueueClose.sql` | `BILRG_AptQueueClose` |
+| 10 | `BILRG_AptServicePoint_Alter_LayananId.sql` | — (idempotent alter: rename DepoFarmasiId → LayananId) |
+| 11 | `BILRG_Apt_Migrate_I0353_Workstation.sql` | — (idempotent I0353 migration: Stage/Scope + Workstation + drop Loket tables) |
 
->Greenfield `CREATE TABLE` scripts are not wrapped `IF NOT EXISTS`. Prefer a fresh empty database for first apply. The alter scripts use `IF OBJECT_ID(...) IS NOT NULL` guards and are safe to run on any database state.
+> Greenfield `CREATE TABLE` scripts are not wrapped `IF NOT EXISTS`. Prefer a fresh empty database for first apply. For brownfield upgrades from `Loket` schema, run `BILRG_Apt_Migrate_I0353_Workstation.sql` before deploying the updated `b09-bilreg-api` binary.
 
 ## Required indexes (preflight)
 
 | Index | Table |
 |-------|-------|
 | `IX_BILRG_AptServicePoint_Layanan` | `BILRG_AptServicePoint` |
-| `IX_BILRG_AptLoketCurrentCall_Layanan_Type` | `BILRG_AptLoketCurrentCall` |
+| `IX_BILRG_AptServicePoint_LayananStage` | `BILRG_AptServicePoint` |
+| `IX_BILRG_AptWorkstation_Layanan_Type` | `BILRG_AptWorkstation` |
+| `IX_BILRG_AptWorkstationCall_Queue` | `BILRG_AptWorkstationCall` |
+| `IX_BILRG_AptWorkstationCall_ServicePoint_Active` | `BILRG_AptWorkstationCall` |
+| `IX_BILRG_AptServicePointWorkstation_Workstation` | `BILRG_AptServicePointWorkstation` |
 
 ## Seed
 
-After migrate, apply an approved Service Point seed (example only):
+After migrate, apply an approved Service Point & Workstation seed (example only):
 
 `BILRG_Apt_Seed_ServicePoints_Jaminan.sql`
 
