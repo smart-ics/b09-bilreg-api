@@ -1,6 +1,7 @@
 using Ardalis.GuardClauses;
 using Bilreg.Application.AdmisiContext.LayananFeature;
 using Bilreg.Application.BrgContext.BrgFeature;
+using Bilreg.Application.InventoryContext;
 using Bilreg.Application.InventoryContext.StockLedgerFeature.UseCases;
 using Bilreg.Domain.AdmisiContext.LayananFeature;
 using Bilreg.Domain.BrgContext.BrgFeature;
@@ -99,6 +100,8 @@ public class PakaiBrgCreateHandler : IRequestHandler<PakaiBrgCreateCommand, Paka
 
             brgMap[item.BrgId] = brg;
         }
+
+        LabBhpGuard.EnsureBhpOnlyForLab(layanan, brgMap.Values);
 
         // 4. Time Authority and Document ID Generation
         var now = _tglJamProvider.Now;

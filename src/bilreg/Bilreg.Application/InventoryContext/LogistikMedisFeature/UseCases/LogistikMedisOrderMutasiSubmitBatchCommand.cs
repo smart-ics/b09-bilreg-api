@@ -1,6 +1,7 @@
 using Ardalis.GuardClauses;
 using Bilreg.Application.AdmisiContext.LayananFeature;
 using Bilreg.Application.BrgContext.BrgFeature;
+using Bilreg.Application.InventoryContext;
 using Bilreg.Application.InventoryContext.MutasiFeature;
 using Bilreg.Application.InventoryContext.RequestStokFeature;
 using Bilreg.Application.InventoryContext.StockLedgerFeature.Ports;
@@ -97,6 +98,15 @@ public class LogistikMedisOrderMutasiSubmitBatchHandler
         var layananOrder = GetLayanan(layananOrderId, nameof(request.LayananOrderId));
         var layananTujuan = GetLayanan(layananTujuanId, nameof(request.LayananTujuanId));
 
+        var resolvedItems = items
+            .Select(item => (
+                Brg: GetActiveBrg(item.BrgId.Trim()),
+                Satuan: GetSatuan(item.SatuanId.Trim()),
+                item.Qty))
+            .ToList();
+
+        LabBhpGuard.EnsureBhpOnlyForLab(layananOrder, resolvedItems.Select(x => x.Brg));
+
         var stokByBrg = _legacyStockReadPort is not null
             ? (_legacyStockReadPort.ListLocationStockItems(layananOrderId) ?? [])
                 .GroupBy(x => x.BrgId, StringComparer.OrdinalIgnoreCase)
@@ -116,17 +126,15 @@ public class LogistikMedisOrderMutasiSubmitBatchHandler
             priority: priority,
             trxDate: now);
 
-        foreach (var item in items)
+        foreach (var resolved in resolvedItems)
         {
-            var brg = GetActiveBrg(item.BrgId.Trim());
-            var satuan = GetSatuan(item.SatuanId.Trim());
-            var stokCurrent = stokByBrg.GetValueOrDefault(brg.BrgId, 0m);
+            var stokCurrent = stokByBrg.GetValueOrDefault(resolved.Brg.BrgId, 0m);
 
             order.AddItem(new OrderMutasiItemModel(
                 noUrut: 1,
-                brg: brg.ToReff(),
-                qty: item.Qty,
-                satuan: satuan,
+                brg: resolved.Brg.ToReff(),
+                qty: resolved.Qty,
+                satuan: resolved.Satuan,
                 stokCurrent: stokCurrent));
         }
 

@@ -36,9 +36,19 @@ public class PakaiBrgCreateHandlerTests
             _mediator.Object);
     }
 
-    private static LayananType CreateLayanan(string id = "LY01", string name = "Poli Umum", bool isAktif = true)
+    private static LayananType CreateLayanan(
+        string id = "LY01",
+        string name = "Poli Umum",
+        bool isAktif = true,
+        string layananDkId = "-")
     {
-        return LayananType.Default with { LayananId = id, LayananName = name, IsAktif = isAktif };
+        return LayananType.Default with
+        {
+            LayananId = id,
+            LayananName = name,
+            IsAktif = isAktif,
+            LayananDk = new LayananDkReff(layananDkId, layananDkId == "41" ? "Laboratorium" : "-")
+        };
     }
 
     private static Mock<IBrg> CreateMockBrg(
@@ -46,7 +56,8 @@ public class PakaiBrgCreateHandlerTests
         string brgName = "Spuit 3cc",
         bool isAktif = true,
         string satuanId = "PCS",
-        string satuanName = "Pieces")
+        string satuanName = "Pieces",
+        string? groupRekDkId = null)
     {
         var mock = new Mock<IBrg>();
         mock.Setup(x => x.BrgId).Returns(brgId);
@@ -54,6 +65,8 @@ public class PakaiBrgCreateHandlerTests
         mock.Setup(x => x.IsAktif).Returns(isAktif);
         mock.Setup(x => x.ToReff()).Returns(new BrgReff(brgId, brgName));
         mock.Setup(x => x.SatuanKecil).Returns(new SatuanType(satuanId, satuanName));
+        if (groupRekDkId is not null)
+            mock.Setup(x => x.GroupRekDk).Returns(new GroupRekDkType(groupRekDkId, groupRekDkId));
         return mock;
     }
 
@@ -443,5 +456,169 @@ public class PakaiBrgCreateHandlerTests
         savedModel.ListItem[2].NoUrut.Should().Be(3);
         savedModel.ListItem[2].Qty.Should().Be(5m);
         savedModel.ListItem[2].SubTotal.Should().Be(60000m);
+    }
+
+    [Theory]
+    [InlineData("OBT", "Paracetamol 500mg")]
+    [InlineData("ATK", "Kertas Printer")]
+    [InlineData(null, "Barang Tanpa Kategori")]
+    public async Task Handle_LabUnitWithNonBhpItem_ThrowsInvalidOperationException_AndDoesNotMutateOrPersist(
+        string? groupRekDkId,
+        string brgName)
+    {
+        var handler = CreateHandler();
+        var labLayanan = CreateLayanan("LAB01", "Lab Patologi Klinik", layananDkId: "41");
+        _layananRepo
+            .Setup(x => x.LoadEntity(It.Is<ILayananKey>(k => k.LayananId == "LAB01")))
+            .Returns(MayBe.From(labLayanan));
+
+        var brg = CreateMockBrg("BRG-NON", brgName, groupRekDkId: groupRekDkId);
+        _brgRepo
+            .Setup(x => x.LoadEntity(It.Is<IBrgKey>(k => k.BrgId == "BRG-NON")))
+            .Returns(MayBe.From(brg.Object));
+
+        var cmd = new PakaiBrgCreateCommand(
+            "LAB01",
+            "USR01",
+            "Pemakaian Lab",
+            [new PakaiBrgCreateItemRequest("BRG-NON", 1m)]);
+
+        var act = () => handler.Handle(cmd, CancellationToken.None);
+
+        var ex = (await act.Should().ThrowAsync<InvalidOperationException>()).Which;
+        ex.Message.Should().Contain("Laboratorium");
+        ex.Message.Should().Contain("BHP");
+        ex.Message.Should().Contain(brgName);
+        ex.Message.Should().Contain("BRG-NON");
+        _mediator.Verify(
+            x => x.Send(It.IsAny<PostInternalConsumptionConsequenceCommand>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+        _pakaiBrgRepo.Verify(x => x.SaveChanges(It.IsAny<PakaiBrgModel>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Handle_LabUnitWithMixedBhpAndNonBhpItems_ThrowsBeforeAllocatingAnyStock()
+    {
+        var handler = CreateHandler();
+        var labLayanan = CreateLayanan("LAB01", "Lab Patologi Klinik", layananDkId: "41");
+        _layananRepo
+            .Setup(x => x.LoadEntity(It.Is<ILayananKey>(k => k.LayananId == "LAB01")))
+            .Returns(MayBe.From(labLayanan));
+
+        var bhpBrg = CreateMockBrg("BRG-BHP", "Reagen Lab", groupRekDkId: "BHP");
+        var obtBrg = CreateMockBrg("BRG-OBT", "Amoxicillin", groupRekDkId: "OBT");
+        _brgRepo.Setup(x => x.LoadEntity(It.Is<IBrgKey>(k => k.BrgId == "BRG-BHP"))).Returns(MayBe.From(bhpBrg.Object));
+        _brgRepo.Setup(x => x.LoadEntity(It.Is<IBrgKey>(k => k.BrgId == "BRG-OBT"))).Returns(MayBe.From(obtBrg.Object));
+
+        var cmd = new PakaiBrgCreateCommand(
+            "LAB01",
+            "USR01",
+            "Pemakaian Campuran",
+            [
+                new PakaiBrgCreateItemRequest("BRG-BHP", 2m),
+                new PakaiBrgCreateItemRequest("BRG-OBT", 1m)
+            ]);
+
+        var act = () => handler.Handle(cmd, CancellationToken.None);
+
+        var ex = (await act.Should().ThrowAsync<InvalidOperationException>()).Which;
+        ex.Message.Should().Contain("Laboratorium");
+        ex.Message.Should().Contain("BHP");
+        ex.Message.Should().Contain("Amoxicillin");
+        ex.Message.Should().Contain("BRG-OBT");
+        ex.Message.Should().NotContain("BRG-BHP");
+        _mediator.Verify(
+            x => x.Send(It.IsAny<PostInternalConsumptionConsequenceCommand>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+        _pakaiBrgRepo.Verify(x => x.SaveChanges(It.IsAny<PakaiBrgModel>()), Times.Never);
+    }
+
+    [Theory]
+    [InlineData("BHP")]
+    [InlineData("bhp")]
+    public async Task Handle_LabUnitWithBhpItem_SucceedsAndPersists(string groupRekDkId)
+    {
+        var handler = CreateHandler();
+        var labLayanan = CreateLayanan("LAB01", "Lab Patologi Klinik", layananDkId: "41");
+        _layananRepo
+            .Setup(x => x.LoadEntity(It.Is<ILayananKey>(k => k.LayananId == "LAB01")))
+            .Returns(MayBe.From(labLayanan));
+
+        var brg = CreateMockBrg("BRG-BHP", "Reagen Lab", groupRekDkId: groupRekDkId);
+        _brgRepo
+            .Setup(x => x.LoadEntity(It.Is<IBrgKey>(k => k.BrgId == "BRG-BHP")))
+            .Returns(MayBe.From(brg.Object));
+
+        var line = new PostInternalConsumptionLineResult(
+            "MUT01", "STL01", "STB01", "DO01", "BK01", "ST01",
+            QtyOut: 2m, NoBatch: "B1", TglEd: new DateTime(2027, 10, 1), Hpp: 5000m, StokCurrent: 10m);
+
+        _mediator
+            .Setup(x => x.Send(It.IsAny<PostInternalConsumptionConsequenceCommand>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new PostInternalConsumptionConsequenceResult(
+                PostInternalConsumptionOutcomeEnum.Success,
+                [line],
+                ShortfallQty: 0,
+                string.Empty,
+                string.Empty,
+                string.Empty));
+
+        var cmd = new PakaiBrgCreateCommand(
+            "LAB01",
+            "USR01",
+            "Pemakaian BHP Lab",
+            [new PakaiBrgCreateItemRequest("BRG-BHP", 2m)]);
+
+        var response = await handler.Handle(cmd, CancellationToken.None);
+
+        response.Should().NotBeNull();
+        response.JumlahItem.Should().Be(1);
+        _mediator.Verify(
+            x => x.Send(It.IsAny<PostInternalConsumptionConsequenceCommand>(), It.IsAny<CancellationToken>()),
+            Times.Once);
+        _pakaiBrgRepo.Verify(x => x.SaveChanges(It.IsAny<PakaiBrgModel>()), Times.Once);
+    }
+
+    [Theory]
+    [InlineData("OBT")]
+    [InlineData("ATK")]
+    public async Task Handle_NonLabUnitWithNonBhpItem_SucceedsAndPersists(string groupRekDkId)
+    {
+        var handler = CreateHandler();
+        var poliLayanan = CreateLayanan("LY01", "Poli Umum", layananDkId: "01");
+        _layananRepo
+            .Setup(x => x.LoadEntity(It.Is<ILayananKey>(k => k.LayananId == "LY01")))
+            .Returns(MayBe.From(poliLayanan));
+
+        var brg = CreateMockBrg("BRG01", "Barang Non BHP", groupRekDkId: groupRekDkId);
+        _brgRepo
+            .Setup(x => x.LoadEntity(It.Is<IBrgKey>(k => k.BrgId == "BRG01")))
+            .Returns(MayBe.From(brg.Object));
+
+        var line = new PostInternalConsumptionLineResult(
+            "MUT01", "STL01", "STB01", "DO01", "BK01", "ST01",
+            QtyOut: 1m, NoBatch: "B1", TglEd: new DateTime(2027, 10, 1), Hpp: 2000m, StokCurrent: 5m);
+
+        _mediator
+            .Setup(x => x.Send(It.IsAny<PostInternalConsumptionConsequenceCommand>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new PostInternalConsumptionConsequenceResult(
+                PostInternalConsumptionOutcomeEnum.Success,
+                [line],
+                ShortfallQty: 0,
+                string.Empty,
+                string.Empty,
+                string.Empty));
+
+        var cmd = new PakaiBrgCreateCommand(
+            "LY01",
+            "USR01",
+            "Pemakaian Non-Lab",
+            [new PakaiBrgCreateItemRequest("BRG01", 1m)]);
+
+        var response = await handler.Handle(cmd, CancellationToken.None);
+
+        response.Should().NotBeNull();
+        response.JumlahItem.Should().Be(1);
+        _pakaiBrgRepo.Verify(x => x.SaveChanges(It.IsAny<PakaiBrgModel>()), Times.Once);
     }
 }

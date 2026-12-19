@@ -193,6 +193,69 @@ public class LogistikMedisStokKanvasQueryTest
     }
 
     [Fact]
+    public async Task Handle_FiltersByGroupRekDkCaseInsensitively_AndReturnsAllWhenOmittedOrBlank()
+    {
+        // ARRANGE
+        _bffDalMock.Setup(x => x.ListStokBatch("LY01")).Returns(
+        [
+            new LogistikMedisStokBatchRowDto("OBT-001", "Paracetamol 500mg", "TAB", "Tablet", "OBT", "B1", "2027-01-01", 500m, 10m),
+            new LogistikMedisStokBatchRowDto("BHP-001", "Handscoon M", "PCS", "Pieces", "BHP", "B2", "2027-02-01", 1000m, 20m),
+            new LogistikMedisStokBatchRowDto("ATK-001", "Kertas Thermal", "ROL", "Roll", "ATK", "", "3000-01-01", 12000m, 5m),
+        ]);
+        _bffDalMock.Setup(x => x.ListBarangLayanan("LY01")).Returns(
+        [
+            new LogistikMedisBarangLayananRowDto("BHP-002", "Spuit 3cc", "PCS", "Pieces", "BHP", 10m, 50m, "", ""),
+        ]);
+        _bffDalMock.Setup(x => x.ListPendingOrderQty("LY01")).Returns([]);
+        _bffDalMock.Setup(x => x.ListIncomingMutasiQty("LY01")).Returns([]);
+
+        var sut = CreateSut();
+
+        // ACT
+        var bhpExact = (await sut.Handle(new LogistikMedisStokKanvasQuery("LY01", GroupRekDk: "BHP"), CancellationToken.None)).ToList();
+        var bhpLowerTrimmed = (await sut.Handle(new LogistikMedisStokKanvasQuery("LY01", GroupRekDk: " bhp "), CancellationToken.None)).ToList();
+        var omitted = (await sut.Handle(new LogistikMedisStokKanvasQuery("LY01"), CancellationToken.None)).ToList();
+        var empty = (await sut.Handle(new LogistikMedisStokKanvasQuery("LY01", GroupRekDk: ""), CancellationToken.None)).ToList();
+        var whitespace = (await sut.Handle(new LogistikMedisStokKanvasQuery("LY01", GroupRekDk: "   "), CancellationToken.None)).ToList();
+
+        // ASSERT
+        bhpExact.Select(x => x.BrgId).Should().BeEquivalentTo(["BHP-001", "BHP-002"]);
+        bhpExact.Should().OnlyContain(x => x.GroupRekDkId == "BHP");
+
+        bhpLowerTrimmed.Select(x => x.BrgId).Should().BeEquivalentTo(["BHP-001", "BHP-002"]);
+
+        omitted.Select(x => x.BrgId).Should().BeEquivalentTo(["OBT-001", "BHP-001", "BHP-002", "ATK-001"]);
+        empty.Select(x => x.BrgId).Should().BeEquivalentTo(["OBT-001", "BHP-001", "BHP-002", "ATK-001"]);
+        whitespace.Select(x => x.BrgId).Should().BeEquivalentTo(["OBT-001", "BHP-001", "BHP-002", "ATK-001"]);
+    }
+
+    [Fact]
+    public async Task Handle_FiltersByKeywordAndGroupRekDkTogether()
+    {
+        // ARRANGE
+        _bffDalMock.Setup(x => x.ListStokBatch("LY01")).Returns(
+        [
+            new LogistikMedisStokBatchRowDto("OBT-001", "Amoxicillin 500mg", "TAB", "Tablet", "OBT", "B1", "2027-01-01", 500m, 10m),
+            new LogistikMedisStokBatchRowDto("BHP-001", "Handscoon M", "PCS", "Pieces", "BHP", "B2", "2027-02-01", 1000m, 20m),
+            new LogistikMedisStokBatchRowDto("BHP-002", "Spuit 3cc", "PCS", "Pieces", "BHP", "B3", "2027-03-01", 1500m, 30m),
+            new LogistikMedisStokBatchRowDto("ATK-001", "Label Spuit", "ROL", "Roll", "ATK", "", "3000-01-01", 5000m, 4m),
+        ]);
+        _bffDalMock.Setup(x => x.ListBarangLayanan("LY01")).Returns([]);
+        _bffDalMock.Setup(x => x.ListPendingOrderQty("LY01")).Returns([]);
+        _bffDalMock.Setup(x => x.ListIncomingMutasiQty("LY01")).Returns([]);
+
+        var sut = CreateSut();
+
+        // ACT
+        var matchingBhp = (await sut.Handle(new LogistikMedisStokKanvasQuery("LY01", "spuit", "BHP"), CancellationToken.None)).ToList();
+        var nonBhpKeyword = (await sut.Handle(new LogistikMedisStokKanvasQuery("LY01", "amoxi", "BHP"), CancellationToken.None)).ToList();
+
+        // ASSERT
+        matchingBhp.Should().ContainSingle(x => x.BrgId == "BHP-002");
+        nonBhpKeyword.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Handle_GivenBlankLayananId_ThrowsArgumentException()
     {
         var sut = CreateSut();

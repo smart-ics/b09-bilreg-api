@@ -4,7 +4,7 @@ using MediatR;
 
 namespace Bilreg.Application.InventoryContext.LogistikMedisFeature.UseCases;
 
-public record LogistikMedisStokKanvasQuery(string LayananId, string? Keyword = null)
+public record LogistikMedisStokKanvasQuery(string LayananId, string? Keyword = null, string? GroupRekDk = null)
     : IRequest<IEnumerable<LogistikMedisStokKanvasResponse>>;
 
 public record LogistikMedisStokKanvasResponse(
@@ -92,6 +92,14 @@ public class LogistikMedisStokKanvasHandler
                     return meta.BrgName.Contains(kw, StringComparison.OrdinalIgnoreCase)
                         || id.Contains(kw, StringComparison.OrdinalIgnoreCase);
                 })
+                .ToList();
+        }
+
+        if (!string.IsNullOrWhiteSpace(request.GroupRekDk))
+        {
+            var groupRekDk = request.GroupRekDk.Trim();
+            allBrgIds = allBrgIds
+                .Where(id => string.Equals(metadataByBrg[id].GroupRekDkId, groupRekDk, StringComparison.OrdinalIgnoreCase))
                 .ToList();
         }
 

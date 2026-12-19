@@ -19,9 +19,12 @@ public class LogistikMedisController : ControllerBase
     }
 
     [HttpGet("stok-kanvas/{layananId}")]
-    public async Task<IActionResult> StokKanvas(string layananId, [FromQuery] string? keyword = null)
+    public async Task<IActionResult> StokKanvas(
+        string layananId,
+        [FromQuery] string? keyword = null,
+        [FromQuery] string? groupRekDk = null)
     {
-        var query = new LogistikMedisStokKanvasQuery(layananId, keyword);
+        var query = new LogistikMedisStokKanvasQuery(layananId, keyword, groupRekDk);
         var response = await _mediator.Send(query);
         return Ok(new JSendOk(response));
     }

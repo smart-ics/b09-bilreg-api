@@ -15,6 +15,7 @@ using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Moq;
+using Nuna.Lib.ActionResultHelper;
 using Nuna.Lib.PatternHelper;
 using Nuna.Lib.ValidationHelper;
 using Xunit;
@@ -460,6 +461,75 @@ public class LogistikMedisBffEndpointsTest
                     q.ExcludeLayananId == "LY01"),
                 It.IsAny<CancellationToken>()),
             Times.Once);
+    }
+
+    [Fact]
+    public async Task LogistikMedisController_StokKanvas_ForwardsOptionalGroupRekDkToMediator()
+    {
+        var mediatorMock = new Mock<IMediator>();
+        mediatorMock
+            .Setup(x => x.Send(It.IsAny<LogistikMedisStokKanvasQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Array.Empty<LogistikMedisStokKanvasResponse>());
+
+        var controller = new LogistikMedisController(mediatorMock.Object);
+
+        var resWithoutGroup = await controller.StokKanvas("LY01");
+        resWithoutGroup.Should().BeOfType<OkObjectResult>();
+
+        var resWithGroup = await controller.StokKanvas("LY01", "spuit", "BHP");
+        resWithGroup.Should().BeOfType<OkObjectResult>();
+
+        mediatorMock.Verify(
+            x => x.Send(
+                It.Is<LogistikMedisStokKanvasQuery>(q =>
+                    q.LayananId == "LY01" &&
+                    q.Keyword == null &&
+                    q.GroupRekDk == null),
+                It.IsAny<CancellationToken>()),
+            Times.Once);
+
+        mediatorMock.Verify(
+            x => x.Send(
+                It.Is<LogistikMedisStokKanvasQuery>(q =>
+                    q.LayananId == "LY01" &&
+                    q.Keyword == "spuit" &&
+                    q.GroupRekDk == "BHP"),
+                It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task StokKanvasEndpoint_WithGroupRekDkBhp_ReturnsOnlyBhp_AndWithoutGroupRekDk_ReturnsAllCategories()
+    {
+        _bffDalMock.Setup(x => x.ListStokBatch("LY01")).Returns(
+        [
+            new LogistikMedisStokBatchRowDto("OBT-001", "Paracetamol 500mg", "TAB", "Tablet", "OBT", "B1", "2027-01-01", 500m, 10m),
+            new LogistikMedisStokBatchRowDto("BHP-001", "Spuit 3cc", "PCS", "Pieces", "BHP", "B2", "2027-02-01", 1000m, 20m),
+            new LogistikMedisStokBatchRowDto("ATK-001", "Kertas Thermal", "ROL", "Roll", "ATK", "", "3000-01-01", 12000m, 5m),
+        ]);
+        _bffDalMock.Setup(x => x.ListBarangLayanan("LY01")).Returns([]);
+        _bffDalMock.Setup(x => x.ListPendingOrderQty("LY01")).Returns([]);
+        _bffDalMock.Setup(x => x.ListIncomingMutasiQty("LY01")).Returns([]);
+
+        var handler = new LogistikMedisStokKanvasHandler(_bffDalMock.Object);
+        var mediatorMock = new Mock<IMediator>();
+        mediatorMock
+            .Setup(x => x.Send(It.IsAny<LogistikMedisStokKanvasQuery>(), It.IsAny<CancellationToken>()))
+            .Returns((LogistikMedisStokKanvasQuery q, CancellationToken ct) => handler.Handle(q, ct));
+
+        var controller = new LogistikMedisController(mediatorMock.Object);
+
+        var bhpResult = await controller.StokKanvas("LY01", groupRekDk: "BHP");
+        var bhpOk = bhpResult.Should().BeOfType<OkObjectResult>().Subject;
+        var bhpJsend = bhpOk.Value.Should().BeOfType<JSendOk>().Subject;
+        var bhpItems = ((IEnumerable<LogistikMedisStokKanvasResponse>)bhpJsend.data!).ToList();
+        bhpItems.Should().ContainSingle(x => x.BrgId == "BHP-001" && x.GroupRekDkId == "BHP");
+
+        var allResult = await controller.StokKanvas("LY01");
+        var allOk = allResult.Should().BeOfType<OkObjectResult>().Subject;
+        var allJsend = allOk.Value.Should().BeOfType<JSendOk>().Subject;
+        var allItems = ((IEnumerable<LogistikMedisStokKanvasResponse>)allJsend.data!).ToList();
+        allItems.Select(x => x.GroupRekDkId).Should().BeEquivalentTo(["OBT", "BHP", "ATK"]);
     }
 
     [Fact]

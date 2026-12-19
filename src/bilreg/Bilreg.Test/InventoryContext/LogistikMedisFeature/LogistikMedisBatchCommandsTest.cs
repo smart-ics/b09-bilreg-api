@@ -60,9 +60,14 @@ public class LogistikMedisBatchCommandsTest
             _bffDalMock.Object,
             _orderMutasiRepoMock.Object);
 
-    private void SetupLayanan(string id, string name)
+    private void SetupLayanan(string id, string name, string layananDkId = "-")
     {
-        var layanan = LayananType.Default with { LayananId = id, LayananName = name };
+        var layanan = LayananType.Default with
+        {
+            LayananId = id,
+            LayananName = name,
+            LayananDk = new LayananDkReff(layananDkId, layananDkId == "41" ? "Laboratorium" : "-")
+        };
         _layananRepoMock
             .Setup(x => x.LoadEntity(It.Is<ILayananKey>(k => k.LayananId == id)))
             .Returns(MayBe.From(layanan));
@@ -76,13 +81,14 @@ public class LogistikMedisBatchCommandsTest
             .Returns(MayBe.From(satuan));
     }
 
-    private void SetupBrg(string id, string name, bool isAktif, string groupRekDkId)
+    private void SetupBrg(string id, string name, bool isAktif, string? groupRekDkId)
     {
         var mock = new Mock<IBrg>();
         mock.Setup(x => x.BrgId).Returns(id);
         mock.Setup(x => x.BrgName).Returns(name);
         mock.Setup(x => x.IsAktif).Returns(isAktif);
-        mock.Setup(x => x.GroupRekDk).Returns(new GroupRekDkType(groupRekDkId, groupRekDkId));
+        if (groupRekDkId is not null)
+            mock.Setup(x => x.GroupRekDk).Returns(new GroupRekDkType(groupRekDkId, groupRekDkId));
         mock.Setup(x => x.ToReff()).Returns(new BrgReff(id, name));
 
         _brgRepoMock
@@ -237,6 +243,122 @@ public class LogistikMedisBatchCommandsTest
         var act = () => sut.Handle(cmd, CancellationToken.None);
 
         await act.Should().ThrowAsync<InvalidOperationException>();
+    }
+
+    [Theory]
+    [InlineData("OBT", "Paracetamol")]
+    [InlineData("ATK", "Kertas Resep")]
+    [InlineData(null, "Barang Tanpa Kategori")]
+    public async Task SubmitBatch_LabUnitWithNonBhpItem_ThrowsInvalidOperationException_AndDoesNotPersist(
+        string? groupRekDkId,
+        string brgName)
+    {
+        SetupLayanan("LAB01", "Lab Patologi Klinik", "41");
+        SetupBrg("BRG-NON", brgName, true, groupRekDkId);
+
+        var sut = CreateSubmitBatchHandler();
+        var cmd = new LogistikMedisOrderMutasiSubmitBatchCommand(
+            LayananOrderId: "LAB01",
+            LayananTujuanId: "GD01",
+            UserId: "USER01",
+            Priority: "Rutin",
+            OrderNote: "Request Lab",
+            ListItem: [new LogistikMedisOrderMutasiSubmitItemRequest("BRG-NON", 5m, "PCS")]);
+
+        var act = () => sut.Handle(cmd, CancellationToken.None);
+
+        var ex = (await act.Should().ThrowAsync<InvalidOperationException>()).Which;
+        ex.Message.Should().Contain("Laboratorium");
+        ex.Message.Should().Contain("BHP");
+        ex.Message.Should().Contain(brgName);
+        ex.Message.Should().Contain("BRG-NON");
+        _orderMutasiRepoMock.Verify(x => x.SaveChanges(It.IsAny<OrderMutasiModel>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task SubmitBatch_LabUnitWithMixedBhpAndNonBhpItems_ThrowsInvalidOperationException_AndDoesNotPersist()
+    {
+        SetupLayanan("LAB01", "Lab Patologi Klinik", "41");
+        SetupBrg("BRG-BHP", "Reagen Lab", true, "BHP");
+        SetupBrg("BRG-OBT", "Paracetamol", true, "OBT");
+
+        var sut = CreateSubmitBatchHandler();
+        var cmd = new LogistikMedisOrderMutasiSubmitBatchCommand(
+            LayananOrderId: "LAB01",
+            LayananTujuanId: "GD01",
+            UserId: "USER01",
+            Priority: "Rutin",
+            OrderNote: "Request Lab Campuran",
+            ListItem:
+            [
+                new LogistikMedisOrderMutasiSubmitItemRequest("BRG-BHP", 10m, "PCS"),
+                new LogistikMedisOrderMutasiSubmitItemRequest("BRG-OBT", 5m, "TAB")
+            ]);
+
+        var act = () => sut.Handle(cmd, CancellationToken.None);
+
+        var ex = (await act.Should().ThrowAsync<InvalidOperationException>()).Which;
+        ex.Message.Should().Contain("Laboratorium");
+        ex.Message.Should().Contain("BHP");
+        ex.Message.Should().Contain("Paracetamol");
+        ex.Message.Should().Contain("BRG-OBT");
+        ex.Message.Should().NotContain("BRG-BHP");
+        _orderMutasiRepoMock.Verify(x => x.SaveChanges(It.IsAny<OrderMutasiModel>()), Times.Never);
+    }
+
+    [Theory]
+    [InlineData("BHP")]
+    [InlineData("bhp")]
+    public async Task SubmitBatch_LabUnitWithBhpItem_SucceedsAndPersists(string groupRekDkId)
+    {
+        SetupLayanan("LAB01", "Lab Patologi Klinik", "41");
+        SetupBrg("BRG-BHP", "Reagen Lab", true, groupRekDkId);
+        _bffDalMock.Setup(x => x.ListStokBatch("LAB01")).Returns([]);
+
+        OrderMutasiModel? savedOrder = null;
+        _orderMutasiRepoMock
+            .Setup(x => x.SaveChanges(It.IsAny<OrderMutasiModel>()))
+            .Callback<OrderMutasiModel>(o => savedOrder = o);
+
+        var sut = CreateSubmitBatchHandler();
+        var cmd = new LogistikMedisOrderMutasiSubmitBatchCommand(
+            LayananOrderId: "LAB01",
+            LayananTujuanId: "GD01",
+            UserId: "USER01",
+            Priority: "Rutin",
+            OrderNote: "Request BHP Lab",
+            ListItem: [new LogistikMedisOrderMutasiSubmitItemRequest("BRG-BHP", 10m, "PCS")]);
+
+        var response = await sut.Handle(cmd, CancellationToken.None);
+
+        response.OrderMutasiId.Should().NotBeNullOrWhiteSpace();
+        savedOrder.Should().NotBeNull();
+        savedOrder!.ListItem.Should().ContainSingle(x => x.Brg.BrgId == "BRG-BHP");
+        _orderMutasiRepoMock.Verify(x => x.SaveChanges(It.IsAny<OrderMutasiModel>()), Times.Once);
+    }
+
+    [Theory]
+    [InlineData("OBT")]
+    [InlineData("ATK")]
+    public async Task SubmitBatch_NonLabUnitWithNonBhpItem_SucceedsAndPersists(string groupRekDkId)
+    {
+        SetupLayanan("LY01", "Poli Anak", "01");
+        SetupBrg("BRG01", "Barang Non BHP", true, groupRekDkId);
+        _bffDalMock.Setup(x => x.ListStokBatch("LY01")).Returns([]);
+
+        var sut = CreateSubmitBatchHandler();
+        var cmd = new LogistikMedisOrderMutasiSubmitBatchCommand(
+            LayananOrderId: "LY01",
+            LayananTujuanId: "GD01",
+            UserId: "USER01",
+            Priority: "Rutin",
+            OrderNote: "Request Non-Lab",
+            ListItem: [new LogistikMedisOrderMutasiSubmitItemRequest("BRG01", 5m, "PCS")]);
+
+        var response = await sut.Handle(cmd, CancellationToken.None);
+
+        response.OrderMutasiId.Should().NotBeNullOrWhiteSpace();
+        _orderMutasiRepoMock.Verify(x => x.SaveChanges(It.IsAny<OrderMutasiModel>()), Times.Once);
     }
 
     #endregion
