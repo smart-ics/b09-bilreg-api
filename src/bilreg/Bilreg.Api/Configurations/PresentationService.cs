@@ -1,5 +1,8 @@
+using System.Globalization;
 using System.Security.Claims;
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using Bilreg.Api.Authorization;
 using Bilreg.Api.Controllers.ApotekContext;
 using Bilreg.Api.Filters;
@@ -32,6 +35,10 @@ public static class PresentationService
             .ValidateOnStart();
         services.AddSingleton<IAdmissionQueueRolloutConfig, AdmissionQueueRolloutConfig>();
         services.AddControllers()
+            .AddJsonOptions(options =>
+            {
+                options.JsonSerializerOptions.Converters.Add(new FlexibleTimeOnlyJsonConverter());
+            })
             .ConfigureApiBehaviorOptions(options =>
             {
                 options.InvalidModelStateResponseFactory = context =>
@@ -237,4 +244,36 @@ public static class PresentationService
         httpContext.RequestServices
             .GetRequiredService<ILoggerFactory>()
             .CreateLogger("Bilreg.Api.Authentication");
+
+    private sealed class FlexibleTimeOnlyJsonConverter : JsonConverter<TimeOnly>
+    {
+        private static readonly string[] AcceptedFormats =
+        [
+            "HH:mm:ss",
+            "HH:mm",
+            "H:mm:ss",
+            "H:mm",
+            "HH:mm:ss.FFFFFFF",
+        ];
+
+        public override TimeOnly Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            var raw = reader.GetString()?.Trim();
+            if (string.IsNullOrEmpty(raw))
+                throw new JsonException("TimeOnly value cannot be null or empty.");
+
+            if (TimeOnly.TryParseExact(raw, AcceptedFormats, CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed)
+                || TimeOnly.TryParse(raw, CultureInfo.InvariantCulture, DateTimeStyles.None, out parsed))
+            {
+                return parsed;
+            }
+
+            throw new JsonException($"Invalid TimeOnly value '{raw}'. Expected HH:mm or HH:mm:ss.");
+        }
+
+        public override void Write(Utf8JsonWriter writer, TimeOnly value, JsonSerializerOptions options)
+        {
+            writer.WriteStringValue(value.ToString("HH:mm:ss", CultureInfo.InvariantCulture));
+        }
+    }
 }
