@@ -201,7 +201,7 @@ public class RadExpertiseTemplateHandlerTest
         };
 
         _dalMock
-            .Setup(d => d.ListData("CT", "TRF001", false))
+            .Setup(d => d.ListData("CT", "TRF001", false, null, true))
             .Returns(expected);
 
         var sut = new RadExpertiseTemplateListHandler(_dalMock.Object);
@@ -210,7 +210,30 @@ public class RadExpertiseTemplateHandlerTest
             CancellationToken.None);
 
         result.Should().BeEquivalentTo(expected);
-        _dalMock.Verify(d => d.ListData("CT", "TRF001", false), Times.Once);
+        _dalMock.Verify(d => d.ListData("CT", "TRF001", false, null, true), Times.Once);
+    }
+
+    [Fact]
+    public async Task List_WithOwnerUserId_ForwardsTrimmedOwnerAndIncludeGlobal()
+    {
+        var expected = new[]
+        {
+            new RadExpertiseTemplateDto(
+                "RET0000002", "Template Personal", "US", "", "",
+                "F", "", "", true, "dr.yani", _now, "dr.yani", _now, "dr.yani")
+        };
+
+        _dalMock
+            .Setup(d => d.ListData("US", null, true, "dr.yani", false))
+            .Returns(expected);
+
+        var sut = new RadExpertiseTemplateListHandler(_dalMock.Object);
+        var result = await sut.Handle(
+            new RadExpertiseTemplateListQuery("US", null, true, " dr.yani ", false),
+            CancellationToken.None);
+
+        result.Should().BeEquivalentTo(expected);
+        _dalMock.Verify(d => d.ListData("US", null, true, "dr.yani", false), Times.Once);
     }
 
     [Fact]

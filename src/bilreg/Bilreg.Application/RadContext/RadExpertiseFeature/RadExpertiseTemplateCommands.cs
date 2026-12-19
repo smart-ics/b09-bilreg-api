@@ -16,7 +16,8 @@ public record RadExpertiseTemplateCreateCmd(
     string? FindingsTemplate = null,
     string? ImpressionTemplate = null,
     string? RecommendationTemplate = null,
-    string? UserId = null) : IRequest<RadExpertiseTemplateDto>;
+    string? UserId = null,
+    string? OwnerUserId = null) : IRequest<RadExpertiseTemplateDto>;
 
 public class RadExpertiseTemplateCreateHandler
     : IRequestHandler<RadExpertiseTemplateCreateCmd, RadExpertiseTemplateDto>
@@ -54,7 +55,8 @@ public class RadExpertiseTemplateCreateHandler
             findingsTemplate: request.FindingsTemplate,
             impressionTemplate: request.ImpressionTemplate,
             recommendationTemplate: request.RecommendationTemplate,
-            created: audit);
+            created: audit,
+            ownerUserId: request.OwnerUserId);
 
         var dto = RadExpertiseTemplateDto.FromModel(model);
         _dal.Insert(dto);
@@ -72,7 +74,8 @@ public record RadExpertiseTemplateUpdateCmd(
     string? ImpressionTemplate = null,
     string? RecommendationTemplate = null,
     bool IsActive = true,
-    string? UserId = null) : IRequest<RadExpertiseTemplateDto>;
+    string? UserId = null,
+    string? OwnerUserId = null) : IRequest<RadExpertiseTemplateDto>;
 
 public class RadExpertiseTemplateUpdateHandler
     : IRequestHandler<RadExpertiseTemplateUpdateCmd, RadExpertiseTemplateDto>
@@ -113,7 +116,8 @@ public class RadExpertiseTemplateUpdateHandler
             impressionTemplate: request.ImpressionTemplate,
             recommendationTemplate: request.RecommendationTemplate,
             isActive: request.IsActive,
-            updated: audit);
+            updated: audit,
+            ownerUserId: request.OwnerUserId);
 
         var dto = RadExpertiseTemplateDto.FromModel(model);
         _dal.Update(dto);

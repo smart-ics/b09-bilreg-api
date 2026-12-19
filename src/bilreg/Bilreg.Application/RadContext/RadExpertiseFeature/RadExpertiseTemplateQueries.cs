@@ -6,7 +6,9 @@ namespace Bilreg.Application.RadContext.RadExpertiseFeature;
 public record RadExpertiseTemplateListQuery(
     string? Modality = null,
     string? TarifId = null,
-    bool ActiveOnly = true) : IRequest<IEnumerable<RadExpertiseTemplateDto>>;
+    bool ActiveOnly = true,
+    string? OwnerUserId = null,
+    bool IncludeGlobal = true) : IRequest<IEnumerable<RadExpertiseTemplateDto>>;
 
 public class RadExpertiseTemplateListHandler
     : IRequestHandler<RadExpertiseTemplateListQuery, IEnumerable<RadExpertiseTemplateDto>>
@@ -26,8 +28,9 @@ public class RadExpertiseTemplateListHandler
 
         var modality = string.IsNullOrWhiteSpace(request.Modality) ? null : request.Modality.Trim();
         var tarifId = string.IsNullOrWhiteSpace(request.TarifId) ? null : request.TarifId.Trim();
+        var ownerUserId = string.IsNullOrWhiteSpace(request.OwnerUserId) ? null : request.OwnerUserId.Trim();
 
-        var result = _dal.ListData(modality, tarifId, request.ActiveOnly);
+        var result = _dal.ListData(modality, tarifId, request.ActiveOnly, ownerUserId, request.IncludeGlobal);
         return Task.FromResult(result);
     }
 }

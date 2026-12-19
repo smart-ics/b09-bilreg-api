@@ -24,10 +24,12 @@ public class RadExpertiseTemplateController : ControllerBase
         [FromQuery] string? modality = null,
         [FromQuery] string? tarifId = null,
         [FromQuery] bool activeOnly = true,
+        [FromQuery] string? ownerUserId = null,
+        [FromQuery] bool includeGlobal = true,
         CancellationToken ct = default)
     {
         var response = await _mediator.Send(
-            new RadExpertiseTemplateListQuery(modality, tarifId, activeOnly), ct);
+            new RadExpertiseTemplateListQuery(modality, tarifId, activeOnly, ownerUserId, includeGlobal), ct);
         return Ok(new JSendOk(response));
     }
 
@@ -58,7 +60,8 @@ public class RadExpertiseTemplateController : ControllerBase
             FindingsTemplate: req.FindingsTemplate,
             ImpressionTemplate: req.ImpressionTemplate,
             RecommendationTemplate: req.RecommendationTemplate,
-            UserId: userId), ct);
+            UserId: userId,
+            OwnerUserId: req.OwnerUserId), ct);
 
         return Ok(new JSendOk(response));
     }
@@ -83,7 +86,8 @@ public class RadExpertiseTemplateController : ControllerBase
             ImpressionTemplate: req.ImpressionTemplate,
             RecommendationTemplate: req.RecommendationTemplate,
             IsActive: req.IsActive,
-            UserId: userId), ct);
+            UserId: userId,
+            OwnerUserId: req.OwnerUserId), ct);
 
         return Ok(new JSendOk(response));
     }
@@ -115,4 +119,5 @@ public record RadExpertiseTemplateSaveRequest(
     string? ImpressionTemplate = null,
     string? RecommendationTemplate = null,
     bool IsActive = true,
-    string? UserId = null);
+    string? UserId = null,
+    string? OwnerUserId = null);

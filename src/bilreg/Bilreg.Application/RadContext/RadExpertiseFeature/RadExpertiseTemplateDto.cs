@@ -16,7 +16,8 @@ public record RadExpertiseTemplateDto(
     string CrtUser,
     DateTime CrtDate,
     string UpdUser,
-    DateTime UpdDate)
+    DateTime UpdDate,
+    string OwnerUserId = "")
 {
     public static RadExpertiseTemplateDto FromModel(RadExpertiseTemplateModel model)
         => new(
@@ -32,7 +33,8 @@ public record RadExpertiseTemplateDto(
             CrtUser: model.AuditTrail.Created.UserId,
             CrtDate: model.AuditTrail.Created.Timestamp,
             UpdUser: model.AuditTrail.Modified.UserId,
-            UpdDate: model.AuditTrail.Modified.Timestamp);
+            UpdDate: model.AuditTrail.Modified.Timestamp,
+            OwnerUserId: model.OwnerUserId);
 
     public RadExpertiseTemplateModel ToModel()
         => RadExpertiseTemplateModel.Rehydrate(
@@ -48,5 +50,6 @@ public record RadExpertiseTemplateDto(
             auditTrail: new AuditTrailType(
                 new AuditInfoType(CrtUser, CrtDate),
                 new AuditInfoType(UpdUser, UpdDate),
-                AuditInfoType.Default));
+                AuditInfoType.Default),
+            ownerUserId: OwnerUserId);
 }

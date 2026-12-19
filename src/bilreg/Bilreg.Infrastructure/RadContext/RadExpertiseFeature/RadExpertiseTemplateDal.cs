@@ -13,7 +13,7 @@ public class RadExpertiseTemplateDal : IRadExpertiseTemplateDal
     private const string SelectColumns = """
         TemplateId, TemplateName, Modality, TarifId, TarifName,
         FindingsTemplate, ImpressionTemplate, RecommendationTemplate, IsActive,
-        CrtUser, CrtDate, UpdUser, UpdDate
+        CrtUser, CrtDate, UpdUser, UpdDate, OwnerUserId
         """;
 
     private readonly DatabaseOptions _opt;
@@ -41,7 +41,9 @@ public class RadExpertiseTemplateDal : IRadExpertiseTemplateDal
     public IEnumerable<RadExpertiseTemplateDto> ListData(
         string? modality = null,
         string? tarifId = null,
-        bool activeOnly = true)
+        bool activeOnly = true,
+        string? ownerUserId = null,
+        bool includeGlobal = true)
     {
         var sql = $"""
             SELECT {SelectColumns}
@@ -66,6 +68,18 @@ public class RadExpertiseTemplateDal : IRadExpertiseTemplateDal
         if (activeOnly)
             sql += " AND IsActive = 1";
 
+        if (!string.IsNullOrWhiteSpace(ownerUserId))
+        {
+            sql += includeGlobal
+                ? " AND (OwnerUserId = @OwnerUserId OR OwnerUserId = '')"
+                : " AND OwnerUserId = @OwnerUserId";
+            dp.AddParam("@OwnerUserId", ownerUserId.Trim(), SqlDbType.VarChar);
+        }
+        else if (!includeGlobal)
+        {
+            sql += " AND OwnerUserId <> ''";
+        }
+
         sql += " ORDER BY Modality ASC, TemplateName ASC";
 
         using var conn = new SqlConnection(ConnStringHelper.Get(_opt));
@@ -77,11 +91,11 @@ public class RadExpertiseTemplateDal : IRadExpertiseTemplateDal
         const string sql = """
             INSERT INTO BILRG_RadExpertiseTemplate (
                 TemplateId, TemplateName, Modality, TarifId, TarifName,
-                FindingsTemplate, ImpressionTemplate, RecommendationTemplate, IsActive,
+                FindingsTemplate, ImpressionTemplate, RecommendationTemplate, OwnerUserId, IsActive,
                 CrtUser, CrtDate, UpdUser, UpdDate
             ) VALUES (
                 @TemplateId, @TemplateName, @Modality, @TarifId, @TarifName,
-                @FindingsTemplate, @ImpressionTemplate, @RecommendationTemplate, @IsActive,
+                @FindingsTemplate, @ImpressionTemplate, @RecommendationTemplate, @OwnerUserId, @IsActive,
                 @CrtUser, @CrtDate, @UpdUser, @UpdDate
             )
             """;
@@ -101,6 +115,7 @@ public class RadExpertiseTemplateDal : IRadExpertiseTemplateDal
                 FindingsTemplate = @FindingsTemplate,
                 ImpressionTemplate = @ImpressionTemplate,
                 RecommendationTemplate = @RecommendationTemplate,
+                OwnerUserId = @OwnerUserId,
                 IsActive = @IsActive,
                 UpdUser = @UpdUser,
                 UpdDate = @UpdDate
@@ -136,6 +151,7 @@ public class RadExpertiseTemplateDal : IRadExpertiseTemplateDal
         dp.AddParam("@FindingsTemplate", dto.FindingsTemplate, SqlDbType.NVarChar);
         dp.AddParam("@ImpressionTemplate", dto.ImpressionTemplate, SqlDbType.NVarChar);
         dp.AddParam("@RecommendationTemplate", dto.RecommendationTemplate, SqlDbType.NVarChar);
+        dp.AddParam("@OwnerUserId", dto.OwnerUserId, SqlDbType.VarChar);
         dp.AddParam("@IsActive", dto.IsActive, SqlDbType.Bit);
         dp.AddParam("@CrtUser", dto.CrtUser, SqlDbType.VarChar);
         dp.AddParam("@CrtDate", dto.CrtDate, SqlDbType.DateTime);

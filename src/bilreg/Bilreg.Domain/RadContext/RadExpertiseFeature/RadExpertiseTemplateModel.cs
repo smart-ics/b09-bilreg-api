@@ -15,6 +15,7 @@ public class RadExpertiseTemplateModel
     public string FindingsTemplate { get; private set; }
     public string ImpressionTemplate { get; private set; }
     public string RecommendationTemplate { get; private set; }
+    public string OwnerUserId { get; private set; }
     public bool IsActive { get; private set; }
     public AuditTrailType AuditTrail { get; private set; }
 
@@ -27,6 +28,7 @@ public class RadExpertiseTemplateModel
         string findingsTemplate,
         string impressionTemplate,
         string recommendationTemplate,
+        string ownerUserId,
         bool isActive,
         AuditTrailType auditTrail)
     {
@@ -38,6 +40,7 @@ public class RadExpertiseTemplateModel
         FindingsTemplate = findingsTemplate;
         ImpressionTemplate = impressionTemplate;
         RecommendationTemplate = recommendationTemplate;
+        OwnerUserId = ownerUserId;
         IsActive = isActive;
         AuditTrail = auditTrail;
     }
@@ -51,7 +54,8 @@ public class RadExpertiseTemplateModel
         string? findingsTemplate,
         string? impressionTemplate,
         string? recommendationTemplate,
-        AuditInfoType created)
+        AuditInfoType created,
+        string? ownerUserId = null)
     {
         if (string.IsNullOrWhiteSpace(templateId))
             throw new ArgumentException("TemplateId wajib diisi.", nameof(templateId));
@@ -71,6 +75,7 @@ public class RadExpertiseTemplateModel
             findingsTemplate: findingsTemplate ?? string.Empty,
             impressionTemplate: impressionTemplate ?? string.Empty,
             recommendationTemplate: recommendationTemplate ?? string.Empty,
+            ownerUserId: (ownerUserId ?? string.Empty).Trim(),
             isActive: true,
             auditTrail: auditTrail);
     }
@@ -85,7 +90,8 @@ public class RadExpertiseTemplateModel
         string impressionTemplate,
         string recommendationTemplate,
         bool isActive,
-        AuditTrailType auditTrail)
+        AuditTrailType auditTrail,
+        string ownerUserId = "")
     {
         return new RadExpertiseTemplateModel(
             templateId: templateId ?? string.Empty,
@@ -96,6 +102,7 @@ public class RadExpertiseTemplateModel
             findingsTemplate: findingsTemplate ?? string.Empty,
             impressionTemplate: impressionTemplate ?? string.Empty,
             recommendationTemplate: recommendationTemplate ?? string.Empty,
+            ownerUserId: (ownerUserId ?? string.Empty).Trim(),
             isActive: isActive,
             auditTrail: auditTrail ?? AuditTrailType.Default);
     }
@@ -109,7 +116,8 @@ public class RadExpertiseTemplateModel
         string? impressionTemplate,
         string? recommendationTemplate,
         bool isActive,
-        AuditInfoType updated)
+        AuditInfoType updated,
+        string? ownerUserId = null)
     {
         TemplateName = ValidateTemplateName(templateName);
         Modality = ParseModality(modality);
@@ -118,6 +126,8 @@ public class RadExpertiseTemplateModel
         FindingsTemplate = findingsTemplate ?? string.Empty;
         ImpressionTemplate = impressionTemplate ?? string.Empty;
         RecommendationTemplate = recommendationTemplate ?? string.Empty;
+        if (ownerUserId is not null)
+            OwnerUserId = ownerUserId.Trim();
         IsActive = isActive;
         AuditTrail = new AuditTrailType(AuditTrail.Created, updated ?? AuditInfoType.Default, AuditTrail.Voided);
     }
