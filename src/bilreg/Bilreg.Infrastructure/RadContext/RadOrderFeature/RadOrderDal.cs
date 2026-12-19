@@ -2,10 +2,12 @@ using System.Data;
 using System.Data.SqlClient;
 using Bilreg.Application.RadContext.RadOrderFeature;
 using Bilreg.Domain.RadContext.RadOrderFeature;
+using Bilreg.Domain.Shared.Helpers;
 using Bilreg.Infrastructure.Shared.Helpers;
 using Dapper;
 using Microsoft.Extensions.Options;
 using Nuna.Lib.DataAccessHelper;
+using Nuna.Lib.ValidationHelper;
 
 namespace Bilreg.Infrastructure.RadContext.RadOrderFeature;
 
@@ -33,10 +35,12 @@ public class RadOrderDal : IRadOrderTableDal
         """;
 
     private readonly DatabaseOptions _opt;
+    private readonly ITglJamProvider _tglJamProvider;
 
-    public RadOrderDal(IOptions<DatabaseOptions> opt)
+    public RadOrderDal(IOptions<DatabaseOptions> opt, ITglJamProvider tglJamProvider)
     {
         _opt = opt.Value;
+        _tglJamProvider = tglJamProvider;
     }
 
     public RadOrderDto? GetData(IRadOrderKey key)
@@ -97,7 +101,7 @@ public class RadOrderDal : IRadOrderTableDal
         if (tarifList.Count == 0)
             return false;
 
-        var since = DateTime.Now.AddHours(-Math.Abs(windowHours));
+        var since = _tglJamProvider.Now.AddHours(-Math.Abs(windowHours));
         const string sql = """
             SELECT TOP 1 1
             FROM BILRG_RadOrder aa
@@ -133,7 +137,7 @@ public class RadOrderDal : IRadOrderTableDal
         if (tarifList.Count == 0)
             return [];
 
-        var since = DateTime.Now.AddHours(-Math.Abs(windowHours));
+        var since = _tglJamProvider.Now.AddHours(-Math.Abs(windowHours));
         const string sql = """
             SELECT DISTINCT aa.OrderNo
             FROM BILRG_RadOrder aa
